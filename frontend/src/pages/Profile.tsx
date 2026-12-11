@@ -8,7 +8,7 @@ import { Field, PasswordInput } from "@/components/ui/input";
 import { EmptyState, ErrorBox, Loading, PageHeader } from "@/components/ui/misc";
 import { TimeAgo } from "@/components/ui/time";
 
-interface Me { id: string; email: string; name: string | null; role: string; is_active: boolean; last_login_at: string | null; must_change_password: boolean; created_at: string }
+interface Me { email_verification_pending?: boolean; id: string; email: string; name: string | null; role: string; is_active: boolean; last_login_at: string | null; must_change_password: boolean; created_at: string }
 
 export function ProfilePage() {
   const user = useAppStore((s) => s.user);
@@ -22,13 +22,28 @@ export function ProfilePage() {
       <PageHeader title="Profile" />
       <div className="grid max-w-4xl gap-4">
         <RegistrationCard me={me} />
+        {me.email_verification_pending && <VerifyEmail />}
         <PasswordCard />
       </div>
     </div>
   );
 }
 
-function RegistrationCard({ me }: { me: Me }) {
+function VerifyEmail() {
+  const { data: meta } = useQuery({ queryKey: ["meta"], queryFn: async () =>
+    (await fetch("/api/meta")).json() as Promise<{ google_login_enabled?: boolean }> });
+  const link = useMutation({ mutationFn: () => api.post<{ url: string }>("/auth/google/link"),
+    onSuccess: ({ url }) => window.location.assign(url) });
+  const previous = new URLSearchParams(window.location.search).get("google_link");
+  return <Card><CardHeader><CardTitle>Email verification</CardTitle></CardHeader><CardContent className="space-y-3">
+    <p className="text-sm">Verify your email to accept invitations from other accounts.</p>
+    {meta?.google_login_enabled ? <Button disabled={link.isPending} onClick={() => link.mutate()}>Verify with Google</Button>
+      : <p className="text-sm text-muted-foreground">Contact your installation administrator to enable Google verification.</p>}
+    <ErrorBox error={link.error || (previous && previous !== "linked" ? "Could not verify this email. Try again with the matching Google account." : null)} />
+  </CardContent></Card>;
+}
+
+export function RegistrationCard({ me }: { me: Pick<Me, "name" | "email" | "is_active" | "last_login_at" | "created_at"> }) {
   return (
     <Card>
       <CardHeader><CardTitle>Registration details</CardTitle></CardHeader>

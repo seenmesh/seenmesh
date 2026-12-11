@@ -13,6 +13,12 @@ from app.core.config import get_settings
 
 def artifacts_root() -> Path:
     root = Path(get_settings().artifacts_dir)
+    if get_settings().shared_cloud:
+        from app.core.tenancy import active_worker_org
+        organization = active_worker_org()
+        if organization is None:
+            raise RuntimeError("Missing artifact organization")
+        root = root / str(organization)
     root.mkdir(parents=True, exist_ok=True)
     return root
 

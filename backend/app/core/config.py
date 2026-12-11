@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -21,6 +22,16 @@ class Settings(BaseSettings):
     app_auth_token: str = Field(default="", alias="APP_AUTH_TOKEN")
     # Public base URL (used for OAuth redirect URIs, e.g. https://growos.example.com).
     public_base_url: str = Field(default="http://localhost:8888", alias="PUBLIC_BASE_URL")
+    notification_item_base_url: str = Field(default="", alias="NOTIFICATION_ITEM_BASE_URL")
+
+    identity_mode: Literal["local", "directory"] = Field(default="local", alias="IDENTITY_MODE")
+    shared_cloud: bool = Field(default=False, alias="SHARED_CLOUD")
+    cloud_issuer: str = Field(default="", alias="CLOUD_ISSUER")
+    cloud_identity_namespace: str = Field(default="", alias="CLOUD_IDENTITY_NAMESPACE")
+    cloud_backchannel_url: str = Field(default="", alias="CLOUD_BACKCHANNEL_URL")
+    cloud_client_id: str = Field(default="", alias="CLOUD_CLIENT_ID")
+    cloud_client_secret: str = Field(default="", alias="CLOUD_CLIENT_SECRET")
+    cloud_console_url: str = Field(default="", alias="CLOUD_CONSOLE_URL")
 
     artifacts_dir: str = Field(default="/data/artifacts", alias="ARTIFACTS_DIR")
 
@@ -93,6 +104,7 @@ class Settings(BaseSettings):
     # First admin account, created on startup when no users exist yet.
     admin_email: str = Field(default="", alias="ADMIN_EMAIL")
     admin_password: str = Field(default="", alias="ADMIN_PASSWORD")
+    public_signup_enabled: bool = Field(default=False, alias="PUBLIC_SIGNUP_ENABLED")
     session_days: int = Field(default=30, alias="SESSION_DAYS")
 
     # Outbound email (notifications & weekly digest). If unset, notifications are still recorded in-app and logged.
@@ -109,6 +121,14 @@ class Settings(BaseSettings):
     @property
     def email_enabled(self) -> bool:
         return bool(self.smtp_host and self.smtp_from)
+
+    @property
+    def google_login_enabled(self) -> bool:
+        return bool(self.google_oauth_client_id and self.google_oauth_client_secret)
+
+    @property
+    def google_login_redirect_uri(self) -> str:
+        return f"{self.public_base_url.rstrip('/')}/api/auth/google/callback"
 
     @field_validator("app_secret_key")
     @classmethod

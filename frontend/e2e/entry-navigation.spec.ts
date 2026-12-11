@@ -1153,7 +1153,7 @@ test("account administrators choose a website's Google connection and the shared
   const property = page.getByRole("combobox", { name: "Search Console property for mockreal.com" });
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Google GA4 & Search Console", "Bing Webmaster Tools"]);
   for (const heading of await page.getByRole("heading", { level: 2 }).all()) {
-    await expect(heading.locator("img")).toHaveAttribute("src", /\/logos\/dashboard-icons\/(google|microsoft-bing)\.svg$/);
+    await expect(heading.locator("img")).toHaveAttribute("src", /^\/assets\/logos\/dashboard-icons\/(google|microsoft-bing)\.svg$/);
     await expect.poll(() => heading.locator("img").evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
     const fillsHeading = await heading.evaluate(el => Math.abs(el.firstElementChild!.getBoundingClientRect().width - el.clientWidth) < 1);
     expect(fillsHeading).toBe(true);
@@ -1420,7 +1420,13 @@ test("switching accounts shows only that account's brands and survives refresh",
   const own = { id: "own", name: "Gary", email: admin.email, is_own: true, role: "admin" };
   const client = { id: "client", name: "Client", email: "client@example.com", is_own: false, role: "member" };
   let joined = true;
-  await page.route("**/api/auth/accounts", route => route.fulfill({ json: joined ? [own, client] : [own] }));
+  await page.route("**/api/auth/accounts", route => {
+    const accounts = joined ? [own, client] : [own];
+    const preferred = route.request().headers()["x-preferred-account-id"];
+    const selected = accounts.find(a => a.id === preferred) ?? own;
+    return route.fulfill({ json: accounts.map(a => ({ ...a, is_selected: a.id === selected.id })) });
+  });
+  await page.route("**/api/auth/login", route => route.fulfill({ json: { token: "new-login", user: admin } }));
   await page.route("**/api/auth/accounts/client/membership", route => {
     expect(route.request().method()).toBe("DELETE");
     joined = false;
@@ -1456,6 +1462,11 @@ test("switching accounts shows only that account's brands and survives refresh",
   await expect(page.getByRole("link", { name: "Open Hirelala" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open MockReal" })).toHaveCount(0);
   await page.reload();
+  await expect(page.getByRole("link", { name: "Open Hirelala" })).toBeVisible();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await page.getByLabel("Email", { exact: true }).fill(admin.email);
+  await page.getByLabel("Password", { exact: true }).fill("example password");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("link", { name: "Open Hirelala" })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   const mobileSwitcher = page.locator("header").getByRole("button", { name: "Switch account" });
@@ -1595,7 +1606,7 @@ test("Providers lists plain provider names, environment fallbacks and add/delete
   }
   await page.locator("html").evaluate((el, value) => el.classList.toggle("dark", value), wasDark);
   await expect(llm.getByRole("cell", { name: "Gemini", exact: true })).toBeVisible();
-  await expect(llm.getByRole("cell", { name: "Claude", exact: true }).locator("img")).toHaveAttribute("src", "/logos/dashboard-icons/claude-ai.svg");
+  await expect(llm.getByRole("cell", { name: "Claude", exact: true }).locator("img")).toHaveAttribute("src", "/assets/logos/dashboard-icons/claude-ai.svg");
   await expect(llm.locator("td:first-child")).toHaveText([
     "OpenAI", "Claude", "Gemini", "OpenRouter", "Perplexity", "OpenAI-compatible API",
   ]);

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, object_session
 
 from app.adapters.base import ProviderAdapter
 from app.adapters.registry import get_adapter_class
-from app.services.credential_lists import choose_credentials, credential_group, pool_entries
+from app.services.credential_lists import choose_credentials, credential_group, organization_fallback, pool_entries
 from app.core.config import get_settings
 from app.core.secrets import decrypt_credentials, encrypt_credentials, mask_secret
 from app.models.provider import VendorCredentials
@@ -163,7 +163,8 @@ def resolved_credentials(db, cls, account_id, config=None, stored=None, *, rotat
     env = env_credentials(cls.key, account_id)
     if not env_destination_matches(cls.key, config):
         env = {}
-    return {**env, **chosen}
+    fallback = organization_fallback(db, account_id, credential_group(cls, config))
+    return {**env, **fallback, **chosen}
 
 
 def build_connectionless_adapter(provider_key: str, config: dict[str, Any] | None = None, *, account_id=None, db=None) -> ProviderAdapter:
@@ -257,6 +258,7 @@ def credential_preview(conn: ProviderConnection) -> dict[str, str]:
     db = object_session(conn) if isinstance(conn, ProviderConnection) else None
     shared = vendor_values(db, cls, conn.account_id)
     pool = pool_entries(db, conn.account_id, credential_group(cls, conn.config))
+    fallback = organization_fallback(db, conn.account_id, credential_group(cls, conn.config))
     out = {}
     for f in cls.credential_fields:
         v = creds.get(f.key)
@@ -266,6 +268,8 @@ def credential_preview(conn: ProviderConnection) -> dict[str, str]:
             out[f.key] = f"from {cls.vendor}"
         elif v:
             out[f.key] = mask_secret(str(v)) if f.secret else str(v)
+        elif f.key in fallback:
+            out[f.key] = "Organization default"
         elif f.key in from_env:
             out[f.key] = f"from {from_env[f.key]}"
         else:

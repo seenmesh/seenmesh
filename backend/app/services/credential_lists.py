@@ -31,6 +31,14 @@ def pool_entries(db, account, group):
     return decrypt_credentials(row.encrypted) if row else {}
 
 
+def organization_fallback(db, account, group):
+    """An imported installation default belongs only to its destination organization and endpoint."""
+    if db is None or not group or not account or db.info.get("tenant_id") != account:
+        return {}
+    row = db.get(VendorCredentials, (account, "fallback:" + group))
+    return decrypt_credentials(row.encrypted) if row else {}
+
+
 def choose_credentials(db, account, cls, config, stored, *, rotate=True):
     group = credential_group(cls, config)
     entries = pool_entries(db, account, group)

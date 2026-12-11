@@ -6,6 +6,7 @@ import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
@@ -25,7 +26,7 @@ from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.secrets import decrypt_credentials, encrypt_credentials, mask_secret
 from app.services import bing_oauth
-from app.services.credential_lists import credential_group, pool_entries
+from app.services.credential_lists import credential_group, organization_fallback, pool_entries
 from app.models.account import INITIAL_ACCOUNT
 from app.models.provider import CredentialCheck, VendorCredentials
 from app.models import ProviderUsage, CrawlRun, Domain, OAuthState, Brand, ProviderConnection
@@ -160,7 +161,7 @@ def list_providers(db: Session = Depends(get_db)):
     providers = []
     account = db.info.get("account_id") or INITIAL_ACCOUNT
     rows = db.scalars(select(VendorCredentials).where(VendorCredentials.account_id == account)).all()
-    configured = {row.vendor: list(decrypt_credentials(row.encrypted)) for row in rows if not row.vendor.startswith("pool:")}
+    configured = {row.vendor: list(decrypt_credentials(row.encrypted)) for row in rows if not row.vendor.startswith(("pool:", "fallback:"))}
     catalog = list(ADAPTERS.values())
     if db.scalar(select(ProviderConnection.id).where(ProviderConnection.account_id == account,
                  ProviderConnection.provider_key == "ollama").limit(1)):
@@ -253,6 +254,9 @@ def credential_lists(db: Session = Depends(get_db)):
             continue
         entries = [listed_entry(group, entry, values, endpoint=values.get("_endpoint"))
                    for entry, values in pool_entries(db, account, group).items()]
+        fallback = organization_fallback(db, account, group)
+        if fallback:
+            entries.append(listed_entry(group, "fallback", fallback))
         vendor = vendor_values(db, cls, account)
         if vendor:
             entries.insert(0, listed_entry(group, "vendor", vendor))
@@ -338,6 +342,8 @@ def check_list_credential(group: str, entry: str, db: Session = Depends(get_db))
         cls = get_adapter_class(conn.provider_key)
         config = conn.config or {}
         values = decrypt_credentials(conn.credentials_encrypted)
+    elif entry == "fallback":
+        values = organization_fallback(db, account, group)
     elif entry == "vendor":
         values = vendor_values(db, cls, account)
     else:
@@ -377,7 +383,12 @@ def delete_list_credential(group: str, entry: str, db: Session = Depends(get_db)
         raise HTTPException(404, "Unknown provider")
     cls = spec["cls"]
     account = db.info.get("account_id") or INITIAL_ACCOUNT
-    if entry == "vendor":
+    if entry == "fallback":
+        row = db.get(VendorCredentials, (account, "fallback:" + group), with_for_update=True)
+        if not row:
+            raise HTTPException(404, "Unknown credential")
+        db.delete(row)
+    elif entry == "vendor":
         row = db.get(VendorCredentials, (account, cls.vendor), with_for_update=True)
         if not row:
             raise HTTPException(404, "Unknown credential")
@@ -724,6 +735,8 @@ def bing_status():
 def _start_oauth(db: Session, provider_key: str, conn: ProviderConnection | None = None) -> dict[str, str]:
     now = datetime.now(UTC)
     state = secrets.token_urlsafe(32)
+    if get_settings().shared_cloud:
+        state = db.info["tenant_id"].hex + "." + secrets.token_urlsafe(22)
     bing = provider_key == "bing_webmaster"
     uri = _redirect_uri("bing" if bing else "google")
     if bing:
@@ -785,7 +798,24 @@ def bing_oauth_callback(state: str, code: str | None = None, error: str | None =
     return _finish_oauth(db, "bing", state, code, error)
 
 
+def _connections_return(account_id: uuid.UUID, result: str) -> RedirectResponse:
+    path = "/connections?" + result
+    settings = get_settings()
+    if settings.identity_mode == "directory":
+        # A different tab may have switched accounts while the provider was open.
+        path = "/api/auth/cloud/login?" + urlencode({"organization": account_id, "next": path})
+    elif settings.shared_cloud and settings.public_base_url.rstrip("/") == settings.cloud_issuer.rstrip("/"):
+        path = f"/dashboard/accounts/{account_id}" + path
+    return RedirectResponse(path, status_code=302)
+
+
 def _finish_oauth(db, vendor, state, code, error):
+    if get_settings().shared_cloud:
+        from app.core.tenancy import bind_workspace
+        try:
+            bind_workspace(db, uuid.UUID(state.split(".")[0]))
+        except ValueError:
+            raise HTTPException(400, "Invalid OAuth state")
     allowed = ("bing_webmaster",) if vendor == "bing" else GOOGLE_PROVIDERS
     st = db.scalar(delete(OAuthState).where(OAuthState.state == state, OAuthState.provider_key.in_(allowed),
                    OAuthState.expires_at > datetime.now(UTC)).returning(OAuthState))
@@ -793,9 +823,8 @@ def _finish_oauth(db, vendor, state, code, error):
         raise HTTPException(400, "Invalid or expired OAuth state. Click Connect again.")
     db.commit()
     db.info["account_id"] = st.account_id
-    return_path = "/connections"
     if error or not code:
-        return RedirectResponse(url=f"{return_path}?error=access_denied", status_code=302)
+        return _connections_return(st.account_id, "error=access_denied")
     if st.connection_id:
         _lock_grants(db, st.account_id, st.provider_key)
         conn = db.get(ProviderConnection, st.connection_id, with_for_update=True)
@@ -865,7 +894,7 @@ def _finish_oauth(db, vendor, state, code, error):
         qs += f"&matched={len(match['matched'])}"
     if match["unmatched"]:
         qs += f"&unmatched={len(match['unmatched'])}"
-    return RedirectResponse(url=f"{return_path}?{qs}", status_code=302)
+    return _connections_return(st.account_id, qs)
 
 
 def _auto_match_properties(db: Session, conn: ProviderConnection, brand_id: uuid.UUID | None) -> dict[str, list[str]]:

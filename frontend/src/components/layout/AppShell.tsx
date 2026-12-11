@@ -1,6 +1,8 @@
+import { cloudPage, hostedDashboard } from "@/lib/workspace";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { ArrowUp, ChevronDown, Home, LogOut, PanelLeftClose, PanelLeftOpen, PanelRightClose, MessageCircle, Moon, Sun } from "lucide-react";
+import { accountPages } from "@/edition";
 import { ENTRY_NAV, NAV, firstTab, sectionTab, tabHref, type NavItem } from "@/lib/nav";
 import { api } from "@/lib/api";
 import { samePageUnder, useBrandId, useBrandPath, useBrands } from "@/hooks/useBrand";
@@ -70,7 +72,7 @@ function NavEntry({ item, onNavigate }: { item: NavItem; onNavigate: () => void 
   );
 }
 
-export function AppShell({ entry = false }: { entry?: boolean }) {
+export function AppShell({ entry = false, children }: { entry?: boolean; children?: React.ReactNode }) {
   const location = useLocation();
   const { data: brands } = useBrands();
   const brandId = useBrandId();
@@ -83,9 +85,9 @@ export function AppShell({ entry = false }: { entry?: boolean }) {
   const navigate = useNavigate();
   const { canEdit, canManage } = useBrandAccess();
   const user = useAppStore((s) => s.user);
-  const accountAdmin = !user || user.role === "admin";
+  const accountAdmin = cloudPage ? !!cloudPage.dataset.owner : !user || user.role === "admin";
   const menu = entry
-    ? ENTRY_NAV.filter(item => accountAdmin || !item.adminOnly)
+    ? [...ENTRY_NAV, ...accountPages].filter(item => accountAdmin || !item.adminOnly)
     : NAV.filter(item => item.to === "/jobs" ? canEdit : canManage || !ADMIN_PAGES.has(item.to));
   const [navOpen, setNavOpen] = useState(false);
 
@@ -113,7 +115,7 @@ export function AppShell({ entry = false }: { entry?: boolean }) {
   const toggleStyle = "relative z-10 rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-foreground";
 
   const backToRoot = !entry && (
-    <Link to="/" data-tooltip="Back to brands" aria-label="Back to brands" onClick={() => setNavOpen(false)}
+    <Link reloadDocument={!!cloudPage} to="/" data-tooltip="Back to brands" aria-label="Back to brands" onClick={() => setNavOpen(false)}
       className="rounded-md p-1.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <ArrowUp className="h-5 w-5" aria-hidden="true" />
     </Link>
@@ -133,9 +135,9 @@ export function AppShell({ entry = false }: { entry?: boolean }) {
         )}
       >
         <div className="flex items-start gap-2 px-3 py-4">
-          <Link to="/" data-tooltip="Home" aria-label="Home" onClick={() => setNavOpen(false)} className="rounded-md py-1.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Home className="h-5 w-5" /></Link>
+          <Link reloadDocument={!!cloudPage} to="/" data-tooltip="Home" aria-label="Home" onClick={() => setNavOpen(false)} className="rounded-md py-1.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Home className="h-5 w-5" /></Link>
           <div className="flex min-w-0 flex-col items-start gap-1.5 [&>div]:max-w-full">
-            <Link to="/" data-tooltip="Home" onClick={() => setNavOpen(false)} className="rounded py-0.5 text-lg font-bold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">GrowOS</Link>
+            <Link reloadDocument={!!cloudPage} to="/" data-tooltip="Home" onClick={() => setNavOpen(false)} className="rounded py-0.5 text-lg font-bold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">GrowOS</Link>
             {entry && <AccountSwitcher />}
           </div>
           <div className="ml-auto flex items-center gap-1">
@@ -155,7 +157,7 @@ export function AppShell({ entry = false }: { entry?: boolean }) {
         <nav className="flex-1 overflow-y-auto overscroll-y-contain px-2 py-3 space-y-0.5">
           {menu.map(item => {
             const destination = entry ? item : { ...item, to: scopedPath(item.to) };
-            const link = <NavEntry item={destination} onNavigate={() => setNavOpen(false)} />;
+            const link = cloudPage ? <a href={destination.to} className={ROW}><item.icon className="h-4 w-4 shrink-0" />{item.label}</a> : <NavEntry item={destination} onNavigate={() => setNavOpen(false)} />;
             return <Fragment key={destination.to}>
               {item.dividerBefore && <MenuDivider />}
               {item.to === "/jobs" ? (
@@ -175,7 +177,7 @@ export function AppShell({ entry = false }: { entry?: boolean }) {
           <UserMenu />
           <NotificationBell onNavigate={() => setNavOpen(false)} />
           <button className="shrink-0 rounded p-1.5 hover:bg-slate-100 hover:text-foreground dark:hover:bg-slate-800" data-tooltip={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} aria-label="Toggle dark mode" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}</button>
-          <button className="shrink-0 rounded p-1.5 hover:bg-slate-100 hover:text-foreground dark:hover:bg-slate-800" data-tooltip="Sign out" aria-label="Sign out" onClick={signOut}><LogOut className="h-4 w-4" /></button>
+          {!hostedDashboard && <button className="shrink-0 rounded p-1.5 hover:bg-slate-100 hover:text-foreground dark:hover:bg-slate-800" data-tooltip="Sign out" aria-label="Sign out" onClick={signOut}><LogOut className="h-4 w-4" /></button>}
         </div>
         {/* Docked, keep the handle outside the menu so its scrollbar can still be dragged. */}
         {(compact ? navOpen : !navCollapsed) && <PanelResizeHandle panel={sidebar} edge="right" label="Resize menu"
@@ -183,9 +185,9 @@ export function AppShell({ entry = false }: { entry?: boolean }) {
       </aside>
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
         <header className="flex shrink-0 items-center gap-3 border-b bg-white px-3 py-1 dark:bg-slate-900 lg:hidden">
-          <Link to="/" data-tooltip="Home" aria-label="Home" className="rounded-md p-1.5 text-muted-foreground hover:text-foreground"><Home className="h-5 w-5" /></Link>
+          <Link reloadDocument={!!cloudPage} to="/" data-tooltip="Home" aria-label="Home" className="rounded-md p-1.5 text-muted-foreground hover:text-foreground"><Home className="h-5 w-5" /></Link>
           <div className="flex min-w-0 flex-col items-start gap-1.5 [&>div]:max-w-full">
-            <Link to="/" className="rounded font-bold tracking-tight">GrowOS</Link>
+            <Link reloadDocument={!!cloudPage} to="/" className="rounded font-bold tracking-tight">GrowOS</Link>
             {entry && <AccountSwitcher />}
           </div>
           <div className="ml-auto flex items-center gap-2">
@@ -207,7 +209,7 @@ export function AppShell({ entry = false }: { entry?: boolean }) {
             </button>}
             <div ref={pageContent} className="contents">
               <ErrorBoundary key={location.pathname} search={location.search}>
-                <Outlet />
+                {children ?? <Outlet />}
               </ErrorBoundary>
             </div>
           </div>

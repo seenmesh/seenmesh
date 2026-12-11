@@ -50,6 +50,12 @@ def test_account_selection_memberships_and_connections():
     assert client.patch("/account", headers=shared_headers, json={"display_name": "Denied"}).status_code == 403
     options = client.get("/auth/accounts").json()
     assert [(a["is_own"], a["role"]) for a in options] == [(True, "admin"), (False, "member")]
+    assert [a["id"] for a in options if a["is_selected"]] == [str(guest.personal_account_id)]
+    preferred = {"X-Preferred-Account-ID": str(owner.personal_account_id)}
+    options = client.get("/auth/accounts", headers=preferred).json()
+    assert [a["id"] for a in options if a["is_selected"]] == [str(owner.personal_account_id)]
+    # Passing a directory preference never changes a product request's selected account.
+    assert client.get(f"/brands/{shared.id}", headers=preferred).status_code == 404
     assert [b["id"] for b in client.get("/brands").json()] == [str(personal.id)]
     assert [b["id"] for b in client.get("/brands", headers=shared_headers).json()] == [str(shared.id)]
     assert client.get(f"/brands/{shared.id}").status_code == 404
@@ -69,7 +75,8 @@ def test_account_selection_memberships_and_connections():
     assert client.get(f"/brands/{personal.id}", headers=shared_headers).status_code == 404
     assert client.delete(f"/users/{guest.id}", headers=owner_headers).status_code == 204
     assert client.get("/brands", headers=shared_headers).status_code == 403
-    assert len(client.get("/auth/accounts").json()) == 1
+    remaining = client.get("/auth/accounts", headers=preferred).json()
+    assert [(a["id"], a["is_selected"]) for a in remaining] == [(str(guest.personal_account_id), True)]
     assert client.get(f"/brands/{personal.id}").status_code == 200
     with session_scope() as db:
         assert db.get(User, guest.id).password_hash == "original"

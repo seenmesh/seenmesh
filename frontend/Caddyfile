@@ -6,6 +6,18 @@
 
 :8888 {
 	encode zstd gzip
+	root * /srv
+
+	# Cloud and core can share Google's registered URI. The cloud validates its
+	# own session-bound state and redeems the code using its PKCE verifier.
+	@cloudGoogleLogin {
+		method GET
+		path /api/auth/google/callback
+		expression `"{$CLOUD_GOOGLE_LOGIN_CALLBACK:disabled}" != "disabled" && string({http.request.uri.query.state}).startsWith("cloud.")`
+	}
+	header @cloudGoogleLogin Cache-Control "no-store"
+	header @cloudGoogleLogin Referrer-Policy "no-referrer"
+	redir @cloudGoogleLogin {$CLOUD_GOOGLE_LOGIN_CALLBACK:disabled}?{http.request.uri.query} 302
 
 	handle /api/* {
 		reverse_proxy api:8000 {
@@ -13,12 +25,37 @@
 		}
 	}
 
-	handle {
-		root * /srv
-		try_files {path} /index.html
+	# Older standalone images still carry these files at their original paths.
+	@relocatedLogo {
+		path /logos/*
+		not file {path}
+	}
+	redir @relocatedLogo /assets{uri} 308
+	handle /assets/* {
+		map {path} {asset_cache_control} {
+			/assets/manifest.json no-store
+			~^/assets/[^/]+-[A-Za-z0-9_-]{8}\.(js|css)$ "public, max-age=31536000, immutable"
+			default "public, max-age=60, s-maxage=600"
+		}
+		header Cache-Control "no-store"
+		header {
+			Cache-Control {asset_cache_control}
+			match status 200 206 304
+		}
+		header {
+			Cache-Control "no-store"
+			match status 4xx 5xx
+		}
 		file_server
-		header /assets/* Cache-Control "public, max-age=31536000, immutable"
-		header /index.html Cache-Control "no-cache"
+	}
+
+	handle {
+		route {
+			try_files {path} /index.html
+			@index path / /index.html
+			header @index Cache-Control "no-cache"
+			file_server
+		}
 	}
 
 	header {

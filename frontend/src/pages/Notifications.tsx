@@ -1,3 +1,4 @@
+import { cloudPage } from "@/lib/workspace";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,10 +12,10 @@ import { TimeAgo } from "@/components/ui/time";
 import { cn } from "@/lib/utils";
 
 interface Notification {
-  id: string; brand_id: string | null; title: string; body: string | null;
+  id: string; organization?: string; brand_id: string | null; title: string; body: string | null;
   link: string | null; severity: string; created_at: string; read_at: string | null;
 }
-interface Feed { total: number; unread: number; items: Notification[] }
+interface Feed { csrf_token?: string; total: number; unread: number; items: Notification[] }
 
 const severityBorder: Record<string, string> = {
   info: "border-l-sky-400", success: "border-l-emerald-400", warning: "border-l-amber-400", critical: "border-l-red-500",
@@ -24,16 +25,30 @@ export function NotificationsPage() {
   const user = useAppStore(s => s.user);
   const { data: brands } = useBrands();
   const qc = useQueryClient();
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(() => cloudPage ? Math.max(1, Number(new URLSearchParams(location.search).get("page")) || 1) : 1);
   const [size, setSize] = useState(25);
   const offset = (page - 1) * size;
   const { data, error, isLoading } = useQuery({
     queryKey: ["notifications", user?.id, page, size],
-    queryFn: () => api.get<Feed>(`/notifications?limit=${size}&offset=${offset}`),
+    queryFn: async (): Promise<Feed> => {
+      if (!cloudPage) return api.get<Feed>(`/notifications?limit=${size}&offset=${offset}`);
+      const response = await fetch(`/notifications?page=${page}&size=${size}`, {
+        headers: { Accept: "application/json" }, redirect: "error", cache: "no-store",
+      });
+      if (!response.ok) throw new Error("Could not load notifications.");
+      return response.json();
+    },
     refetchInterval: 60000,
   });
   const read = useMutation({
-    mutationFn: (id: string | null) => api.post(id ? `/notifications/${id}/read` : "/notifications/read-all"),
+    mutationFn: async (id: string | null) => {
+      if (!cloudPage) return api.post(id ? `/notifications/${id}/read` : "/notifications/read-all");
+      const response = await fetch("/notifications", {
+        method: "POST", headers: { Accept: "application/json" }, redirect: "error", keepalive: true,
+        body: new URLSearchParams({ item: id || "all", csrfmiddlewaretoken: data?.csrf_token || "" }),
+      });
+      if (!response.ok) throw new Error("Could not mark notifications as read.");
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["notifications", user?.id] }),
   });
   const total = data?.total ?? 0;
@@ -47,17 +62,17 @@ export function NotificationsPage() {
       <ul className="divide-y rounded-lg border bg-card">
         {data.items.map(n => {
           const brand = brands?.find(b => b.id === n.brand_id);
-          const link = brand && n.link && !n.link.startsWith(`/brand/${brand.slug}/`) && /^\/(?:$|overview|plan|seo|geo|brand|competitors|results|actions|jobs|integrations|settings)(?:[/?#]|$)/.test(n.link)
+          const link = cloudPage ? n.link : brand && n.link && !n.link.startsWith(`/brand/${brand.slug}/`) && /^\/(?:$|overview|plan|seo|geo|brand|competitors|results|actions|jobs|integrations|settings)(?:[/?#]|$)/.test(n.link)
             ? brandPath(brand.slug, n.link) : n.brand_id && !brand ? "/" : n.link;
           return <li key={n.id} className={cn("border-l-2 p-4", severityBorder[n.severity] ?? severityBorder.info)}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className={cn("min-w-0", !n.read_at && "font-semibold")}>
-                {link ? <Link className="hover:underline" to={link} onClick={() => { if (!n.read_at) read.mutate(n.id); }}>{n.title}</Link> : n.title}
+                {link ? <Link reloadDocument={!!cloudPage} className="hover:underline" to={link} onClick={() => { if (!n.read_at) read.mutate(n.id); }}>{n.title}</Link> : n.title}
               </div>
               {!n.read_at && <Button variant="outline" size="sm" disabled={read.isPending} onClick={() => read.mutate(n.id)}>Mark read</Button>}
             </div>
             {n.body && <p className="mt-1 whitespace-pre-line text-sm">{n.body}</p>}
-            <div className="mt-2 text-xs text-muted-foreground"><TimeAgo value={n.created_at} /></div>
+            <div className="mt-2 text-xs text-muted-foreground">{n.organization && n.organization + " · "}<TimeAgo value={n.created_at} /></div>
           </li>;
         })}
       </ul>

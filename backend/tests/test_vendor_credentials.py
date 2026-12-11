@@ -193,3 +193,24 @@ def test_every_listed_provider_has_scoped_environment_fallback(monkeypatch):
             if field.key in {"base_url", "pds"}:
                 assert build_connectionless_adapter(cls.key, {field.key: "https://other.example"},
                                                     account_id=INITIAL_ACCOUNT).credentials == {}
+
+
+def test_imported_default_requires_matching_organization_and_endpoint():
+    from app.core.secrets import encrypt_credentials
+    from app.services.providers import resolved_credentials
+
+    engine = create_engine("sqlite://")
+    VendorCredentials.__table__.create(engine)
+    org, other = uuid4(), uuid4()
+    cls = get_adapter_class("openai")
+    with Session(engine) as db:
+        db.add(VendorCredentials(account_id=org, vendor="fallback:OpenAI",
+                                 encrypted=encrypt_credentials({"api_key": "imported"})))
+        db.commit()
+        db.info.update(tenant_id=org, account_id=org)
+        assert resolved_credentials(db, cls, org) == {"api_key": "imported"}
+        assert resolved_credentials(db, cls, org, stored={"api_key": "saved"}) == {"api_key": "saved"}
+        assert not resolved_credentials(db, cls, org, {"base_url": "https://example.invalid/v1"})
+        db.info.update(tenant_id=other, account_id=other)
+        assert not resolved_credentials(db, cls, other)
+        assert not resolved_credentials(db, cls, org)

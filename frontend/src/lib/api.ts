@@ -1,3 +1,4 @@
+import { organizationId, startWorkspaceLogin, workspaceToken } from "@/lib/workspace";
 import { useAppStore } from "@/store/app";
 
 export class ApiError extends Error {
@@ -11,11 +12,17 @@ export class ApiError extends Error {
 }
 
 async function request<T>(method: string, path: string, body?: unknown, init?: RequestInit, responseType: "json" | "blob" | "stream" = "json"): Promise<T> {
-  const token = useAppStore.getState().token;
+  const token = organizationId ? workspaceToken(organizationId) : useAppStore.getState().token;
   const headers: Record<string, string> = { Accept: responseType === "stream" ? "text/event-stream" : "application/json" };
   if (token) headers["X-Auth-Token"] = token;
-  const accountId = useAppStore.getState().accountId;
-  if (accountId && path !== "/auth/accounts") headers["X-Account-ID"] = accountId;
+  const { accountId, preferredAccounts, user } = useAppStore.getState();
+  if (!organizationId && path === "/auth/accounts") {
+    // A preference is a hint for the directory, never a grant of access.
+    const preferred = accountId || (user && preferredAccounts[user.id]);
+    if (preferred) headers["X-Preferred-Account-ID"] = preferred;
+  } else if (!organizationId && accountId) {
+    headers["X-Account-ID"] = accountId;
+  }
   let payload: BodyInit | undefined;
   if (body instanceof FormData) payload = body;
   else if (body !== undefined) {
@@ -25,6 +32,7 @@ async function request<T>(method: string, path: string, body?: unknown, init?: R
   const res = await fetch(`/api${path}`, { method, headers, body: payload, ...init });
   if (res.status === 401) {
     useAppStore.getState().setToken(null);
+    if (organizationId) startWorkspaceLogin();
     throw new ApiError(401, "Unauthorized");
   }
   if (res.status === 204) return undefined as T;

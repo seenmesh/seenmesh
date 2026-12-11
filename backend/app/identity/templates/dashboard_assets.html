@@ -1,0 +1,57 @@
+{% if assets %}
+  {% for path in assets.styles %}<link rel="stylesheet" crossorigin href="/{{ path }}" data-dashboard-style="pending"
+    onload="this.dataset.dashboardStyle = 'loaded'" onerror="this.dataset.dashboardStyle = 'failed'">
+  {% endfor %}
+  {% for path in assets.modules %}<link rel="modulepreload" crossorigin href="/{{ path }}">
+  {% endfor %}
+{% else %}
+  <link rel="preload" href="/assets/manifest.json" as="fetch" crossorigin>
+{% endif %}
+<script type="module">
+  try {
+    {% if assets %}
+    for (const link of document.querySelectorAll('link[data-dashboard-style]')) {
+      if (link.dataset.dashboardStyle === 'pending') {
+        await new Promise(resolve => {
+          link.addEventListener('load', resolve, { once: true });
+          link.addEventListener('error', resolve, { once: true });
+        });
+      }
+      if (link.dataset.dashboardStyle === 'failed') throw new Error('Dashboard styles unavailable');
+    }
+    await import({{ ('/' ~ assets.entry) | tojson }});
+    {% else %}
+    const response = await fetch('/assets/manifest.json');
+    if (!response.ok) throw new Error('Dashboard assets unavailable');
+    const manifest = await response.json();
+    const entry = manifest[{{ asset_entry | tojson }}] ?? manifest['index.html'];
+    const modules = new Set();
+    const styles = new Set();
+    function preload(chunk) {
+      if (modules.has(chunk.file)) return;
+      modules.add(chunk.file);
+      const link = document.createElement('link');
+      link.rel = 'modulepreload';
+      link.href = '/' + chunk.file;
+      document.head.append(link);
+      for (const style of chunk.css ?? []) styles.add(style);
+      for (const dependency of chunk.imports ?? []) preload(manifest[dependency]);
+    }
+    preload(entry);
+    await Promise.all([...styles].map(path => new Promise((resolve, reject) => {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.onload = resolve;
+      link.onerror = reject;
+      link.href = '/' + path;
+      document.head.append(link);
+    })));
+    await import('/' + entry.file);
+    {% endif %}
+  } catch {
+    const retry = document.createElement('a');
+    retry.href = location.href;
+    retry.textContent = 'Reload page';
+    document.getElementById('dashboard-start')?.replaceChildren('Dashboard could not load. ', retry);
+  }
+</script>

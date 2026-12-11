@@ -16,25 +16,41 @@ SALT_BYTES = 16
 TOKEN_BYTES = 32
 
 
-def hash_password(password: str, *, iterations: int = ITERATIONS) -> str:
+def _password_digest(password: str, salt: str, iterations: int, text_salt: bool) -> bytes:
+    # Django uses the literal salt field, while core stores random salt bytes as base64.
+    salt_bytes = salt.encode() if text_salt else base64.b64decode(salt, validate=True)
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), salt_bytes, iterations)
+
+
+def hash_password(password: str, *, iterations: int = ITERATIONS, text_salt: bool = False) -> str:
     if len(password) < 8:
         raise ValueError("Password must be at least 8 characters")
-    salt = secrets.token_bytes(SALT_BYTES)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, iterations)
-    return f"{ALGORITHM}${iterations}${base64.b64encode(salt).decode()}${base64.b64encode(dk).decode()}"
+    salt = secrets.token_hex(SALT_BYTES) if text_salt else base64.b64encode(secrets.token_bytes(SALT_BYTES)).decode()
+    dk = _password_digest(password, salt, iterations, text_salt)
+    return f"{ALGORITHM}${iterations}${salt}${base64.b64encode(dk).decode()}"
 
 
-def verify_password(password: str, stored: str | None) -> bool:
+def verify_password(password: str, stored: str | None, *, text_salt: bool = False) -> bool:
     if not stored:
         return False
     try:
-        algorithm, iterations, salt_b64, hash_b64 = stored.split("$")
+        algorithm, iterations, salt, hash_b64 = stored.split("$")
         if algorithm != ALGORITHM:
             return False
-        dk = hashlib.pbkdf2_hmac("sha256", password.encode(), base64.b64decode(salt_b64), int(iterations))
-    except (ValueError, TypeError):
+        dk = _password_digest(password, salt, int(iterations), text_salt)
+        expected = base64.b64decode(hash_b64, validate=True)
+    except (ValueError, TypeError, OverflowError):
         return False
-    return hmac.compare_digest(dk, base64.b64decode(hash_b64))
+    return hmac.compare_digest(dk, expected)
+
+
+def verify_login_password(password: str, stored: str | None, *, text_salt: bool = False,
+                          dummy_iterations: int = ITERATIONS) -> bool:
+    if not stored or stored.startswith("!"):
+        # Spend the usual login cost for missing users and users with Google-only credentials.
+        _password_digest(password, "bm8tcGFzc3dvcmQ=", dummy_iterations, text_salt)
+        return False
+    return verify_password(password, stored, text_salt=text_salt)
 
 
 def needs_rehash(stored: str | None) -> bool:
@@ -45,9 +61,14 @@ def needs_rehash(stored: str | None) -> bool:
         return True
 
 
-def new_session_token() -> str:
-    return secrets.token_urlsafe(TOKEN_BYTES)
+def new_session_token(nbytes: int = TOKEN_BYTES) -> str:
+    return secrets.token_urlsafe(nbytes)
 
 
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def pkce_challenge(verifier: str) -> str:
+    hashed = hashlib.sha256(verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(hashed).rstrip(b"=").decode("ascii")

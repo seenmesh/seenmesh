@@ -1,3 +1,4 @@
+import { organizationId } from "@/lib/workspace";
 import { useColumnFilters } from "@/components/ui/header-filter";
 import { fmtRelative } from "@/lib/time";
 import { useAccounts } from "@/components/layout/AccountSwitcher";
@@ -162,7 +163,7 @@ export function TeamPage() {
       </CardContent></RowSelection></section>
       <Dialog open={adding} onOpenChange={setAdding}>
         <DialogContent title="Add a person">
-          <NewUserForm brands={brands} onDone={() => { setAdding(false); refresh(); }} />
+          <AddPersonForm brands={brands} onDone={() => { setAdding(false); refresh(); }} />
         </DialogContent>
       </Dialog>
       <Dialog open={!!editing} onOpenChange={(open) => { if (!open && !saveRoles.isPending) setEditingId(null); }}>
@@ -218,6 +219,52 @@ function UserRow({ user, isMe, isAdmin, canManageAccess, onManageAccess }: {
       </TD>
     </TR>
   );
+}
+
+function AddPersonForm({ brands, onDone }: { brands: Brand[]; onDone: () => void }) {
+  const [workspacePermissions, setWorkspacePermissions] = useState(false);
+  const settings = useQuery({
+    queryKey: ["cloud-organization", organizationId],
+    enabled: !!organizationId,
+    queryFn: async (): Promise<{ can_manage: boolean; csrf_token: string }> => {
+      const response = await fetch(`/console/${organizationId}/settings/`, { redirect: "error", cache: "no-store" });
+      if (!response.ok) throw new Error("Could not load account settings.");
+      return response.json();
+    },
+  });
+  const invite = useMutation({
+    mutationFn: async (body: FormData) => {
+      const response = await fetch(`/console/${organizationId}/members/`, {
+        method: "POST", headers: { Accept: "application/json" }, body, redirect: "error",
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => null);
+        throw new Error(typeof error?.detail === "string" ? error.detail : "Could not add this member.");
+      }
+    },
+    onSuccess: onDone,
+  });
+  if (organizationId && settings.isLoading) return <Loading />;
+  if (organizationId && settings.error) return <ErrorBox error={settings.error} />;
+  if (!organizationId || !settings.data?.can_manage) return <NewUserForm brands={brands} onDone={onDone} />;
+  return <div className="space-y-3">
+    <Field label="Add by">
+      <Select value={workspacePermissions ? "email" : "username"} onChange={e => setWorkspacePermissions(e.target.value === "email")}>
+        <option value="username">Cloud username</option>
+        <option value="email">Workspace email</option>
+      </Select>
+    </Field>
+    {workspacePermissions ? <NewUserForm brands={brands} onDone={onDone} /> :
+      <form className="space-y-3" onSubmit={event => {
+        event.preventDefault();
+        invite.mutate(new FormData(event.currentTarget));
+      }}>
+        <input type="hidden" name="csrfmiddlewaretoken" value={settings.data.csrf_token} />
+        <Field label="Cloud username"><Input name="username" required maxLength={150} /></Field>
+        <ErrorBox error={invite.error} />
+        <Button type="submit" disabled={invite.isPending}>Add member</Button>
+      </form>}
+  </div>;
 }
 
 function NewUserForm({ brands, onDone }: { brands: Brand[]; onDone: () => void }) {

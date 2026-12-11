@@ -102,8 +102,9 @@ def flush_email_queue(db: Session, limit: int = 100) -> dict[str, int]:
             n.email_pending = False
             continue
         try:
-            _send_email(to, f"[GrowOS] {n.title}", (n.body or n.title) + (f"\n\n{s_public_url(n.link)}" if n.link else ""),
-                        _html_email(n))
+            link = _notification_url(n)
+            _send_email(to, f"[GrowOS] {n.title}", (n.body or n.title) + (f"\n\n{link}" if link else ""),
+                        _html_email(n, link))
             n.emailed_at = datetime.now(UTC)
             n.email_pending = False
             sent += 1
@@ -114,15 +115,24 @@ def flush_email_queue(db: Session, limit: int = 100) -> dict[str, int]:
     return {"sent": sent, "skipped": 0, "failed": failed}
 
 
-def s_public_url(link: str | None) -> str:
+def _notification_url(notification: Notification) -> str:
+    link = notification.link
     if not link:
         return ""
-    base = get_settings().public_base_url.rstrip("/")
-    return link if link.startswith("http") else f"{base}{link}"
+    if link.startswith(("https://", "http://")):
+        return link
+    settings = get_settings()
+    base = settings.public_base_url.rstrip("/")
+    if settings.notification_item_base_url:
+        return f"{settings.notification_item_base_url.rstrip('/')}/{notification.id}"
+    if settings.shared_cloud and base == settings.cloud_issuer.rstrip("/"):
+        from app.core.tenancy import active_worker_org
+        if active_worker_org():
+            base += f"/dashboard/accounts/{active_worker_org()}"
+    return f"{base}{link}"
 
 
-def _html_email(n: Notification) -> str:
-    link = s_public_url(n.link)
+def _html_email(n: Notification, link: str) -> str:
     cta = f'<p><a href="{link}" style="color:#2563eb">Open in GrowOS</a></p>' if link else ""
     body = (n.body or "").replace("\n", "<br>")
     return (f'<div style="font-family:system-ui,sans-serif;max-width:640px">'

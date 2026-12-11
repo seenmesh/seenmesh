@@ -1,3 +1,4 @@
+import { organizationId } from "@/lib/workspace";
 import { useColumnFilters } from "@/components/ui/header-filter";
 import { LlmSettings } from "@/components/LlmSettings";
 import { ProviderLabel } from "@/components/ProviderLabel";
@@ -219,19 +220,19 @@ export function ProvidersPage() {
     onSuccess: () => { setDeleting(null); return refresh(); },
   });
   return <>
-    <PageHeader title="Providers" info="Saved credentials override environment variables and rotate with each use." />
+    <PageHeader title="Providers" info={organizationId ? "Credentials belong to this account. Saved credentials take precedence over imported defaults." : "Saved credentials override environment variables and rotate with each use."} />
     <ErrorBox error={lists.error || providers.error} />
     {lists.isLoading && <Loading />}
     {lists.data && <Table><THead><TR><TH>Provider {filters.control("provider", "Provider")}</TH>
-      <TH>Environment variables {filters.control("environment", "Environment variables")}</TH>
+      {!organizationId && <TH>Environment variables {filters.control("environment", "Environment variables")}</TH>}
       <TH>Credentials {filters.control("credentials", "Credentials")}</TH><TH className="w-px text-right">Configuration</TH></TR></THead>
       {groupCredentialLists(filteredGroups).map(([title, rows]) => <TBody key={title} aria-label={title}>
-        <TR><TH scope="rowgroup" colSpan={4} className="h-12 border-y border-border bg-muted font-semibold text-foreground dark:bg-card">
+        <TR><TH scope="rowgroup" colSpan={organizationId ? 3 : 4} className="h-12 border-y border-border bg-muted font-semibold text-foreground dark:bg-card">
           <div className="flex min-h-12 items-center justify-between gap-2">{title}{title === "LLM" && <LlmSettings />}</div>
         </TH></TR>
         {rows.map(group => <TR key={group.id} className={!group.environment.length && !group.entries.length ? "opacity-60" : undefined}>
           <TD className="align-top font-medium"><ProviderLabel id={group.id} name={group.name} brand={group.name.split(" · ", 1)[0]} /></TD>
-          <TD className="align-top">
+          {!organizationId && <TD className="align-top">
             {(group.environment_variables ?? group.environment).map(name => {
               const set = group.environment.includes(name);
               return <div key={name} data-tooltip={set ? "Environment variable set" : "Environment variable unset"}
@@ -241,13 +242,13 @@ export function ProvidersPage() {
               </div>;
             })}
             {!group.environment_variables?.length && !group.environment.length && <span className="text-muted-foreground">—</span>}
-          </TD>
+          </TD>}
           <TD className="space-y-2">
             {!!group.entries.length && <ol className="list-decimal space-y-1 pl-5 text-xs tabular-nums">
               {group.entries.map(entry => <li key={`${entry.group ?? group.id}/${entry.id}`} className="group">
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="min-w-0">{entry.endpoint && <div className="break-all text-muted-foreground">{entry.endpoint}</div>}
-                    <code className="break-all">{entry.preview}</code>
+                    {entry.id === "fallback" && <span className="mr-1">Account default</span>}<code className="break-all">{entry.preview}</code>
                   </div>
                   <CredentialTest group={entry.group ?? group.id} id={entry.id} result={entry.last_test} />
                   <Button size="icon" variant="ghost" data-tooltip="Delete credential" aria-label="Delete credential"
@@ -266,7 +267,7 @@ export function ProvidersPage() {
             onClick={() => setConfiguring(group.id)}><Settings aria-hidden="true" className="h-4 w-4" /></Button>}</TD>
         </TR>)}
       </TBody>)}
-      {!filteredGroups.length && <TBody><TR><TD colSpan={4} className="text-center text-muted-foreground">No matching providers.</TD></TR></TBody>}
+      {!filteredGroups.length && <TBody><TR><TD colSpan={organizationId ? 3 : 4} className="text-center text-muted-foreground">No matching providers.</TD></TR></TBody>}
     </Table>}
     <Dialog open={!!activeGroup} onOpenChange={open => { if (!open) setConfiguring(null); }}>
       {activeGroup && <DialogContent title={`Configure ${activeGroup.name}`}

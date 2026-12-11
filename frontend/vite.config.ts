@@ -9,5 +9,10 @@ export default defineConfig({
     port: 5173,
     proxy: { "/api": { target: process.env.VITE_API_PROXY || "http://localhost:8000", changeOrigin: true } },
   },
-  build: { sourcemap: false, chunkSizeWarningLimit: 900 },
+  build: {
+    manifest: "assets/manifest.json",
+    sourcemap: false,
+    chunkSizeWarningLimit: 900,
+    rollupOptions: { input: { index: "index.html", login: "src/login.tsx" } },
+  },
 });

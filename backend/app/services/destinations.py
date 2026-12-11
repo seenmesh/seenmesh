@@ -78,7 +78,7 @@ def sync_destinations(db: Session, *, force: bool = False, url: str = DEST_URL) 
             chunk = batch[i:i + 500]
             stmt = insert(SubmissionTarget).values(chunk)
             # Update the data fields but keep any existing embedding; new rows get embedded below.
-            stmt = stmt.on_conflict_do_update(index_elements=["slug"],
+            stmt = stmt.on_conflict_do_update(index_elements=["tenant_id", "slug"] if db.info.get("tenant_id") else ["slug"],
                                               set_={k: getattr(stmt.excluded, k) for k in (*_FIELDS, "synced_at")})
             db.execute(stmt)
         if seen:

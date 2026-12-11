@@ -7,6 +7,8 @@ x-backend-env: &backend-env
   APP_ENV: ${APP_ENV:-production}
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
   PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8888}
+  CLOUD_CONSOLE_URL: ${CLOUD_CONSOLE_URL:-}
+  ORGANIZATION_NAME: ${ORGANIZATION_NAME:-GrowOS}
   BING_OAUTH_CLIENT_ID: ${BING_OAUTH_CLIENT_ID:-}
   BING_OAUTH_CLIENT_SECRET: ${BING_OAUTH_CLIENT_SECRET:-}
   GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
@@ -36,6 +38,7 @@ x-backend-env: &backend-env
   OPENAI_COMPATIBLE_API_KEY: ${OPENAI_COMPATIBLE_API_KEY:-}
   OPENAI_COMPATIBLE_BASE_URL: ${OPENAI_COMPATIBLE_BASE_URL:-}
   OUTBOUND_ALLOW_HOSTS: ${OUTBOUND_ALLOW_HOSTS:-}
+  PUBLIC_SIGNUP_ENABLED: ${PUBLIC_SIGNUP_ENABLED:-false}
   ADMIN_EMAIL: ${ADMIN_EMAIL:-}
   ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
   SESSION_DAYS: ${SESSION_DAYS:-30}
@@ -83,7 +86,11 @@ services:
   api:
     image: growos-backend
     restart: unless-stopped
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      CLOUD_ISSUER: ${CLOUD_ISSUER:-}
+      CLOUD_CLIENT_ID: ${CLOUD_CLIENT_ID:-}
+      CLOUD_CLIENT_SECRET: ${CLOUD_CLIENT_SECRET:-}
     volumes:
       - artifacts:/data/artifacts
     depends_on:
@@ -148,6 +155,10 @@ services:
   web:
     build: ./frontend
     image: growos-web
+    environment:
+      CLOUD_GOOGLE_LOGIN_CALLBACK: ${CLOUD_GOOGLE_LOGIN_CALLBACK:-disabled}
+    volumes:
+      - ./frontend/Caddyfile:/etc/caddy/Caddyfile:ro
     restart: unless-stopped
     ports:
       - "${WEB_PORT:-8888}:8888"

@@ -1,3 +1,4 @@
+import { cloudPage, hostedDashboard, organizationId, workspaceToken } from "@/lib/workspace";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeftRight, Check } from "lucide-react";
 import { useId, useState } from "react";
@@ -13,6 +14,7 @@ interface Account {
   name: string | null;
   role: string;
   is_own: boolean;
+  is_selected?: boolean;
   can_provision_password: boolean;
 }
 
@@ -21,7 +23,7 @@ export function useAccounts() {
   return useQuery({
     queryKey: ["accounts", user?.id],
     queryFn: () => api.get<Account[]>("/auth/accounts"),
-    enabled: !!user,
+    enabled: !!user && !cloudPage,
   });
 }
 
@@ -32,7 +34,7 @@ export function AccountSwitcher() {
   const { data: settings } = useQuery({
     queryKey: ["account-settings", user?.id, selected],
     queryFn: () => api.get<{ display_name: string }>("/account"),
-    enabled: !user,
+    enabled: !user && !cloudPage,
   });
   const [open, setOpen] = useState(false);
   const tooltipId = useId();
@@ -52,6 +54,7 @@ export function AccountSwitcher() {
   });
   const current = accounts?.find(a => a.id === selected) ?? own;
   const name = current?.name || current?.email || settings?.display_name;
+  if (hostedDashboard) return <CloudAccountSwitcher name={cloudPage?.dataset.name || name || "Accounts"} />;
   if (!name) return null;
   const label = <span className="truncate text-sm text-muted-foreground" data-tooltip={name}>{name}</span>;
   if (!accounts || accounts.length < 2) return <div className="flex">{label}</div>;
@@ -100,4 +103,48 @@ export function AccountSwitcher() {
       </DialogContent>
     </Dialog>
   </div>;
+}
+
+function CloudAccountSwitcher({ name }: { name: string }) {
+  const [open, setOpen] = useState(false);
+  const select = useMutation({
+    mutationFn: async (accountId: string) => {
+      const response = await fetch("/api/auth/cloud/select", {
+        method: "POST", headers: { "X-Auth-Token": workspaceToken(accountId) }, cache: "no-store",
+      });
+      if (!response.ok) throw new Error("Could not switch to this account.");
+    },
+    onSuccess: () => window.location.assign("/"),
+  });
+  const { data, error, isLoading } = useQuery({
+    queryKey: ["cloud-accounts"],
+    enabled: open,
+    staleTime: 0,
+    queryFn: async (): Promise<{ accounts: { id: string; name: string }[]; csrf_token: string }> => {
+      const response = await fetch("/api/auth/cloud/accounts", {
+        headers: { Accept: "application/json" }, cache: "no-store", redirect: "error",
+      });
+      if (!response.ok) throw new Error("Could not load your accounts.");
+      return response.json();
+    },
+  });
+  return <>
+    <button type="button" aria-label={`Switch account (current: ${name})`} aria-haspopup="dialog"
+      aria-expanded={open} className="flex max-w-full items-center gap-1 rounded text-sm text-muted-foreground hover:text-foreground"
+      onClick={() => { select.reset(); setOpen(true); }}>
+      <span className="truncate">{name}</span><ArrowLeftRight className="h-4 w-4 shrink-0" />
+    </button>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent title="Switch account">
+        {isLoading && <p>Loading accounts…</p>}
+        <ErrorBox error={error || select.error} />
+        {data && <ul>{data.accounts.map(org => <li key={org.id}>
+            <button type="button" disabled={select.isPending} onClick={() => select.mutate(org.id)}
+              className="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left hover:bg-accent"
+              aria-current={org.id === organizationId}>
+              {org.name}{org.id === organizationId && <Check aria-label="Selected" className="h-4 w-4" />}
+            </button></li>)}</ul>}
+      </DialogContent>
+    </Dialog>
+  </>;
 }

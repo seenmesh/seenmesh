@@ -23,9 +23,10 @@ class OAuthState(Base):
 
 
 class GoogleLoginState(Base):
-    """Pending 'Sign in with Google' authorization (CSRF state). Single-use, short-lived, carries no account info."""
+    """Pending 'Sign in with Google' authorization (CSRF state). Linking requests also identify the originating revocable login session."""
     __tablename__ = "google_login_states"
 
     state: Mapped[str] = mapped_column(String(64), primary_key=True)
+    link_session_hash: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

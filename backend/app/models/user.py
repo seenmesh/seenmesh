@@ -29,6 +29,7 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """A person who can sign in. Admins manage users and brand membership."""
     __tablename__ = "users"
 
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), server_default="1")
     personal_account_id: Mapped[uuid.UUID] = mapped_column(unique=True, default=uuid.uuid4)
     account_display_name: Mapped[str | None] = mapped_column(String(200),
         default=lambda context: context.get_current_parameters().get("name"))
@@ -38,6 +39,7 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # Google account subject id, pinned on first "Sign in with Google" so the account cannot be hijacked by email reuse.
     google_sub: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
     role: Mapped[str] = mapped_column(String(20), default="member", nullable=False)
+    email_verification_pending: Mapped[bool] = mapped_column(Boolean, server_default="false", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

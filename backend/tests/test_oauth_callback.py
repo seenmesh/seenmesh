@@ -48,6 +48,19 @@ def test_oauth_cancellation_returns_to_the_account_integrations_page():
     db.add.assert_not_called()
 
 
+def test_hosted_connection_return_restores_the_account_that_started_the_flow(monkeypatch):
+    from types import SimpleNamespace
+    from urllib.parse import parse_qs, urlsplit
+    from uuid import uuid4
+    from app.api.routes import integrations
+
+    monkeypatch.setattr(integrations, "get_settings", lambda: SimpleNamespace(identity_mode="directory"))
+    account = uuid4()
+    location = urlsplit(integrations._connections_return(account, "connected=google&matched=2").headers["location"])
+    assert location.path == "/api/auth/cloud/login"
+    assert parse_qs(location.query) == {"organization": [str(account)], "next": ["/connections?connected=google&matched=2"]}
+
+
 def test_connect_new_only_creates_a_pending_state(monkeypatch):
     from types import SimpleNamespace
     from unittest.mock import MagicMock

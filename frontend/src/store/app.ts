@@ -1,3 +1,4 @@
+import { accountStoreKey, hostedDashboard, organizationId } from "../lib/workspace";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
@@ -8,6 +9,7 @@ interface AppState {
   token: string | null;
   user: CurrentUser | null;
   accountId: string | null;
+  preferredAccounts: Record<string, string>;
   selectAccount: (id: string, role: string) => void;
   brandId: string | null;
   theme: "light" | "dark";
@@ -29,7 +31,11 @@ export const useAppStore = create<AppState>()(
       token: null,
       user: null,
       accountId: null,
-      selectAccount: (accountId, role) => set(s => ({ accountId, brandId: null, user: s.user && { ...s.user, role } })),
+      preferredAccounts: {},
+      selectAccount: (accountId, role) => set(s => ({
+        accountId, brandId: null, user: s.user && { ...s.user, role },
+        preferredAccounts: s.user ? { ...s.preferredAccounts, [s.user.id]: accountId } : s.preferredAccounts,
+      })),
       brandId: null,
       theme: typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light",
       chatOpen: false,
@@ -43,6 +49,6 @@ export const useAppStore = create<AppState>()(
       setUser: (user) => set({ user }),
       setBrandId: (brandId) => set({ brandId }),
     }),
-    { name: "growos-app" },
+    { name: accountStoreKey(organizationId), skipHydration: hostedDashboard && !organizationId },
   ),
 );

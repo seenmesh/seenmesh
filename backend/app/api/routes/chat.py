@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.adapters.base import ProviderError
 from app.api.deps import Principal, get_brand, get_principal
+from app.core.config import get_settings
 from app.core.db import get_db, get_sessionmaker
 from app.intelligence.brand_chat import answer_question, question_events
 from app.models import Brand, ChatConversation, ChatExchange
@@ -54,7 +55,7 @@ def delete_chat(conversation_id: UUID, brand: Brand = Depends(get_brand), princi
     db.commit()
 
 
-def _stream(brand_id, question, history, turn_id, attempt, conversation_id, page_context):
+def _stream(brand_id, question, history, turn_id, attempt, conversation_id, page_context, tenant_id=None):
     def frame(event):
         return "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
 
@@ -62,7 +63,7 @@ def _stream(brand_id, question, history, turn_id, attempt, conversation_id, page
     error = None
     try:
         yield frame({"type": "start", "conversation_id": str(conversation_id)})
-        with get_sessionmaker()() as db:
+        with get_sessionmaker()(info={"tenant_id": tenant_id}) as db:
             brand = db.get(Brand, brand_id)
             if brand is None:
                 raise ValueError("Brand unavailable")
@@ -83,7 +84,7 @@ def _stream(brand_id, question, history, turn_id, attempt, conversation_id, page
         error = ANALYST_ERROR
     finally:
         if not complete:
-            with get_sessionmaker()() as db:
+            with get_sessionmaker()(info={"tenant_id": tenant_id}) as db:
                 store.finish_exchange(db, turn_id, attempt)
     if error:
         yield frame({"type": "error", "message": error})
@@ -103,7 +104,7 @@ def chat(body: ChatQuestion, request: Request, brand: Brand = Depends(get_brand)
     if not body.conversation_id and body.history:
         history = [m.model_dump() for m in body.history]
     if "text/event-stream" in request.headers.get("accept", ""):
-        return StreamingResponse(_stream(brand.id, body.question, history, turn_id, attempt, conversation.id, body.page_context),
+        return StreamingResponse(_stream(brand.id, body.question, history, turn_id, attempt, conversation.id, body.page_context, brand.account_id if get_settings().shared_cloud else None),
                                  media_type="text/event-stream",
                                  headers={"Cache-Control": "no-store, no-transform", "Content-Encoding": "identity"})
     complete = False

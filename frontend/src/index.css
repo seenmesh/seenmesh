@@ -82,3 +82,14 @@ html:has(.app-shell) { overflow: clip; overscroll-behavior: none; }
   .workspace-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
   .workspace-table { display: block; }
 }
+
+#cloud-page { @apply max-w-4xl space-y-4; }
+#cloud-page h1 { @apply mb-6 text-xl font-semibold tracking-tight sm:text-2xl; }
+#cloud-page h2 { @apply text-base font-semibold; }
+#cloud-page section, #cloud-page article, #cloud-page > form { @apply space-y-3 rounded-lg border bg-card p-5; }
+#cloud-page form p { @apply mb-3 grid gap-1 text-sm; }
+#cloud-page input:not([type=hidden]) { @apply w-full max-w-md rounded-md border bg-background px-3 py-2; }
+#cloud-page button, #cloud-page .primary-action { @apply inline-flex rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground; }
+#cloud-page .helptext, #cloud-page small { @apply text-xs text-muted-foreground; }
+#cloud-page .errorlist { @apply text-sm text-destructive; }
+#cloud-page a:hover { @apply underline; }

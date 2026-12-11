@@ -5,7 +5,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import select, update, text
 from sqlalchemy.orm import Session
 
 from app.models import CollectionJob, JobLog
@@ -42,6 +42,14 @@ class PostgresTaskQueue(TaskQueue):
         return job
 
     def claim(self, db: Session, worker_id: str, task_types: list[str] | None = None) -> CollectionJob | None:
+        if db.info.get("tenant_id"):
+            # Serialize only the claim transaction. Concurrent workers can execute
+            # independently after commit without exceeding this organization's cap.
+            locked = db.scalar(text("SELECT pg_try_advisory_xact_lock(hashtextextended(growos_tenant()::text, 0))"))
+            if not locked or not db.scalar(text(
+                    "SELECT (SELECT count(*) FROM collection_jobs WHERE status='running') < max_running_jobs "
+                    "FROM organizations WHERE cloud_id=growos_tenant() AND active")):
+                return None
         stmt = (select(CollectionJob)
                 .where(CollectionJob.status == "queued", CollectionJob.scheduled_at <= datetime.now(UTC))
                 .order_by(CollectionJob.priority.asc(), CollectionJob.scheduled_at.asc())

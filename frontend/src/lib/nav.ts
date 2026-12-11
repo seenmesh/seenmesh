@@ -8,6 +8,8 @@ export interface NavTab {
   /** Reachable by URL but not listed in the menu — linked to from inside the section instead. */
   hidden?: boolean;
 }
+export type AccountPageEntry = NavItem & { Page: import("react").ComponentType };
+
 export interface NavItem {
   to: string;
   label: string;

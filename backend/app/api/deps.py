@@ -9,6 +9,7 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core import cloud_auth, tenancy
 from app.core import account_scope  # register ORM account scoping
 from app.models.account import AccountMembership, INITIAL_ACCOUNT
 from app.core.config import get_settings
@@ -49,6 +50,8 @@ def get_principal(request: Request, db: Session = Depends(get_db)) -> Principal:
     token = _bearer(request)
     if not token:
         raise HTTPException(401, "Not authenticated")
+    if settings.cloud_client_id:
+        return _cloud_principal(request, db, token)
     if settings.app_auth_token and secrets.compare_digest(token, settings.app_auth_token):
         db.info["account_id"] = INITIAL_ACCOUNT
         return Principal(is_system=True, account_id=INITIAL_ACCOUNT)
@@ -72,6 +75,55 @@ def get_principal(request: Request, db: Session = Depends(get_db)) -> Principal:
     db.info["account_id"] = account
     session.last_seen_at = datetime.now(UTC)
     db.commit()
+    return Principal(user=user, account_id=account, account_role=role)
+
+
+def _cloud_principal(request: Request, db: Session, marker: str) -> Principal:
+    token = request.cookies.get(cloud_auth.SESSION)
+    settings = get_settings()
+    account = cloud_auth.workspace_account(marker) if settings.shared_cloud else INITIAL_ACCOUNT
+    if not token or (not settings.shared_cloud and marker != cloud_auth.MARKER):
+        raise HTTPException(401, "Cloud session required")
+    origin = request.headers.get("origin")
+    if origin and origin != settings.public_base_url.rstrip("/"):
+        raise HTTPException(403, "Invalid workspace origin")
+    data = cloud_auth.identity(token, account if settings.shared_cloud else None)
+    return resolve_cloud_user(request, db, account, data)
+
+
+def resolve_cloud_user(request: Request, db: Session, account: uuid.UUID, data: dict) -> Principal:
+    """Resolve a verified cloud identity to its existing tenant-scoped core user."""
+    from sqlalchemy.dialects.postgresql import insert
+    settings = get_settings()
+    if settings.shared_cloud:
+        tenancy.bind_workspace(db, account)
+    namespace = account if settings.shared_cloud else uuid.NAMESPACE_URL
+    user_id = cloud_auth.workspace_user_id(namespace, data["sub"])
+    user = db.get(User, user_id)
+    if user is None:
+        # Cloud signup emails are unverified. Never merge with an existing workspace login by email.
+        address = data["email"]
+        if not address or db.scalar(select(User.id).where(User.email == address)):
+            address = f"{user_id}@identity.invalid"
+        created = db.scalar(insert(User).values(id=user_id, email=address, name=data["name"][:200],
+                            password_hash="!", role="member").on_conflict_do_nothing().returning(User.id))
+        if created:
+            db.add(AccountMembership(account_id=account, user_id=user_id, role="member"))
+        db.commit()
+        user = db.get(User, user_id)
+    if not user or not user.is_active:
+        raise HTTPException(403, "Workspace login unavailable")
+    member = db.get(AccountMembership, (account, user_id))
+    if not member or not member.is_active:
+        raise HTTPException(403, "Workspace access removed")
+    selected = request.headers.get("x-account-id")
+    if selected and selected != str(account):
+        raise HTTPException(403, "Invalid workspace account")
+    if settings.shared_cloud and user.name != data["name"][:200]:
+        user.name = data["name"][:200]
+        db.commit()
+    role = "admin" if data["owner"] else member.role
+    db.info["account_id"] = account
     return Principal(user=user, account_id=account, account_role=role)
 
 

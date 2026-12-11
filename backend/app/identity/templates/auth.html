@@ -1,0 +1,19 @@
+{% extends 'dashboard_page.html' %}
+{% block content %}
+{% set fields = {"csrfmiddlewaretoken": csrf} %}
+<script id="login-config" type="application/json">{{ {
+  "mode": "signup" if signup else "username",
+  "hiddenFields": fields,
+  "google": {"url": "/login/google/", "fields": {"csrfmiddlewaretoken": csrf, "next": target}} if google_enabled else none,
+  "alternate": {"url": alternate, "label": "Sign in" if signup else "Create account"} if alternate else none
+} | tojson }}</script>
+<noscript><main><strong>GrowOS</strong><h1>{{ title }}</h1>
+<form method="post"><input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf }}">
+<label>Username<input name="username" autocomplete="username" maxlength="150" required></label>
+{% if signup %}<label>Email<input type="email" name="email" required></label>{% endif %}
+<label>Password<input type="password" name="{{ 'password1' if signup else 'password' }}" autocomplete="{{ 'new-password' if signup else 'current-password' }}" required></label>
+{% if signup %}<label>Repeat password<input type="password" name="password2" autocomplete="new-password" required></label>{% endif %}
+<button>{{ title }}</button></form>
+{% if google_enabled %}<form action="/login/google/" method="post"><input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf }}"><input type="hidden" name="next" value="{{ target }}"><button>Continue with Google</button></form>{% endif %}
+{% if alternate %}<a href="{{ alternate }}">{{ 'Sign in' if signup else 'Create account' }}</a>{% endif %}</main></noscript>
+{% endblock %}

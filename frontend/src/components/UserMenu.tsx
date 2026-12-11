@@ -1,3 +1,4 @@
+import { cloudPage, hostedDashboard } from "@/lib/workspace";
 import { NavLink } from "react-router-dom";
 import { useAppStore } from "@/store/app";
 import { cn } from "@/lib/utils";
@@ -5,10 +6,11 @@ import { cn } from "@/lib/utils";
 /** The signed-in person, bottom-left. Links to their profile page. */
 export function UserMenu() {
   const user = useAppStore((s) => s.user);
-  if (!user) return null;
-  const label = user.name || user.email;
+  const label = cloudPage?.dataset.user || user?.name || user?.email;
+  if (!label) return null;
   return (
     <NavLink
+      reloadDocument={hostedDashboard}
       to="/profile"
       data-tooltip={`${label} — your profile`}
       className={({ isActive }) => cn(

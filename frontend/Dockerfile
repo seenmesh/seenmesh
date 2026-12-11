@@ -4,6 +4,7 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
 COPY . .
+ARG VITE_GROWOS_EDITION
 RUN npm run build
 
 # Stage 2: Caddy serves the static build and proxies /api

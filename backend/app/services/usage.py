@@ -5,7 +5,7 @@ import uuid
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -36,6 +36,13 @@ class BudgetExceeded(RuntimeError):
 
 def check_budget(db: Session, brand: Brand) -> None:
     """Raise BudgetExceeded when this month's AI token use is at or over the brand budget."""
+    if get_settings().shared_cloud:
+        limit = db.scalar(text("SELECT monthly_token_limit FROM organizations WHERE cloud_id=growos_tenant()"))
+        if limit:
+            used = db.scalar(select(func.sum(ProviderUsage.tokens_in + ProviderUsage.tokens_out))
+                             .where(ProviderUsage.created_at >= month_start()))
+            if (used or 0) >= limit:
+                raise BudgetExceeded("Organization monthly token budget reached")
     budget = token_budget(brand)
     if budget <= 0:
         return

@@ -1,6 +1,7 @@
 import pytest
 
-from app.core.security import hash_password, hash_token, needs_rehash, new_session_token, verify_password
+from app.core import security
+from app.core.security import hash_password, hash_token, needs_rehash, new_session_token, verify_login_password, verify_password
 
 
 def test_password_roundtrip_and_uniqueness():
@@ -9,6 +10,33 @@ def test_password_roundtrip_and_uniqueness():
     assert verify_password("correct horse battery", h1)
     assert not verify_password("Correct horse battery", h1)
     assert not verify_password("", h1)
+
+
+@pytest.mark.parametrize(("text_salt", "encoded_digest"), [
+    (False, "deXpIjzlT3tpDs9Sv1JwPvVW3TUswjM5vdI0fx/QGEU="),
+    (True, "aqshhbH6f68/IkMU0lKa1M/bkL5hNBEfeKwrhGZ46yA="),
+])
+def test_existing_password_formats(text_salt, encoded_digest):
+    # The same salt field is valid in both formats. Its meaning comes from the credential store.
+    stored = f"pbkdf2_sha256$1000$a1b2c3d4${encoded_digest}"
+    assert verify_password("correct horse battery", stored, text_salt=text_salt)
+    assert not verify_password("correct horse battery", stored, text_salt=not text_salt)
+    assert verify_login_password("correct horse battery", stored, text_salt=text_salt)
+    assert not verify_login_password("other password", stored, text_salt=text_salt)
+
+
+@pytest.mark.parametrize("stored", [None, "", "!google-only"])
+def test_missing_password_pays_configured_login_cost(monkeypatch, stored):
+    calls = []
+
+    def derive(algorithm, password, salt, iterations):
+        calls.append(iterations)
+        return bytes(32)
+
+    monkeypatch.setattr(security.hashlib, "pbkdf2_hmac", derive)
+    assert not verify_login_password("test", stored)
+    assert not verify_login_password("test", stored, text_salt=True, dummy_iterations=1_000_000)
+    assert calls == [security.ITERATIONS, 1_000_000]
 
 
 def test_verify_handles_missing_or_corrupt_hash():

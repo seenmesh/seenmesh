@@ -4,7 +4,7 @@ import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
@@ -12,30 +12,27 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.adapters.base import ProviderError
-from app.adapters.google_auth import LOGIN_SCOPE, build_auth_url, exchange_code, fetch_userinfo
+from app.adapters.google_auth import LOGIN_SCOPE, UnverifiedGoogleEmail, build_auth_url, exchange_login_code
 from app.api.deps import Principal, get_principal, get_brand, require_admin
+from app.identity.accounts import preferred_account
+from app.identity.registration import register_password_account
+from app.core import cloud_auth
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.ratelimit import RateLimiter
-from app.core.security import hash_password, hash_token, needs_rehash, new_session_token, verify_password
-from app.models import GoogleLoginState, Brand, BrandMember, User, UserSession
+from app.core.security import hash_password, hash_token, needs_rehash, new_session_token, verify_login_password, verify_password
+from app.models import Organization, GoogleLoginState, Brand, BrandMember, User, UserSession
 from app.models.account import AccountMembership, INITIAL_ACCOUNT
 from app.models.user import MEMBER_ROLES, ROLES, USER_ROLES, split_role, unified_role
-from app.schemas.auth import (AccountSettings, LoginIn, MemberIn, MemberOut, PasswordChange, ProfileUpdate, RoleIn, SessionOut,
+from app.schemas.auth import (AccountSettings, LoginIn, MemberIn, MemberOut, PasswordChange, ProfileUpdate, RoleIn, SessionOut, SignupIn,
                               UserCreate, UserOut, UserUpdate)
 
 router = APIRouter(tags=["auth"])
+identity_router = APIRouter(tags=["auth"])
+identity_router.add_api_route("/auth/cloud/login", cloud_auth.start, methods=["GET"])
+identity_router.add_api_route("/auth/cloud/callback", cloud_auth.callback, methods=["GET"])
 _login_limiter = RateLimiter(10)  # per client IP per minute — slows credential stuffing
 GOOGLE_LOGIN_STATE_TTL = timedelta(minutes=15)
-
-
-def _google_login_configured() -> bool:
-    s = get_settings()
-    return bool(s.google_oauth_client_id and s.google_oauth_client_secret)
-
-
-def _google_login_redirect_uri() -> str:
-    return f"{get_settings().public_base_url.rstrip('/')}/api/auth/google/callback"
 
 
 def _issue_session(db: Session, user: User, request: Request) -> SessionOut:
@@ -50,56 +47,146 @@ def _issue_session(db: Session, user: User, request: Request) -> SessionOut:
     return SessionOut(token=token, expires_at=expires, user=_user_out(user, "admin", owner=True))
 
 
-@router.post("/auth/login", response_model=SessionOut)
+@identity_router.post("/auth/login", response_model=SessionOut)
 def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
+    if get_settings().cloud_client_id:
+        raise HTTPException(403, "Use GrowOS Cloud to sign in")
     from app.api.deps import client_ip
     if not _login_limiter.allow(client_ip(request)):
         raise HTTPException(429, "Too many sign-in attempts. Wait a minute and try again.")
     user = db.scalar(select(User).where(func.lower(User.email) == body.email.lower()))
-    # Always verify against something so a wrong email and a wrong password take the same time.
-    if not verify_password(body.password, user.password_hash if user else None) or not user or not user.is_active:
+    if not verify_login_password(body.password, user.password_hash if user else None) or not user or not user.is_active:
         raise HTTPException(401, "Incorrect email or password")
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(body.password)
     return _issue_session(db, user, request)
 
 
+@identity_router.post("/auth/signup", response_model=SessionOut, status_code=201)
+def signup(body: SignupIn, request: Request, db: Session = Depends(get_db)):
+    if get_settings().cloud_client_id:
+        raise HTTPException(403, "Use GrowOS Cloud to register")
+    from app.api.deps import client_ip
+    if not _login_limiter.allow(client_ip(request)):
+        raise HTTPException(429, "Too many sign-in attempts. Wait a minute and try again.")
+
+    def create_personal_account(_name, email, encoded):
+        if db.scalar(select(User.id).where(func.lower(User.email) == email)):
+            raise HTTPException(409, "This email is already registered")
+        # User.personal_account_id gives each new owner an independent account.
+        user = db.scalar(insert(User).values(email=email, name=None, password_hash=encoded,
+                             email_verification_pending=True).on_conflict_do_nothing().returning(User))
+        if user is None:
+            raise HTTPException(409, "This email is already registered")
+        return _issue_session(db, user, request)
+
+    return register_password_account(email=body.email, password=body.password,
+            confirmation=body.password_confirmation, create_account=create_personal_account)
+
+
 # ------------------------------------------------------------------ Sign in with Google
-@router.get("/auth/google/login")
+@identity_router.get("/auth/google/login")
 def google_login_start(db: Session = Depends(get_db)):
+    if get_settings().cloud_client_id:
+        raise HTTPException(403, "Use GrowOS Cloud to sign in")
     s = get_settings()
-    if not _google_login_configured():
+    if not s.google_login_enabled:
         raise HTTPException(404, "Google sign-in is not configured")
     db.execute(delete(GoogleLoginState).where(GoogleLoginState.expires_at < datetime.now(UTC)))
     state = secrets.token_urlsafe(24)
     db.add(GoogleLoginState(state=state, expires_at=datetime.now(UTC) + GOOGLE_LOGIN_STATE_TTL))
     db.commit()
-    url = build_auth_url(s.google_oauth_client_id, _google_login_redirect_uri(), state, LOGIN_SCOPE,
+    url = build_auth_url(s.google_oauth_client_id, s.google_login_redirect_uri, state, LOGIN_SCOPE,
                          access_type="online", prompt="select_account")
     return RedirectResponse(url=url, status_code=302)
 
 
-@router.get("/auth/google/callback")
+GOOGLE_LINK_COOKIE = "growos-google-link"
+GOOGLE_CALLBACK_PATH = "/api/auth/google/callback"
+
+
+@identity_router.post("/auth/google/link")
+def start_google_link(request: Request, response: Response, principal: Principal = Depends(get_principal),
+                      db: Session = Depends(get_db)):
+    settings = get_settings()
+    if settings.cloud_client_id or not settings.google_login_enabled:
+        raise HTTPException(404, "Google linking unavailable")
+    if not principal.user or not principal.user.email_verification_pending:
+        raise HTTPException(409, "This account does not need email verification")
+    from app.api.deps import _bearer
+    state, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(48)
+    db.add(GoogleLoginState(state=state, link_session_hash=hash_token(_bearer(request)),
+                            expires_at=datetime.now(UTC) + GOOGLE_LOGIN_STATE_TTL))
+    db.commit()
+    response.set_cookie(GOOGLE_LINK_COOKIE, verifier, httponly=True, samesite="lax", path=GOOGLE_CALLBACK_PATH,
+                        secure=settings.public_base_url.startswith("https://"),
+                        max_age=int(GOOGLE_LOGIN_STATE_TTL.total_seconds()))
+    return {"url": build_auth_url(settings.google_oauth_client_id, settings.google_login_redirect_uri, state,
+                                  LOGIN_SCOPE, access_type="online", prompt="select_account", code_verifier=verifier)}
+
+
+def _finish_google_link(db: Session, session_hash: str, identity) -> RedirectResponse:
+    session = db.get(UserSession, session_hash, with_for_update=True)
+    if not session or session.expires_at <= datetime.now(UTC):
+        return _link_result("expired")
+    user = db.get(User, session.user_id, with_for_update=True)
+    if (not user or not user.is_active or not user.email_verification_pending
+            or user.email.lower() != identity.email or len(identity.subject) > 64):
+        return _link_result("mismatch")
+    user.google_sub = identity.subject
+    user.email_verification_pending = False
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if getattr(exc.orig, "sqlstate", None) != "23505":
+            raise
+        return _link_result("mismatch")
+    return _link_result("linked")
+
+
+def _link_result(status: str) -> RedirectResponse:
+    response = RedirectResponse("/profile?google_link=" + status, status_code=303)
+    response.delete_cookie(GOOGLE_LINK_COOKIE, path=GOOGLE_CALLBACK_PATH)
+    return response
+
+
+@identity_router.get("/auth/google/callback")
 def google_login_callback(request: Request, state: str = Query(...), code: str | None = None,
                           error: str | None = None, db: Session = Depends(get_db)):
-    expires_at = db.scalar(delete(GoogleLoginState).where(GoogleLoginState.state == state)
-                           .returning(GoogleLoginState.expires_at))
+    if get_settings().cloud_client_id:
+        raise HTTPException(403, "Use GrowOS Cloud to sign in")
+    flow = db.execute(delete(GoogleLoginState).where(GoogleLoginState.state == state)
+                      .returning(GoogleLoginState.expires_at, GoogleLoginState.link_session_hash)).one_or_none()
     db.commit()
-    if expires_at is None or expires_at < datetime.now(UTC):
+    linking = flow.link_session_hash if flow else None
+    if flow is None or flow.expires_at < datetime.now(UTC):
+        if linking:
+            return _link_result("expired")
         return RedirectResponse(url="/#gauth_error=expired", status_code=302)
     if error or not code:
+        if linking:
+            return _link_result("cancelled")
         return RedirectResponse(url=f"/#gauth_error={error or 'access_denied'}", status_code=302)
     s = get_settings()
+    verifier = request.cookies.get(GOOGLE_LINK_COOKIE) if linking else None
+    if linking and not verifier:
+        return _link_result("expired")
     try:
-        tokens = exchange_code(s.google_oauth_client_id, s.google_oauth_client_secret, code, _google_login_redirect_uri())
-        info = fetch_userinfo(tokens["access_token"])
-    except (ProviderError, KeyError):
-        return RedirectResponse(url="/#gauth_error=google", status_code=302)
-    email = (info.get("email") or "").strip().lower()
-    if not email or info.get("email_verified") is not True:
+        identity = exchange_login_code(s.google_oauth_client_id, s.google_oauth_client_secret, code,
+                                       s.google_login_redirect_uri, code_verifier=verifier)
+    except UnverifiedGoogleEmail:
+        if linking:
+            return _link_result("mismatch")
         return RedirectResponse(url="/#gauth_error=unverified", status_code=302)
-    sub = info.get("sub")
-    if not isinstance(sub, str) or not sub or len(sub) > 64:
+    except ProviderError:
+        if linking:
+            return _link_result("failed")
+        return RedirectResponse(url="/#gauth_error=google", status_code=302)
+    if linking:
+        return _finish_google_link(db, linking, identity)
+    email, sub = identity.email, identity.subject
+    if len(sub) > 64:
         return RedirectResponse(url="/#gauth_error=google", status_code=302)
 
     by_email = select(User).where(func.lower(User.email) == email).with_for_update()
@@ -107,13 +194,15 @@ def google_login_callback(request: Request, state: str = Query(...), code: str |
     if user is None:
         # Database uniqueness handles simultaneous first sign-ins. A Google-only login
         # has no password credential and receives the normal personal account UUID.
-        db.execute(insert(User).values(email=email, google_sub=sub, name=(info.get("name") or "")[:200] or None,
+        db.execute(insert(User).values(email=email, google_sub=sub, name=(identity.name or "")[:200] or None,
                                        password_hash="!").on_conflict_do_nothing())
         user = db.scalar(by_email)
     if user is None or (user.google_sub and user.google_sub != sub):
         return RedirectResponse(url="/#gauth_error=mismatch", status_code=302)
     if not user.is_active:
         return RedirectResponse(url="/#gauth_error=disabled", status_code=302)
+    if user.email_verification_pending:
+        return RedirectResponse(url="/#gauth_error=link_required", status_code=302)
     if user.google_sub is None:
         user.google_sub = sub
         try:
@@ -127,8 +216,14 @@ def google_login_callback(request: Request, state: str = Query(...), code: str |
     return RedirectResponse(url=f"/#gauth={session.token}", status_code=302)
 
 
-@router.post("/auth/logout", status_code=204)
+@identity_router.post("/auth/logout", status_code=204)
 def logout(request: Request, db: Session = Depends(get_db), principal: Principal = Depends(get_principal)):
+    if get_settings().cloud_client_id:
+        from fastapi import Response
+        response = Response(status_code=204)
+        cloud_auth.revoke(request.cookies[cloud_auth.SESSION])
+        response.delete_cookie(cloud_auth.SESSION, secure=True, httponly=True)
+        return response
     token = request.headers.get("x-auth-token") or request.headers.get("authorization", "").removeprefix("Bearer ").strip()
     if token:
         db.execute(delete(UserSession).where(UserSession.token_hash == hash_token(token)))
@@ -141,17 +236,27 @@ def _user_out(user: User, role: str, active: bool = True, *, owner: bool = False
 
 
 @router.get("/auth/accounts")
-def accounts(db: Session = Depends(get_db), principal: Principal = Depends(get_principal)):
+def accounts(request: Request, db: Session = Depends(get_db), principal: Principal = Depends(get_principal)):
     if not principal.user:
         return []
     user = principal.user
     def option(owner, role, own):
         return {"id": owner.personal_account_id, "email": owner.email, "name": owner.account_display_name,
                 "role": role, "is_own": own, "can_provision_password": user.personal_account_id == INITIAL_ACCOUNT}
+    if get_settings().shared_cloud:
+        organization = db.get(Organization, user.organization_id)
+        return [{"id": principal.account_id, "email": user.email, "name": organization.name,
+                 "role": principal.account_role, "is_own": True, "can_provision_password": False}]
+    if get_settings().cloud_client_id:
+        owner = _account_owner(db, principal)
+        return [dict(option(owner, principal.account_role, True), can_provision_password=False,
+                     organization_switch_url=get_settings().cloud_console_url)]
     guests = db.execute(select(User, AccountMembership.role).join(
         AccountMembership, AccountMembership.account_id == User.personal_account_id
     ).where(AccountMembership.user_id == user.id, AccountMembership.is_active).order_by(User.email))
-    return [option(user, "admin", True), *(option(owner, role, False) for owner, role in guests)]
+    accessible = [option(user, "admin", True), *(option(owner, role, False) for owner, role in guests)]
+    selected = preferred_account(accessible, request.headers.get("x-preferred-account-id"))
+    return [{**item, "is_selected": item["id"] == selected["id"]} for item in accessible]
 
 
 def _account_owner(db: Session, principal: Principal) -> User:
@@ -163,12 +268,16 @@ def _account_owner(db: Session, principal: Principal) -> User:
 
 @router.get("/account")
 def account_settings(db: Session = Depends(get_db), principal: Principal = Depends(get_principal)):
+    if get_settings().shared_cloud:
+        return {"display_name": db.get(Organization, principal.user.organization_id).name}
     owner = _account_owner(db, principal)
     return {"display_name": owner.account_display_name or owner.email}
 
 
 @router.patch("/account", response_model=AccountSettings)
 def update_account_settings(body: AccountSettings, db: Session = Depends(get_db), principal: Principal = Depends(require_admin)):
+    if get_settings().shared_cloud:
+        raise HTTPException(409, "Manage the account name in Account settings")
     owner = _account_owner(db, principal)
     owner.account_display_name = body.display_name
     db.commit()
@@ -182,9 +291,19 @@ def me(principal: Principal = Depends(get_principal)):
     return _user_out(principal.user, principal.account_role or "admin")
 
 
+@identity_router.post("/auth/cloud/select", response_model=UserOut)
+def select_cloud_workspace(request: Request, principal: Principal = Depends(get_principal)):
+    if not get_settings().shared_cloud:
+        raise HTTPException(404, "Shared cloud workspace required")
+    cloud_auth.identity(request.cookies[cloud_auth.SESSION], principal.account_id, remember=True)
+    return _user_out(principal.user, principal.account_role)
+
+
 @router.patch("/auth/me", response_model=UserOut)
 def update_me(body: ProfileUpdate, db: Session = Depends(get_db), principal: Principal = Depends(get_principal)):
     """Self-service profile edit. Changing role, email or active status still requires an administrator."""
+    if get_settings().shared_cloud:
+        raise HTTPException(403, "Manage your profile at /profile")
     if principal.user is None:
         raise HTTPException(400, "Signed in with the system token, which is not a user account")
     data = body.model_dump(exclude_unset=True)
@@ -197,6 +316,8 @@ def update_me(body: ProfileUpdate, db: Session = Depends(get_db), principal: Pri
 
 @router.post("/auth/password", status_code=204)
 def change_password(body: PasswordChange, db: Session = Depends(get_db), principal: Principal = Depends(get_principal)):
+    if get_settings().shared_cloud:
+        raise HTTPException(403, "Manage your password at /profile")
     if principal.user is None:
         raise HTTPException(400, "System token has no password")
     if not verify_password(body.current_password, principal.user.password_hash):
@@ -212,9 +333,11 @@ def change_password(body: PasswordChange, db: Session = Depends(get_db), princip
 @router.get("/users", response_model=list[UserOut])
 def list_users(db: Session = Depends(get_db), principal: Principal = Depends(require_admin)):
     account = principal.account_id
+    has_membership = AccountMembership.user_id.is_not(None)
+    visible = has_membership if get_settings().shared_cloud else or_(User.personal_account_id == account, has_membership)
     rows = db.execute(select(User, AccountMembership).outerjoin(AccountMembership, and_(
         AccountMembership.user_id == User.id, AccountMembership.account_id == account
-    )).where(or_(User.personal_account_id == account, AccountMembership.user_id.is_not(None))).order_by(User.created_at))
+    )).where(visible).order_by(User.created_at))
     return [_user_out(user, member.role, member.is_active) if member else _user_out(user, "admin", owner=True)
             for user, member in rows]
 
@@ -245,9 +368,9 @@ def create_user(body: UserCreate, db: Session = Depends(get_db), principal: Prin
         # Only the installation owner provisions password logins. Other accounts can add existing
         # people or onboard a new email through verified Google sign-in.
         provision = principal.is_system or (principal.user and principal.user.personal_account_id == INITIAL_ACCOUNT)
-        if not provision and not _google_login_configured():
+        if not provision and not get_settings().google_login_enabled:
             raise HTTPException(400, "This email needs a GrowOS login first. Contact the installation administrator.")
-        if provision and not body.password and not _google_login_configured():
+        if provision and not body.password and not get_settings().google_login_enabled:
             raise HTTPException(400, "Enter a temporary password for this new login.")
         password = body.password if provision else None
         user = User(email=body.email.lower(), name=body.name, password_hash=hash_password(password or secrets.token_urlsafe(32)),
@@ -256,6 +379,8 @@ def create_user(body: UserCreate, db: Session = Depends(get_db), principal: Prin
             user.personal_account_id = INITIAL_ACCOUNT
         db.add(user)
         db.flush()
+    elif user.email_verification_pending:
+        raise HTTPException(409, "This user must verify their email before joining another account.")
     elif user.personal_account_id == account or db.get(AccountMembership, (account, user.id)):
         raise HTTPException(409, "This person already belongs to this account")
     if user.personal_account_id != account:
@@ -399,3 +524,29 @@ def remove_member(user_id: uuid.UUID, brand: Brand = Depends(get_brand), db: Ses
         raise HTTPException(403, "Only an administrator or the brand owner can remove members")
     db.execute(delete(BrandMember).where(BrandMember.brand_id == brand.id, BrandMember.user_id == user_id))
     db.commit()
+
+
+@router.get("/organization")
+def installation_organization(principal: Principal = Depends(get_principal), db: Session = Depends(get_db)):
+    organization = db.get(Organization, principal.user.organization_id if get_settings().shared_cloud else 1)
+    return {"id": organization.id, "name": organization.name, "console_url": get_settings().cloud_console_url,
+            "can_rename": _can_rename_installation(principal)}
+
+
+def _can_rename_installation(principal: Principal) -> bool:
+    if get_settings().shared_cloud or get_settings().cloud_client_id:
+        return False
+    return principal.is_system or (
+        principal.account_id == INITIAL_ACCOUNT and principal.user is not None
+        and principal.user.personal_account_id == INITIAL_ACCOUNT
+    )
+
+
+@router.patch("/organization")
+def rename_installation(body: AccountSettings, principal: Principal = Depends(get_principal), db: Session = Depends(get_db)):
+    if not _can_rename_installation(principal):
+        raise HTTPException(403, "Installation owner access required")
+    organization = db.get(Organization, 1)
+    organization.name = body.display_name
+    db.commit()
+    return {"name": organization.name}

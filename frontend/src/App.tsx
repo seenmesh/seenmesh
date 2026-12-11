@@ -1,3 +1,4 @@
+import { hostedDashboard } from "@/lib/workspace";
 import { Link, Navigate, Outlet, Route, Routes, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useAccounts } from "@/components/layout/AccountSwitcher";
@@ -18,7 +19,7 @@ import { ProvidersPage } from "@/pages/Providers";
 import { ConnectionsPage } from "@/pages/Connections";
 import { SettingsPage } from "@/pages/Settings";
 import { JobsPage } from "@/pages/Jobs";
-import { AccountPage } from "@/pages/Account";
+import { accountPages, EditionAccountPage } from "@/edition";
 import { NotificationsPage } from "@/pages/Notifications";
 import { ProfilePage } from "@/pages/Profile";
 import { useBrandPath, useBrands } from "@/hooks/useBrand";
@@ -30,7 +31,7 @@ import { useEffect, useState } from "react";
 function useGoogleAuthRedirect() {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    if (!window.location.hash.startsWith("#gauth")) return;
+    if (hostedDashboard || !window.location.hash.startsWith("#gauth")) return;
     const params = new URLSearchParams(window.location.hash.slice(1));
     const token = params.get("gauth");
     const err = params.get("gauth_error");
@@ -54,7 +55,12 @@ export default function App() {
   useEffect(() => { document.documentElement.classList.toggle("dark", theme === "dark"); }, [theme]);
   const user = useAppStore((s) => s.user);
   const googleError = useGoogleAuthRedirect();
-  const { data: meta, isLoading } = useQuery({ queryKey: ["meta"], queryFn: async () => (await fetch("/api/meta")).json() as Promise<{ auth_required: boolean }> });
+  const { data: meta, isLoading } = useQuery({
+    queryKey: ["meta"],
+    // The hosted entry already verified the session and account before rendering App.
+    enabled: !hostedDashboard,
+    queryFn: async () => (await fetch("/api/meta")).json() as Promise<{ auth_required: boolean }>,
+  });
   if (isLoading) return <Loading />;
   if (meta?.auth_required && !token) return <Login googleError={googleError} />;
   if (user?.must_change_password) return <ChangePassword />;
@@ -62,33 +68,42 @@ export default function App() {
 }
 
 function Gate() {
-  const { data: accounts } = useAccounts();
+  const { data: accounts, isLoading: loadingAccounts } = useAccounts();
   const selected = useAppStore(s => s.accountId);
+  const previous = useAppStore(s => s.user && s.preferredAccounts[s.user.id]);
   const user = useAppStore(s => s.user);
+  const active = accounts?.find(a => a.id === selected);
+  const landing = accounts?.find(a => a.is_selected) ?? accounts?.find(a => a.is_own);
+  const switchTo = !active && (selected || (landing && !landing.is_own)) ? landing : undefined;
   useEffect(() => {
-    if (!accounts?.length || !user) return;
-    const active = accounts.find(a => a.id === selected);
-    const own = accounts.find(a => a.is_own);
-    if (selected && !active && own) {
-      useAppStore.getState().selectAccount(own.id, own.role);
+    if (!user) return;
+    if (switchTo) {
+      useAppStore.getState().selectAccount(switchTo.id, switchTo.role);
       window.location.replace("/");
-    } else if ((active || own)?.role && user.role !== (active || own)!.role) {
-      useAppStore.getState().setUser({ ...user, role: (active || own)!.role });
+    } else if (landing && !selected && previous && previous !== landing.id) {
+      // A remembered membership was revoked between sign-ins.
+      useAppStore.getState().selectAccount(landing.id, landing.role);
+    } else {
+      const current = active || landing;
+      if (current && user.role !== current.role) useAppStore.getState().setUser({ ...user, role: current.role });
     }
-  }, [accounts, selected, user]);
+  }, [active, landing, previous, selected, switchTo, user]);
+  if (switchTo || (!selected && previous && loadingAccounts)) return <Loading />;
   return (
     <Routes>
       <Route element={<AppShell entry />}>
         <Route index element={<BrandsPage />} />
+        <Route path="/signup" element={<Navigate to="/" replace />} />
         <Route path="/team" element={<TeamPage />} />
         <Route element={<AccountAdminOnly />}>
           <Route path="/setup" element={<Setup />} />
           <Route path="/providers" element={<ProvidersPage />} />
           <Route path="/connections" element={<ConnectionsPage />} />
         </Route>
-        <Route path="/account/notifications" element={<NotificationsPage />} />
-        <Route path="/account" element={<AccountPage />} />
-        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/account/notifications" element={hostedDashboard ? <PersonalRedirect to="/notifications" /> : <NotificationsPage />} />
+        <Route path="/account" element={<EditionAccountPage />} />
+        {accountPages.map(({ to, Page }) => <Route key={to} path={to} element={<Page />} />)}
+        <Route path="/profile" element={hostedDashboard ? <PersonalRedirect to="/profile" /> : <ProfilePage />} />
       </Route>
       <Route path="/brand/:brandSlug" element={<BrandGate />}>
         <Route index element={<Navigate to="overview" replace />} />
@@ -114,6 +129,11 @@ function Gate() {
       <Route path="*" element={<div className="p-8"><EmptyState title="Page not found"><Link to="/" className="text-primary underline">Back to brands</Link></EmptyState></div>} />
     </Routes>
   );
+}
+
+function PersonalRedirect({ to }: { to: string }) {
+  useEffect(() => { window.location.replace(to); }, [to]);
+  return <Loading />;
 }
 
 function AccountAdminOnly() {

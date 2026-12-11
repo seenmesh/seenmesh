@@ -1,0 +1,113 @@
+"""The core image serves the multi-account browser flow without any cloud extension."""
+
+import os
+from urllib.parse import parse_qs, urlencode, urlsplit
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+@pytest.mark.skipif(
+    os.getenv("HOSTED_TEST_DATABASE") != "disposable"
+    or os.getenv("IDENTITY_MODE") != "directory",
+    reason="requires a disposable shared identity directory",
+)
+def test_directory_account_switch_survives_new_clients(monkeypatch):
+    from app.core.config import get_settings
+    from app.identity.security import BROWSER, csrf
+    from app.main import app
+
+    def browser(cookies=None):
+        return TestClient(
+            app,
+            base_url=os.environ["PUBLIC_BASE_URL"],
+            cookies=cookies,
+            follow_redirects=False,
+        )
+
+    def submit(client, path, **data):
+        return client.post(
+            path, data={**data, "csrfmiddlewaretoken": csrf(client.cookies[BROWSER])}
+        )
+
+    def signup(client):
+        name = "directory-" + uuid4().hex
+        assert client.get("/signup").status_code == 200
+        result = submit(
+            client, "/signup", username=name, email=name + "@example.com",
+            password1="Example#password24", password2="Example#password24",
+        )
+        assert result.status_code == 303 and result.headers["location"] == "/"
+        context = client.get("/api/auth/cloud/context").json()
+        assert context["user"]["email"] == name + "@example.com"
+        return name, context["account_id"]
+
+    owner, guest = browser(), browser()
+    assert owner.get("/api/auth/cloud/context").status_code == 401
+    _, shared = signup(owner)
+    name, personal = signup(guest)
+    marker = {"X-Auth-Token": "growos-cloud-session:" + shared}
+    assert guest.post("/api/auth/cloud/select", headers=marker).status_code == 404
+    assert (
+        submit(owner, f"/console/{shared}/members/", username=name).status_code == 303
+    )
+    assert guest.post("/api/auth/cloud/select", headers=marker).status_code == 200
+    returning = browser(guest.cookies)
+    assert returning.get("/api/auth/cloud/context", headers={"Origin": "https://example.invalid"}).status_code == 403
+    assert returning.get("/api/auth/cloud/context").json()["account_id"] == shared
+    assert returning.get("/dashboard").headers["location"] == "/"
+    assert returning.get("/api/brands").status_code == 401
+    old_tab = {"X-Auth-Token": "growos-cloud-session:" + personal}
+    assert returning.get("/api/brands", headers=old_tab).status_code == 200
+    assert returning.get("/api/auth/cloud/context").json()["account_id"] == shared
+    assert set(
+        a["id"] for a in returning.get("/api/auth/cloud/accounts").json()["accounts"]
+    ) == {shared, personal}
+    settings = returning.get(f"/console/{shared}/settings/").json()
+    assert settings["can_manage"] is False and "plans" not in settings
+    assert submit(returning, "/logout/").status_code == 303
+    assert guest.post("/api/auth/cloud/select", headers=marker).status_code == 401
+
+    # Legacy deep links restore the intended account, including across sign-in.
+    path = "/brand/example/overview?tab=search"
+    legacy_url = f"/dashboard/org/{personal}{path}"
+    signin = guest.get(legacy_url).headers["location"]
+    assert urlsplit(signin).path == "/login"
+    assert parse_qs(urlsplit(signin).query) == {"account": [personal], "next": [path]}
+    assert guest.get(signin).status_code == 200
+    follow = submit(guest, signin, username=name, password="Example#password24").headers["location"]
+    assert guest.get(follow).headers["location"] == path
+    assert guest.get("/api/auth/cloud/context").json()["account_id"] == personal
+    shared_bookmark = f"/dashboard/accounts/{shared}/providers"
+    assert guest.get(shared_bookmark).headers["location"] == "/providers"
+    assert guest.get("/api/auth/cloud/context").json()["account_id"] == shared
+
+    assert submit(guest, "/logout/").status_code == 303
+    signin = "/login?" + urlencode({"next": path})
+    assert guest.get(signin).status_code == 200
+    assert submit(guest, signin, username=name, password="Example#password24").headers["location"] == path
+    monkeypatch.setattr(get_settings(), "public_signup_enabled", False)
+    assert browser().get("/signup").status_code == 403
+    assert (
+        submit(
+            guest,
+            "/signup",
+            username=name,
+            email=name + "@example.com",
+            password1="Example#password24",
+            password2="Example#password24",
+        ).status_code
+        == 403
+    )
+
+
+def test_directory_accepts_only_local_dashboard_return_paths():
+    from app.identity.routes import google_target, local_target
+
+    for value in ("https://example.invalid", "//example.invalid", "/%2fexample.invalid",
+                  "/%5cexample.invalid", "/brand/../api/docs", "/brand/%2e%2e/api/docs",
+                  "/api/health", "/login"):
+        assert local_target(value) == "/"
+        assert google_target(value) == "/"
+    path = "/brand/shop/overview?tab=metrics#clicks"
+    assert local_target(path) == google_target(path) == path

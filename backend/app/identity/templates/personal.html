@@ -1,0 +1,16 @@
+{% extends 'dashboard_page.html' %}
+{% block content %}
+<div id="cloud-page" data-user="{{ user.username }}" data-org="{{ account.id }}" data-name="{{ account.name }}" data-owner="{{ 'true' if account.owner_id == user.id else '' }}">
+<h1>{{ title }}</h1>
+{% if title == 'Profile' %}
+<div id="registration" data-name="{{ user.username }}" data-email="{{ user.email }}" data-created="{{ user.date_joined.isoformat() }}" data-login="{{ user.last_login.isoformat() if user.last_login else '' }}"></div>
+{% macro token() %}<input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf }}">{% endmacro %}
+<form method="post">{{ token() }}<input type="hidden" name="action" value="username"><label>Username<input required maxlength="150" name="username" value="{{ user.username }}"></label><button>Save username</button></form>
+<section><h2>{{ 'Change password' if usable else 'Set a password' }}</h2><form method="post">{{ token() }}<input type="hidden" name="action" value="password">
+{% if usable %}<p><label>Current password<input type="password" required name="old_password" autocomplete="current-password"></label></p>{% endif %}
+<p><label>New password<input type="password" required name="new_password1" autocomplete="new-password"></label></p>
+<p><label>Repeat password<input type="password" required name="new_password2" autocomplete="new-password"></label></p><button>Save password</button></form></section>
+{% if linked %}<p>Google account linked.</p>{% elif google_enabled %}<form action="/login/google/" method="post">{{ token() }}<input type="hidden" name="next" value="/profile"><button>Link Google account</button></form>{% endif %}
+<form method="post" action="/logout/">{{ token() }}<button>Sign out</button></form>
+{% endif %}</div>
+{% endblock %}

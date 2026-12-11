@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from app.api.router import api_router
-from app.api.routes import auth
+from app.adapters import google_auth
 from app.core.db import get_engine, session_scope
 from app.models import Base, GoogleLoginState, User
 from app.models.account import INITIAL_ACCOUNT
@@ -24,8 +24,8 @@ def test_google_signup_and_return(monkeypatch):
     app.include_router(api_router)
     client = TestClient(app, follow_redirects=False)
     profile = {"email": f"{uuid4()}@example.com", "email_verified": True, "sub": str(uuid4()), "name": "Taylor"}
-    monkeypatch.setattr(auth, "exchange_code", lambda *args: {"access_token": "test"})
-    monkeypatch.setattr(auth, "fetch_userinfo", lambda token: profile)
+    monkeypatch.setattr(google_auth, "exchange_code", lambda *args, **kwargs: {"access_token": "test"})
+    monkeypatch.setattr(google_auth, "fetch_userinfo", lambda token, **kwargs: profile)
 
     def new_state():
         state = str(uuid4())

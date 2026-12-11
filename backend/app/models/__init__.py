@@ -1,3 +1,4 @@
+from app.models.organization import Organization
 from app.models.base import Base
 from app.models.chat import ChatConversation, ChatExchange
 from app.models.monitoring import BrandMention, CompetitorObservation, AnalyticsEvent
@@ -18,7 +19,7 @@ from app.models.seo import (AuditFinding, Backlink, BacklinkProfileSnapshot, Bin
                             SearchObservation)
 
 __all__ = [
-    "Base", "ChatConversation", "ChatExchange", "Brand", "Domain", "Competitor", "Keyword", "ProviderConnection", "ProviderUsage",
+    "Base", "Organization", "ChatConversation", "ChatExchange", "Brand", "Domain", "Competitor", "Keyword", "ProviderConnection", "ProviderUsage",
     "CollectionJob", "JobLog", "RawArtifact", "Schedule", "OAuthState", "GoogleLoginState", "PlanItem", "User", "BrandMember", "UserSession", "ContentDraft", "Notification", "ScorecardSnapshot", "CrawlRun", "PageSnapshot", "AuditFinding",
     "PerformanceObservation", "Backlink", "BacklinkProfileSnapshot",
     "KeywordMetric",

@@ -13,8 +13,13 @@ class LoginIn(BaseModel):
     password: str
 
 
+class SignupIn(LoginIn):
+    password_confirmation: str
+
+
 class UserOut(ORMModel):
     is_account_owner: bool = False
+    email_verification_pending: bool = False
     id: uuid.UUID
     email: str
     name: str | None

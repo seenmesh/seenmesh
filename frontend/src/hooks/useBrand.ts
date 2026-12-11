@@ -1,3 +1,4 @@
+import { cloudPage } from "@/lib/workspace";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import { api, type Competitor, type Domain, type Brand } from "@/lib/api";
@@ -6,7 +7,7 @@ import { useAppStore } from "@/store/app";
 export function useBrands() {
   const token = useAppStore((s) => s.token);
   const accountId = useAppStore(s => s.accountId);
-  return useQuery({ queryKey: ["brands", token, accountId], queryFn: () => api.get<Brand[]>("/brands") });
+  return useQuery({ enabled: !cloudPage, queryKey: ["brands", token, accountId], queryFn: () => api.get<Brand[]>("/brands") });
 }
 
 export function useBrandId(): string {

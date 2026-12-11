@@ -13,6 +13,8 @@ adds people under **Team** (email + temporary password), chooses which brands ea
 checklist items to them. Members only see the brands they belong to; viewers are read-only. `APP_AUTH_TOKEN` keeps
 working for scripts and automation.
 
+Optional public password registration is controlled by `PUBLIC_SIGNUP_ENABLED` (default `false`). When enabled, visitors can use `/signup` to create their own personal account. An email/password signup must verify its email from Profile with a matching Google login before another account can invite it by email. Admin-provisioned logins and existing Google identities keep their existing access.
+
 **Choose a brand.** The home page (`/`) lists your brands, or offers **Add brand** when empty. **Team** (`/team`) and
 **Account** (`/account`) are available before entering a brand. Team assigns each person a separate Admin, Editor or Viewer
 role for each brand; brand Admin manages that brand's members, while account administrators have access to all brands.
@@ -69,6 +71,12 @@ docker compose up -d --build
 
 Open <http://localhost:8888> (or your tunnel hostname) and sign in with the `APP_AUTH_TOKEN` value.
 Only port **8888** is published (Caddy serves the UI and proxies `/api`). PostgreSQL and the API are internal.
+
+### Multi-account directory deployments
+
+Core also provides a multi-tenant account directory for shared deployments. In this mode core serves the registration, login, session, profile and account-switching routes. It keeps the historical identity IDs and session format for existing installations. For a dedicated shared database, run Alembic, then `python -m app.identity.tenancy` as the schema owner with the runtime and directory role passwords. Run `python -m app.identity.database` using the directory role’s libpq connection settings. Start the API with `IDENTITY_MODE=directory`, `SHARED_CLOUD=true`, a permanent `CLOUD_IDENTITY_NAMESPACE`, the runtime `DATABASE_URL` and separate directory connection settings. Serve the dashboard assets on the same origin.
+
+For directory mode, build the frontend with `VITE_GROWOS_EDITION=cloud` (or pass `--build-arg VITE_GROWOS_EDITION=cloud` when building its Dockerfile). Serve the SPA at `/` and its brand and account routes. Proxy the authentication, personal profile, and legacy `/dashboard` routes to the API. The account switcher saves its selection per login user, and each tab binds product requests to the account it displays.
 
 ### One-click "Connect with Google" (one-time setup)
 
@@ -188,3 +196,11 @@ The API only ever returns masked previews. Rotating `APP_SECRET_KEY` invalidates
 
 GrowOS bundles the [SiteOne Crawler](https://github.com/janreges/siteone-crawler) (MIT). Google, OpenAI, Perplexity, Bluesky
 and Hacker News (Algolia) are accessed only through their official APIs with your own credentials and within their terms.
+
+### Hosted workspace login
+
+The private cloud Compose deployment runs one dashboard, API, database and worker pool across organizations. Browser login is delegated to GrowOS Cloud. Its provisioner sets
+`CLOUD_ISSUER`, `CLOUD_CLIENT_ID`, `CLOUD_CLIENT_SECRET`, and the HTTPS `PUBLIC_BASE_URL`.
+The cloud organization owner administers the workspace. Other cloud members first open the
+workspace, then a workspace admin assigns their brand roles in Team. Self-hosted installations
+use the existing sign-in options when `CLOUD_CLIENT_ID` is empty.

@@ -1,3 +1,4 @@
+import { cloudPage, hostedDashboard } from "@/lib/workspace";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Bell } from "lucide-react";
@@ -8,14 +9,19 @@ export function NotificationBell({ onNavigate }: { onNavigate?: () => void }) {
   const user = useAppStore(s => s.user);
   const { data } = useQuery({
     queryKey: ["notifications", user?.id, "badge"],
-    queryFn: () => api.get<{ unread: number }>("/notifications?limit=0"),
-    enabled: !!user,
+    queryFn: async (): Promise<{ unread: number }> => {
+      if (!hostedDashboard) return api.get("/notifications?limit=0");
+      const result = await fetch("/notifications?count=1", { cache: "no-store", redirect: "error" });
+      if (!result.ok) throw new Error("Notifications unavailable");
+      return result.json();
+    },
+    enabled: !!user || !!cloudPage,
     refetchInterval: 60000,
   });
-  if (!user) return null;
+  if (!user && !cloudPage) return null;
   const unread = data?.unread ?? 0;
   return (
-    <Link to="/account/notifications" onClick={onNavigate} data-tooltip="Notifications"
+    <Link reloadDocument={hostedDashboard} to={hostedDashboard ? "/notifications" : "/account/notifications"} onClick={onNavigate} data-tooltip="Notifications"
       aria-label={unread ? `Notifications (${unread} unread)` : "Notifications"}
       className="relative inline-flex rounded-md p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">
       <Bell className="h-4 w-4" />

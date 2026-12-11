@@ -21,7 +21,7 @@ def _limit_to_account(state):
         condition = model.brand_id.in_(owned)
         if model is Domain and state.session.info.get("job_brand_id"):
             condition = model.brand_id == state.session.info["job_brand_id"]
-        elif model in (CollectionJob, Notification) and account == INITIAL_ACCOUNT:
+        elif model in (CollectionJob, Notification) and (account == INITIAL_ACCOUNT or state.session.info.get("tenant_id") == account):
             condition |= model.brand_id.is_(None)
         options.append(with_loader_criteria(model, condition, include_aliases=True))
     state.statement = state.statement.options(*options)
@@ -37,7 +37,7 @@ def _assign_account(session, flush_context, instances):
 
 
 def scope_to_brand(db, brand_id):
-    account = db.scalar(select(Brand.account_id).where(Brand.id == brand_id)) if brand_id else INITIAL_ACCOUNT
+    account = db.scalar(select(Brand.account_id).where(Brand.id == brand_id)) if brand_id else db.info.get("tenant_id", INITIAL_ACCOUNT)
     if account is None:
         raise ValueError("Brand unavailable")
     db.info["account_id"] = account

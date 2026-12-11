@@ -15,8 +15,9 @@ from sqlalchemy import select
 
 from app.core.account_scope import scope_to_brand
 from app.core.config import get_settings
-from app.core.db import get_sessionmaker
+from app.core.db import get_engine, get_sessionmaker
 from app.core.safe_http import UnsafeURLError
+from app.core.tenancy import worker_organization, workspace_ids, verify_shared_database, active_worker_org
 from app.core.logging import configure_logging, get_logger
 from app.models import Schedule
 from app.queue import get_queue
@@ -55,9 +56,22 @@ def claim_types() -> list[str] | None:
 CLAIM_TYPES = claim_types()
 
 
+def workspace_session_info():
+    org = active_worker_org()
+    return {"account_id": org, "tenant_id": org} if org else {}
+
+
 def run_one(worker_name: str) -> bool:
+    for org in workspace_ids(queued=True, task_types=CLAIM_TYPES):
+        with worker_organization(org):
+            if _claim_and_execute(worker_name):
+                return True
+    return False
+
+
+def _claim_and_execute(worker_name: str) -> bool:
     Session = get_sessionmaker()
-    db = Session()
+    db = Session(info=workspace_session_info())
     try:
         job = queue.claim(db, worker_name, CLAIM_TYPES)
         if job is None:
@@ -99,7 +113,7 @@ def worker_loop(index: int) -> None:
 
 def enqueue_due_schedules() -> None:
     Session = get_sessionmaker()
-    with Session() as db:
+    with Session(info=workspace_session_info()) as db:
         now = datetime.now(UTC)
         due = db.scalars(select(Schedule).where(Schedule.is_enabled.is_(True), Schedule.next_run_at <= now)).all()
         # Everything a brand's scheduler fires in one tick is one pipeline, the same way a manual run is.
@@ -131,7 +145,7 @@ def _notify_job_failure(db, job, exc) -> None:
 
 def flush_emails() -> None:
     Session = get_sessionmaker()
-    with Session() as db:
+    with Session(info=workspace_session_info()) as db:
         from app.services.notify import flush_email_queue
         res = flush_email_queue(db)
         if res["sent"] or res["failed"]:
@@ -140,7 +154,7 @@ def flush_emails() -> None:
 
 def weekly_digests() -> None:
     Session = get_sessionmaker()
-    with Session() as db:
+    with Session(info=workspace_session_info()) as db:
         from app.services.digest import send_weekly_digests
         log.info("digest.run", **send_weekly_digests(db))
 
@@ -148,7 +162,7 @@ def weekly_digests() -> None:
 def sync_listings() -> None:
     """Mirror the awesome-submitlist dataset into submission_targets. The service no-ops if synced recently."""
     Session = get_sessionmaker()
-    with Session() as db:
+    with Session(info=workspace_session_info()) as db:
         from app.services.destinations import sync_destinations
         try:
             log.info("listings.sync", **sync_destinations(db))
@@ -160,7 +174,7 @@ def backfill_target_embeddings() -> None:
     """Embed submission targets that still lack an embedding, a little each run so a rate-limited free tier catches
     up over time. No-op once everything is embedded or when no embedding key is configured."""
     Session = get_sessionmaker()
-    with Session() as db:
+    with Session(info=workspace_session_info()) as db:
         from app.services.destinations import backfill_embeddings
         try:
             res = backfill_embeddings(db)
@@ -172,29 +186,68 @@ def backfill_target_embeddings() -> None:
 
 def reap_stale_jobs() -> None:
     Session = get_sessionmaker()
-    with Session() as db:
+    with Session(info=workspace_session_info()) as db:
         n = queue.reap_stale(db, settings.job_heartbeat_timeout_seconds)
         if n:
             log.warning("jobs.reaped", count=n)
 
 
-def main() -> None:
-    log.info("worker.start", worker_id=WORKER_ID, concurrency=settings.worker_concurrency,
-             queue=settings.worker_queue or "(all)", task_types=CLAIM_TYPES or "(all)")
+def for_each_workspace(task):
+    for org in workspace_ids():
+        try:
+            with worker_organization(org):
+                task()
+        except Exception:
+            log.exception("workspace.maintenance_failed", organization=str(org), task=task.__name__)
+
+
+def start_scheduler():
     scheduler = BackgroundScheduler(timezone="UTC")
-    scheduler.add_job(enqueue_due_schedules, "interval", seconds=60, id="schedules", max_instances=1)
-    scheduler.add_job(reap_stale_jobs, "interval", seconds=120, id="reaper", max_instances=1)
-    scheduler.add_job(flush_emails, "interval", seconds=60, id="emails", max_instances=1)
+    scheduler.add_job(for_each_workspace, args=[enqueue_due_schedules], trigger="interval", seconds=60, id="schedules", max_instances=1)
+    scheduler.add_job(for_each_workspace, args=[reap_stale_jobs], trigger="interval", seconds=120, id="reaper", max_instances=1)
+    scheduler.add_job(for_each_workspace, args=[flush_emails], trigger="interval", seconds=60, id="emails", max_instances=1)
     # Weekly digest: Mondays 08:00 UTC. The dedupe key makes a missed run catch up on the next tick without duplicating.
-    scheduler.add_job(weekly_digests, "cron", day_of_week="mon", hour=8, id="digest", max_instances=1)
+    scheduler.add_job(for_each_workspace, args=[weekly_digests], trigger="cron", day_of_week="mon", hour=8, id="digest", max_instances=1)
     # Listing destinations: mirror the GitHub dataset monthly (1st, 04:00 UTC). Only the default-queue worker runs
     # it so the crawler image does not duplicate the fetch; an initial sync runs at startup when the table is empty.
     if not (settings.worker_queue or "").strip() or settings.worker_queue == "default":
-        scheduler.add_job(sync_listings, "cron", day=1, hour=4, id="listings", max_instances=1)
+        scheduler.add_job(for_each_workspace, args=[sync_listings], trigger="cron", day=1, hour=4, id="listings", max_instances=1)
         # Embeddings fill in over time because the free-tier model is daily-capped; retry the backfill hourly.
-        scheduler.add_job(backfill_target_embeddings, "interval", hours=1, id="embed_backfill", max_instances=1)
-        threading.Thread(target=sync_listings, daemon=True, name="listings-initial").start()
+        scheduler.add_job(for_each_workspace, args=[backfill_target_embeddings], trigger="interval", hours=1, id="embed_backfill", max_instances=1)
+        threading.Thread(target=for_each_workspace, args=(sync_listings,), daemon=True, name="listings-initial").start()
     scheduler.start()
+    return scheduler
+
+
+def maintain_shared_scheduler():
+    # One general worker schedules recurring tasks for the fleet. A dedicated
+    # PostgreSQL session owns the lock; disconnecting releases it automatically.
+    while not STOP.is_set():
+        try:
+            with get_engine().connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+                connection.detach()
+                leader = connection.exec_driver_sql("SELECT pg_try_advisory_lock(18408241, 1)").scalar()
+                if leader:
+                    scheduler = start_scheduler()
+                    try:
+                        while not STOP.wait(5):
+                            connection.exec_driver_sql("SELECT 1")
+                    finally:
+                        scheduler.shutdown(wait=True)
+        except Exception:
+            log.exception("scheduler.connection_failed")
+        STOP.wait(5)
+
+
+def main() -> None:
+    verify_shared_database()
+    log.info("worker.start", worker_id=WORKER_ID, concurrency=settings.worker_concurrency,
+             queue=settings.worker_queue or "(all)", task_types=CLAIM_TYPES or "(all)")
+    scheduler = None
+    if not settings.shared_cloud:
+        scheduler = start_scheduler()
+    elif settings.worker_queue != "crawler":
+        threading.Thread(target=maintain_shared_scheduler, name="scheduler-election", daemon=True).start()
     threads = [threading.Thread(target=worker_loop, args=(i,), daemon=True, name=f"worker-{i}") for i in range(settings.worker_concurrency)]
     for t in threads:
         t.start()
@@ -212,7 +265,8 @@ def main() -> None:
         except OSError:
             pass
         time.sleep(5)
-    scheduler.shutdown(wait=False)
+    if scheduler:
+        scheduler.shutdown(wait=False)
     for t in threads:
         t.join(timeout=30)
     log.info("worker.stopped")

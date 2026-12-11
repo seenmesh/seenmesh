@@ -42,9 +42,11 @@ def test_enqueue_claim_complete_idempotent(db):
 def test_fail_retry_cancel(db):
     from app.queue.postgres import PostgresTaskQueue
     q = PostgresTaskQueue()
-    j = q.enqueue(db, task_type="build_growth_plan", params={}, brand_id=None, max_attempts=2)
+    task = f"test_retry_{uuid.uuid4().hex}"
+    j = q.enqueue(db, task_type=task, params={}, brand_id=None, max_attempts=2)
     db.commit()
-    c = q.claim(db, "w1")
+    c = q.claim(db, "w1", [task])
+    assert c.id == j.id
     q.fail(db, c.id, "boom")
     db.refresh(c)
     assert c.status == "queued" and c.attempts == 1

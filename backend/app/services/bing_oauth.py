@@ -62,6 +62,9 @@ def webmaster_id(saved: dict) -> str | None:
 def access_token(connection_id: UUID, account_id: UUID) -> str:
     # Serialize refreshes so concurrent syncs share a fresh token and preserve rotating refresh tokens.
     with session_scope() as db:
+        if get_settings().shared_cloud:
+            from app.core.tenancy import bind_workspace
+            bind_workspace(db, account_id)
         db.info["account_id"] = account_id
         conn = db.get(ProviderConnection, connection_id, with_for_update=True)
         if not conn or conn.account_id != account_id or conn.provider_key != "bing_webmaster" or not conn.is_enabled:
