@@ -5,6 +5,7 @@ Email failures never block the work that raised the notification — the record 
 from __future__ import annotations
 
 import smtplib
+import ssl
 import uuid
 from datetime import UTC, datetime
 from email.message import EmailMessage
@@ -66,18 +67,22 @@ def notify_brand(db: Session, brand_id: uuid.UUID, *, roles: tuple[str, ...] = (
 
 
 # ----------------------------------------------------------------------- email delivery
-def _send_email(to: str, subject: str, text: str, html: str | None = None) -> None:
+def send_email(to: str, subject: str, text: str, html: str | None = None) -> None:
     s = get_settings()
     msg = EmailMessage()
     msg["Subject"] = subject
-    msg["From"] = formataddr(("SeenMesh", s.smtp_from))
+    msg["From"] = formataddr(("Seenmesh", s.smtp_from))
     msg["To"] = to
     msg.set_content(text)
     if html:
         msg.add_alternative(html, subtype="html")
-    with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=30) as server:
-        if s.smtp_starttls:
-            server.starttls()
+    tls = ssl.create_default_context()
+    implicit_tls = s.smtp_port == 465
+    connection = (smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, timeout=30, context=tls)
+                  if implicit_tls else smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=30))
+    with connection as server:
+        if not implicit_tls and s.smtp_starttls:
+            server.starttls(context=tls)
         if s.smtp_user:
             server.login(s.smtp_user, s.smtp_password)
         server.send_message(msg)
@@ -103,7 +108,7 @@ def flush_email_queue(db: Session, limit: int = 100) -> dict[str, int]:
             continue
         try:
             link = _notification_url(n)
-            _send_email(to, f"[SeenMesh] {n.title}", (n.body or n.title) + (f"\n\n{link}" if link else ""),
+            send_email(to, f"[Seenmesh] {n.title}", (n.body or n.title) + (f"\n\n{link}" if link else ""),
                         _html_email(n, link))
             n.emailed_at = datetime.now(UTC)
             n.email_pending = False
@@ -133,9 +138,9 @@ def _notification_url(notification: Notification) -> str:
 
 
 def _html_email(n: Notification, link: str) -> str:
-    cta = f'<p><a href="{link}" style="color:#2563eb">Open in SeenMesh</a></p>' if link else ""
+    cta = f'<p><a href="{link}" style="color:#2563eb">Open in Seenmesh</a></p>' if link else ""
     body = (n.body or "").replace("\n", "<br>")
     return (f'<div style="font-family:system-ui,sans-serif;max-width:640px">'
             f'<h2 style="margin:0 0 8px">{n.title}</h2><div style="color:#334155">{body}</div>{cta}'
             f'<hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0">'
-            f'<p style="color:#94a3b8;font-size:12px">SeenMesh — customer acquisition intelligence</p></div>')
+            f'<p style="color:#94a3b8;font-size:12px">Seenmesh — customer acquisition intelligence</p></div>')

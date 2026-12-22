@@ -45,7 +45,7 @@ export function Login({ googleError }: { googleError?: string | null } = {}) {
         setToken(token);
       } else {
         const body = signup
-          ? { email: form.get("email"), password: form.get("password1"), password_confirmation: form.get("password2") }
+          ? { full_name: form.get("full_name"), email: form.get("email"), password: form.get("password1"), password_confirmation: form.get("password2") }
           : { email: form.get("email"), password: form.get("password") };
         const res = await fetch(signup ? "/api/auth/signup" : "/api/auth/login", {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -67,7 +67,7 @@ export function Login({ googleError }: { googleError?: string | null } = {}) {
     <a className="underline" href={organizationId ? window.location.href : "/api/auth/cloud/login"}>Continue with SeenMesh Cloud</a>
   </div>;
 
-  return <LoginForm mode={signup ? "email-signup" : (tokenMode ? "token" : "email")} google={googleEnabled ? {url: "/api/auth/google/login"} : undefined}
+  return <LoginForm mode={signup ? "signup" : (tokenMode ? "token" : "email")} google={googleEnabled ? {url: "/api/auth/google/login"} : undefined}
     description={googleEnabled ? "Your first Google sign-in creates your account." : tokenMode ? "Use the installation access token." : undefined}
     alternate={meta?.public_signup_enabled ? (signup ? { url: "/", label: "Sign in" } : { url: "/signup", label: "Create account" }) : undefined}
     onSubmit={submit} error={error} busy={busy} />;

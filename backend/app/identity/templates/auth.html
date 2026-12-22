@@ -2,15 +2,15 @@
 {% block content %}
 {% set fields = {"csrfmiddlewaretoken": csrf} %}
 <script id="login-config" type="application/json">{{ {
-  "mode": "signup" if signup else "username",
+  "mode": "signup" if signup else "email",
   "hiddenFields": fields,
   "google": {"url": "/login/google/", "fields": {"csrfmiddlewaretoken": csrf, "next": target}} if google_enabled else none,
   "alternate": {"url": alternate, "label": "Sign in" if signup else "Create account"} if alternate else none
 } | tojson }}</script>
 <noscript><main><strong>Seenmesh</strong><h1>{{ title }}</h1>
 <form method="post"><input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf }}">
-<label>Username<input name="username" autocomplete="username" maxlength="150" required></label>
-{% if signup %}<label>Email<input type="email" name="email" required></label>{% endif %}
+{% if signup %}<label>Full name<input name="full_name" autocomplete="name" maxlength="150" required></label>{% endif %}
+<label>Email<input type="email" name="email" autocomplete="email" required></label>
 <label>Password<input type="password" name="{{ 'password1' if signup else 'password' }}" autocomplete="{{ 'new-password' if signup else 'current-password' }}" required></label>
 {% if signup %}<label>Repeat password<input type="password" name="password2" autocomplete="new-password" required></label>{% endif %}
 <button>{{ title }}</button></form>

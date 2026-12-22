@@ -8,7 +8,6 @@ normal principal and membership checks.
 import gzip
 import hashlib
 import hmac
-import re
 import secrets
 import unicodedata
 from functools import cache
@@ -35,7 +34,7 @@ SESSION = "__Host-brandup-session"
 BROWSER = "__Host-brandup-browser"
 ORIGIN = get_settings().public_base_url.rstrip("/")
 limiter = RateLimiter(12)
-USER_COLUMNS = "u.id,u.username,u.email,u.password,u.is_active,u.is_staff,u.is_superuser,u.date_joined,u.last_login"
+USER_COLUMNS = "u.id,COALESCE(NULLIF(trim(concat_ws(' ',u.first_name,u.last_name)),''),u.username) AS full_name,u.email,u.password,u.is_active,u.is_staff,u.is_superuser,u.date_joined,u.last_login"
 PASSWORD_ITERATIONS = 1_000_000
 BROWSER_SESSION_DAYS = 14
 BROWSER_SESSION_SECONDS = BROWSER_SESSION_DAYS * 86400
@@ -82,8 +81,9 @@ def user_for(request, db):
     if token:
         return db.execute(
             f"""SELECT {USER_COLUMNS} FROM hosted_session s JOIN auth_user u ON u.id=s.user_id
-            WHERE s.digest=%s AND s.expires_at>now() AND u.is_active""",
-            (digest(token),),
+            WHERE s.digest=%s AND s.expires_at>now() AND u.is_active
+              AND (NOT %s OR u.verified_email=lower(u.email))""",
+            (digest(token), get_settings().require_email_verification),
         ).fetchone()
 
 
@@ -106,7 +106,7 @@ def directory_principal(request, db, row, user):
         row["id"],
         {
             "sub": str(user["id"]),
-            "name": user["username"],
+            "name": user["full_name"],
             "email": user["email"].lower(),
             "owner": row["owner_id"] == user["id"],
         },
@@ -157,12 +157,10 @@ def logout(request, db, response):
     return response
 
 
-def username(value):
-    value = unicodedata.normalize("NFKC", value.strip())
-    if not re.fullmatch(r"[\w.@+-]{1,150}", value):
-        raise HTTPException(
-            422, "Enter a valid username (up to 150 letters, numbers or @ . + - _)."
-        )
+def full_name(value):
+    value = unicodedata.normalize("NFC", value.strip())
+    if not 1 <= len(value) <= 150 or not value.isprintable():
+        raise HTTPException(422, "Enter a full name of up to 150 characters.")
     return value
 
 
@@ -204,8 +202,8 @@ def create_user(db, name, email, password_hash):
     try:
         return db.execute(
             """INSERT INTO auth_user(username,email,password,is_superuser,is_staff,is_active,
-          first_name,last_name,date_joined) VALUES (%s,%s,%s,false,false,true,'','',now()) RETURNING *""",
-            (name, email, password_hash),
+          first_name,last_name,date_joined) VALUES (%s,%s,%s,false,false,true,%s,'',now()) RETURNING *, first_name AS full_name""",
+            (secrets.token_hex(20), email, password_hash, name),
         ).fetchone()
     except UniqueViolation:
-        raise HTTPException(409, "Username is already taken")
+        raise HTTPException(409, "This email is already registered")

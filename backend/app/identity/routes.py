@@ -18,6 +18,7 @@ from app.api.routes.auth import _user_out
 from app.core.config import get_settings
 from app.core.db import get_db
 
+from . import verification
 from .accounts import (
     account,
     accounts,
@@ -46,7 +47,7 @@ from .security import (
     revoke_user_sessions,
     signed_in,
     user_for,
-    username,
+    full_name,
 )
 
 router = APIRouter()
@@ -169,7 +170,7 @@ def signin_page(request: Request, account: UUID | None = None, next: str = "/", 
 @router.post("/signup")
 def signup(
     request: Request,
-    username_field: str = Form(alias="username"),
+    name: str = Form(alias="full_name"),
     email: EmailStr = Form(),
     password1: str = Form(),
     password2: str = Form(),
@@ -181,26 +182,40 @@ def signup(
     check_form(request, csrfmiddlewaretoken)
     limited(request)
 
+    target = target_for(account, next)
+
     def create_account(name, email, password_hash):
+        if get_settings().require_email_verification:
+            if db.execute("SELECT id FROM auth_user WHERE lower(email)=%s", (email,)).fetchone():
+                raise HTTPException(409, "This email is already registered")
+            return verification.challenge(request, db, email, password_hash, target, name=name)
         user = create_user(db, name, email, password_hash)
         landing(db, user)
-        return user
+        request.state.signup_method = "email"
+        return new_session(request, db, user, target)
 
-    user = register_password_account(
-        username=username_field,
+    return register_password_account(
+        name=name,
+        directory=True,
         email=str(email),
         password=password1,
         confirmation=password2,
         create_account=create_account,
     )
-    request.state.signup_method = "email"
-    return new_session(request, db, user, target_for(account, next))
+
+
+@router.post("/login/verify")
+def verify_email(request: Request, code: str = Form(max_length=12), csrfmiddlewaretoken: str = Form(),
+                 db=Depends(database)):
+    check_form(request, csrfmiddlewaretoken)
+    limited(request)
+    return verification.confirm(request, db, code)
 
 
 @router.post("/login")
 def login(
     request: Request,
-    name: str = Form(alias="username"),
+    email: EmailStr = Form(),
     password: str = Form(),
     csrfmiddlewaretoken: str = Form(),
     account: UUID | None = None,
@@ -210,12 +225,15 @@ def login(
     check_form(request, csrfmiddlewaretoken)
     limited(request)
     user = db.execute(
-        "SELECT * FROM auth_user WHERE username=%s FOR UPDATE", (name,)
+        "SELECT * FROM auth_user WHERE lower(email)=%s FOR UPDATE", (email.lower(),)
     ).fetchone()
     valid = password_matches(password, user["password"] if user else None)
     if not (valid and user and user["is_active"]):
-        raise HTTPException(401, "Incorrect username or password")
-    return new_session(request, db, user, target_for(account, next))
+        raise HTTPException(401, "Incorrect email or password")
+    target = target_for(account, next)
+    if get_settings().require_email_verification and user["verified_email"] != email.lower():
+        return verification.challenge(request, db, email.lower(), user["password"], target, user_id=user["id"])
+    return new_session(request, db, user, target)
 
 
 @router.post("/logout/")
@@ -336,11 +354,7 @@ def google_callback(request: Request, state: str, code: str = "", db=Depends(dat
         else:
             if not cfg.public_signup_enabled:
                 raise HTTPException(403, "Public signup is disabled")
-            name = email[:150]
-            if db.execute(
-                "SELECT id FROM auth_user WHERE username=%s", (name,)
-            ).fetchone():
-                name = email[:120] + "-" + secrets.token_hex(6)
+            name = (identity.name or "").strip()[:150] or email[:150]
             user = create_user(db, name, email, "!")
             request.state.signup_method = "google"
             landing(db, user)
@@ -353,6 +367,10 @@ def google_callback(request: Request, state: str, code: str = "", db=Depends(dat
             raise HTTPException(409, "A Google account is already linked")
     if not user["is_active"]:
         raise HTTPException(403, "Login disabled")
+    if user["email"].lower() == email:
+        db.execute("UPDATE auth_user SET verified_email=%s WHERE id=%s", (email, user["id"]))
+    elif cfg.require_email_verification:
+        raise HTTPException(403, "Choose the Google account matching your email")
     return new_session(request, db, user, google_target(flow["target"]))
 
 
@@ -408,14 +426,14 @@ def rename(
 def invite(
     pk: UUID,
     request: Request,
-    username: str = Form(),
+    email: EmailStr = Form(),
     csrfmiddlewaretoken: str = Form(),
     user=Depends(signed_in),
     db=Depends(database),
 ):
     check_form(request, csrfmiddlewaretoken)
     account(db, user["id"], pk, owner=True)
-    invite_member(db, pk, username)
+    invite_member(db, pk, email)
     if "application/json" in request.headers.get("accept", ""):
         return Response(status_code=204)
     remember(db, user["id"], pk)
@@ -453,7 +471,7 @@ def save_profile(
     request: Request,
     action: str = Form(),
     csrfmiddlewaretoken: str = Form(),
-    name: str = Form("", alias="username"),
+    name: str = Form("", alias="full_name"),
     old_password: str = Form(""),
     new_password1: str = Form(""),
     new_password2: str = Form(""),
@@ -461,14 +479,8 @@ def save_profile(
     db=Depends(database),
 ):
     check_form(request, csrfmiddlewaretoken)
-    if action == "username":
-        try:
-            db.execute(
-                "UPDATE auth_user SET username=%s WHERE id=%s",
-                (username(name), user["id"]),
-            )
-        except UniqueViolation:
-            raise HTTPException(409, "Username already taken")
+    if action == "full_name":
+        db.execute("UPDATE auth_user SET first_name=%s,last_name='' WHERE id=%s", (full_name(name), user["id"]))
         return redirect(PROFILE)
     if action != "password" or new_password1 != new_password2:
         raise HTTPException(422, "Check the new password and confirmation")
@@ -479,7 +491,7 @@ def save_profile(
         raise HTTPException(403, "Incorrect current password")
     db.execute(
         "UPDATE auth_user SET password=%s WHERE id=%s",
-        (hash_password(new_password1, user["username"]), user["id"]),
+        (hash_password(new_password1, user["email"]), user["id"]),
     )
     revoke_user_sessions(db, user["id"])
     return new_session(request, db, user, PROFILE)

@@ -29,14 +29,15 @@ def test_signup_and_authenticated_email_verification(monkeypatch):
     monkeypatch.setattr(settings, "google_oauth_client_secret", "secret")
     address = f"{uuid4()}@example.com"
     pw = "strong-password-393!"
-    signup = {"email": address, "password": pw, "password_confirmation": pw}
+    signup = {"full_name": "Taylor Smith", "email": address, "password": pw, "password_confirmation": pw}
     assert client.post("/api/auth/signup", json=signup).status_code == 403
     monkeypatch.setattr(settings, "public_signup_enabled", True)
     assert client.post("/api/auth/signup", json={**signup, "password_confirmation": "typo"}).status_code == 422
     response = client.post("/api/auth/signup", json=signup)
     assert response.status_code == 201, response.text
     user = response.json()["user"]
-    assert user["email_verification_pending"] and user["is_account_owner"]
+    assert not user["email_verification_pending"] and user["is_account_owner"]
+    assert user["name"] == "Taylor Smith"
     local = {"X-Auth-Token": response.json()["token"]}
     personal, = client.get("/api/auth/accounts", headers=local).json()
     assert personal["is_own"] and client.get("/api/brands", headers=local).json() == []
@@ -45,7 +46,7 @@ def test_signup_and_authenticated_email_verification(monkeypatch):
     invite = {"email": address, "role": "member"}
     owner = client.post("/api/auth/signup", json={**signup, "email": f"{uuid4()}@example.com"}).json()
     admin = {"X-Auth-Token": owner["token"]}
-    assert client.post("/api/users", headers=admin, json=invite).status_code == 409
+    assert client.post("/api/users", headers=admin, json=invite).status_code == 201
     subject = str(uuid4())
     verifier = []
     def exchange(*args, **kwargs):
@@ -73,7 +74,7 @@ def test_signup_and_authenticated_email_verification(monkeypatch):
     flow = start_link()
     profile["email"] = "other@example.com"
     assert callback(flow["state"][0]) == "/profile?google_link=mismatch"
-    assert client.get("/api/auth/me", headers=local).json()["email_verification_pending"]
+    assert client.get("/api/auth/me", headers=local).json()["google_link_required"]
     profile["email"] = address
     flow = start_link()
     assert flow["code_challenge_method"] == ["S256"]
@@ -84,7 +85,6 @@ def test_signup_and_authenticated_email_verification(monkeypatch):
     assert callback(flow["state"][0]) == "/profile?google_link=linked"
     assert pkce_challenge(verifier[-1]) == flow["code_challenge"][0]
     assert callback(flow["state"][0]) == "/#gauth_error=expired"
-    assert not client.get("/api/auth/me", headers=local).json()["email_verification_pending"]
+    assert not client.get("/api/auth/me", headers=local).json()["google_link_required"]
     assert ordinary_sign_in().startswith("/#gauth=")
-    assert client.post("/api/users", headers=admin, json=invite).status_code == 201
     assert len(client.get("/api/auth/accounts", headers=local).json()) == 2

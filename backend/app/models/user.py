@@ -39,7 +39,8 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # Google account subject id, pinned on first "Sign in with Google" so the account cannot be hijacked by email reuse.
     google_sub: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
     role: Mapped[str] = mapped_column(String(20), default="member", nullable=False)
-    email_verification_pending: Mapped[bool] = mapped_column(Boolean, server_default="false", nullable=False)
+    # Preserve the legacy column for explicit Google linking on password-created accounts.
+    google_link_required: Mapped[bool] = mapped_column("email_verification_pending", Boolean, server_default="false", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

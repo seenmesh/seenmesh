@@ -76,7 +76,7 @@ def landing(db, user):
         row = db.execute(
             """INSERT INTO console_account(id,name,owner_id,workspace_url,
             monthly_token_limit,max_running_jobs) VALUES (%s,%s,%s,'',0,4) RETURNING *""",
-            (uuid4(), user["username"] + "'s account", uid),
+            (uuid4(), user["full_name"] + "'s account", uid),
         ).fetchone()
         register(db, row)
     if not pref or row["id"] != pref["account_id"]:
@@ -95,9 +95,9 @@ def rename_account(db, pk, name):
     return name
 
 
-def invite_member(db, pk, username):
+def invite_member(db, pk, email):
     member = db.execute(
-        "SELECT id FROM auth_user WHERE username=%s AND is_active", (username,)
+        "SELECT id FROM auth_user WHERE lower(email)=%s AND is_active", (email.lower(),)
     ).fetchone()
     if not member:
         raise HTTPException(404, "User not found")

@@ -106,6 +106,7 @@ class Settings(BaseSettings):
     admin_email: str = Field(default="", alias="ADMIN_EMAIL")
     admin_password: str = Field(default="", alias="ADMIN_PASSWORD")
     public_signup_enabled: bool = Field(default=False, alias="PUBLIC_SIGNUP_ENABLED")
+    require_email_verification: bool = Field(default=False, alias="REQUIRE_EMAIL_VERIFICATION")
     session_days: int = Field(default=30, alias="SESSION_DAYS")
 
     # Outbound email (notifications & weekly digest). If unset, notifications are still recorded in-app and logged.

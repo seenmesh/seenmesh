@@ -14,12 +14,14 @@ class LoginIn(BaseModel):
 
 
 class SignupIn(LoginIn):
+    full_name: str = Field(min_length=1, max_length=150)
     password_confirmation: str
 
 
 class UserOut(ORMModel):
     is_account_owner: bool = False
     email_verification_pending: bool = False
+    google_link_required: bool = False
     id: uuid.UUID
     email: str
     name: str | None

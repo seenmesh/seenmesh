@@ -32,3 +32,14 @@ CREATE TABLE IF NOT EXISTS hosted_google_flow (
  state_digest char(64) PRIMARY KEY, browser_digest char(64) NOT NULL, verifier text NOT NULL,
  user_id integer REFERENCES auth_user ON DELETE CASCADE, target text NOT NULL, expires_at timestamptz NOT NULL
 );
+
+-- Keep historical usernames and IDs, but never use a display name as a login key.
+CREATE UNIQUE INDEX IF NOT EXISTS auth_user_login_email ON auth_user(lower(email)) WHERE email <> '';
+ALTER TABLE auth_user ADD COLUMN IF NOT EXISTS verified_email varchar(254);
+CREATE TABLE IF NOT EXISTS hosted_email_challenge (
+ browser_digest char(64) PRIMARY KEY, code_digest char(64) NOT NULL,
+ email varchar(254) NOT NULL, full_name varchar(150), password_hash varchar(128) NOT NULL,
+ user_id integer REFERENCES auth_user ON DELETE CASCADE, target text NOT NULL,
+ attempts int NOT NULL DEFAULT 0, expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS hosted_email_expiry ON hosted_email_challenge(expires_at);

@@ -24,7 +24,7 @@ def fake_db():
                 obj.id = uuid.uuid4()
             if isinstance(obj, User):
                 obj.is_active = True
-                obj.email_verification_pending = False
+                obj.google_link_required = False
                 obj.created_at = datetime.now(UTC)
 
     db.flush.side_effect = fill_ids

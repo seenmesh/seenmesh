@@ -13,7 +13,7 @@ adds people under **Team** (email + temporary password), chooses which brands ea
 checklist items to them. Members only see the brands they belong to; viewers are read-only. `APP_AUTH_TOKEN` keeps
 working for scripts and automation.
 
-Optional public password registration is controlled by `PUBLIC_SIGNUP_ENABLED` (default `false`). When enabled, visitors can use `/signup` to create their own personal account. An email/password signup must verify its email from Profile with a matching Google login before another account can invite it by email. Admin-provisioned logins and existing Google identities keep their existing access.
+Optional public password registration is controlled by `PUBLIC_SIGNUP_ENABLED` (default `false`). When enabled, visitors can use `/signup` to create their own personal account. Users enter a full name, email address and password. Standalone Core allows immediate access and team invitations without email verification. Confirm the intended recipient independently before granting access. Linking Google from Profile is optional. Admin-provisioned logins and existing Google identities keep their existing access.
 
 **Choose a brand.** The home page (`/`) lists your brands, or offers **Add brand** when empty. **Team** (`/team`) and
 **Account** (`/account`) are available before entering a brand. Team assigns each person a separate Admin, Editor or Viewer

@@ -8,7 +8,7 @@ from pydantic import EmailStr
 from app.core.config import get_settings
 
 from .security import hash_password
-from .security import username as normalize_username
+from .security import full_name
 
 T = TypeVar("T")
 
@@ -19,7 +19,8 @@ def register_password_account(
     password: str,
     confirmation: str,
     create_account: Callable[[str, str, str], T],
-    username: str | None = None,
+    name: str,
+    directory: bool = False,
 ) -> T:
     """Validate the registration and ask the store to create the login and default account atomically."""
     if not get_settings().public_signup_enabled:
@@ -27,6 +28,6 @@ def register_password_account(
     email = str(email).lower()
     if len(email) > 254 or password != confirmation:
         raise HTTPException(422, "Check the email and repeated password")
-    identifier = normalize_username(username) if username is not None else email
-    encoded = hash_password(password, identifier, text_salt=username is not None)
-    return create_account(identifier, email, encoded)
+    name = full_name(name)
+    encoded = hash_password(password, email, text_salt=directory)
+    return create_account(name, email, encoded)

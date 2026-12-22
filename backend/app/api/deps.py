@@ -101,7 +101,7 @@ def resolve_cloud_user(request: Request, db: Session, account: uuid.UUID, data: 
     user_id = cloud_auth.workspace_user_id(namespace, data["sub"])
     user = db.get(User, user_id)
     if user is None:
-        # Cloud signup emails are unverified. Never merge with an existing workspace login by email.
+        # Never merge with an existing workspace login by email.
         address = data["email"]
         if not address or db.scalar(select(User.id).where(User.email == address)):
             address = f"{user_id}@identity.invalid"

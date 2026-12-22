@@ -10,7 +10,7 @@ interface GoogleAction {
 }
 
 interface LoginFormProps {
-  mode: "email" | "username" | "signup" | "email-signup" | "token";
+  mode: "email" | "signup" | "token";
   google?: GoogleAction;
   description?: string;
   hiddenFields?: Record<string, string>;
@@ -38,7 +38,7 @@ function GoogleButton({ url, fields }: GoogleAction) {
 }
 
 export function LoginForm({ mode, google, description, hiddenFields, alternate, onSubmit, error, busy }: LoginFormProps) {
-  const signup = mode === "signup" || mode === "email-signup";
+  const signup = mode === "signup";
   return (
     <main className="min-h-screen flex items-center justify-center p-6">
       <Card className="w-full max-w-sm">
@@ -58,12 +58,12 @@ export function LoginForm({ mode, google, description, hiddenFields, alternate, 
             {mode === "token" ? (
               <div><Label htmlFor="auth-token">Access token</Label><PasswordInput id="auth-token" name="token" autoFocus required /></div>
             ) : <>
-              {(mode === "signup" || mode === "username") && <div><Label htmlFor="auth-username">Username</Label>
-                <Input id="auth-username" name="username" autoComplete="username" maxLength={150} autoFocus required />
+              {signup && <div><Label htmlFor="auth-full-name">Full name</Label>
+                <Input id="auth-full-name" name="full_name" autoComplete="name" maxLength={150} autoFocus required />
               </div>}
-              {(signup || mode === "email") && <div><Label htmlFor="auth-email">Email</Label>
+              <div><Label htmlFor="auth-email">Email</Label>
                 <Input id="auth-email" name="email" type="email" autoComplete={signup ? "email" : "username"} autoFocus={!signup} required />
-              </div>}
+              </div>
               <div><Label htmlFor="auth-password">Password</Label>
                 <PasswordInput id="auth-password" name={signup ? "password1" : "password"}
                                autoComplete={signup ? "new-password" : "current-password"} required />

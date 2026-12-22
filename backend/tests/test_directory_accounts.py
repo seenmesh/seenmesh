@@ -34,7 +34,7 @@ def test_directory_account_switch_survives_new_clients(monkeypatch):
         name = "directory-" + uuid4().hex
         assert client.get("/signup").status_code == 200
         result = submit(
-            client, "/signup", username=name, email=name + "@example.com",
+            client, "/signup", full_name="Alex Smith", email=name + "@example.com",
             password1="Example#password24", password2="Example#password24",
         )
         assert result.status_code == 303 and result.headers["location"] == "/"
@@ -49,7 +49,7 @@ def test_directory_account_switch_survives_new_clients(monkeypatch):
     marker = {"X-Auth-Token": "seenmesh-cloud-session:" + shared}
     assert guest.post("/api/auth/cloud/select", headers=marker).status_code == 404
     assert (
-        submit(owner, f"/console/{shared}/members/", username=name).status_code == 303
+        submit(owner, f"/console/{shared}/members/", email=name + "@example.com").status_code == 303
     )
     assert guest.post("/api/auth/cloud/select", headers=marker).status_code == 200
     returning = browser(guest.cookies)
@@ -75,7 +75,7 @@ def test_directory_account_switch_survives_new_clients(monkeypatch):
     assert urlsplit(signin).path == "/login"
     assert parse_qs(urlsplit(signin).query) == {"account": [personal], "next": [path]}
     assert guest.get(signin).status_code == 200
-    follow = submit(guest, signin, username=name, password="Example#password24").headers["location"]
+    follow = submit(guest, signin, email=name + "@example.com", password="Example#password24").headers["location"]
     assert guest.get(follow).headers["location"] == path
     assert guest.get("/api/auth/cloud/context").json()["account_id"] == personal
     shared_bookmark = f"/dashboard/accounts/{shared}/providers"
@@ -85,14 +85,14 @@ def test_directory_account_switch_survives_new_clients(monkeypatch):
     assert submit(guest, "/logout/").status_code == 303
     signin = "/login?" + urlencode({"next": path})
     assert guest.get(signin).status_code == 200
-    assert submit(guest, signin, username=name, password="Example#password24").headers["location"] == path
+    assert submit(guest, signin, email=name + "@example.com", password="Example#password24").headers["location"] == path
     monkeypatch.setattr(get_settings(), "public_signup_enabled", False)
     assert browser().get("/signup").status_code == 403
     assert (
         submit(
             guest,
             "/signup",
-            username=name,
+            full_name="Alex Smith",
             email=name + "@example.com",
             password1="Example#password24",
             password2="Example#password24",

@@ -8,7 +8,7 @@ import { Field, PasswordInput } from "@/components/ui/input";
 import { EmptyState, ErrorBox, Loading, PageHeader } from "@/components/ui/misc";
 import { TimeAgo } from "@/components/ui/time";
 
-interface Me { email_verification_pending?: boolean; id: string; email: string; name: string | null; role: string; is_active: boolean; last_login_at: string | null; must_change_password: boolean; created_at: string }
+interface Me { google_link_required?: boolean; id: string; email: string; name: string | null; role: string; is_active: boolean; last_login_at: string | null; must_change_password: boolean; created_at: string }
 
 export function ProfilePage() {
   const user = useAppStore((s) => s.user);
@@ -22,23 +22,22 @@ export function ProfilePage() {
       <PageHeader title="Profile" />
       <div className="grid max-w-4xl gap-4">
         <RegistrationCard me={me} />
-        {me.email_verification_pending && <VerifyEmail />}
+        {me.google_link_required && <LinkGoogle />}
         <PasswordCard />
       </div>
     </div>
   );
 }
 
-function VerifyEmail() {
+function LinkGoogle() {
   const { data: meta } = useQuery({ queryKey: ["meta"], queryFn: async () =>
     (await fetch("/api/meta")).json() as Promise<{ google_login_enabled?: boolean }> });
   const link = useMutation({ mutationFn: () => api.post<{ url: string }>("/auth/google/link"),
     onSuccess: ({ url }) => window.location.assign(url) });
   const previous = new URLSearchParams(window.location.search).get("google_link");
-  return <Card><CardHeader><CardTitle>Email verification</CardTitle></CardHeader><CardContent className="space-y-3">
-    <p className="text-sm">Verify your email to accept invitations from other accounts.</p>
-    {meta?.google_login_enabled ? <Button disabled={link.isPending} onClick={() => link.mutate()}>Verify with Google</Button>
-      : <p className="text-sm text-muted-foreground">Contact your installation administrator to enable Google verification.</p>}
+  if (!meta?.google_login_enabled) return null;
+  return <Card><CardHeader><CardTitle>Google sign-in</CardTitle></CardHeader><CardContent className="space-y-3">
+    <Button disabled={link.isPending} onClick={() => link.mutate()}>Link Google account</Button>
     <ErrorBox error={link.error || (previous && previous !== "linked" ? "Could not verify this email. Try again with the matching Google account." : null)} />
   </CardContent></Card>;
 }
@@ -49,7 +48,7 @@ export function RegistrationCard({ me }: { me: Pick<Me, "name" | "email" | "is_a
       <CardHeader><CardTitle>Registration details</CardTitle></CardHeader>
       <CardContent>
         <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
-          <dt className="text-muted-foreground">Name</dt>
+          <dt className="text-muted-foreground">Full name</dt>
           <dd>{me.name || "—"}</dd>
           <dt className="text-muted-foreground">Email</dt>
           <dd className="truncate" data-tooltip={me.email}>{me.email}</dd>

@@ -70,17 +70,17 @@ def signup(body: SignupIn, request: Request, db: Session = Depends(get_db)):
     if not _login_limiter.allow(client_ip(request)):
         raise HTTPException(429, "Too many sign-in attempts. Wait a minute and try again.")
 
-    def create_personal_account(_name, email, encoded):
+    def create_personal_account(name, email, encoded):
         if db.scalar(select(User.id).where(func.lower(User.email) == email)):
             raise HTTPException(409, "This email is already registered")
         # User.personal_account_id gives each new owner an independent account.
-        user = db.scalar(insert(User).values(email=email, name=None, password_hash=encoded,
-                             email_verification_pending=True).on_conflict_do_nothing().returning(User))
+        user = db.scalar(insert(User).values(email=email, name=name, password_hash=encoded,
+                             google_link_required=True).on_conflict_do_nothing().returning(User))
         if user is None:
             raise HTTPException(409, "This email is already registered")
         return _issue_session(db, user, request)
 
-    return register_password_account(email=body.email, password=body.password,
+    return register_password_account(name=body.full_name, email=body.email, password=body.password,
             confirmation=body.password_confirmation, create_account=create_personal_account)
 
 
@@ -111,8 +111,8 @@ def start_google_link(request: Request, response: Response, principal: Principal
     settings = get_settings()
     if settings.cloud_client_id or not settings.google_login_enabled:
         raise HTTPException(404, "Google linking unavailable")
-    if not principal.user or not principal.user.email_verification_pending:
-        raise HTTPException(409, "This account does not need email verification")
+    if not principal.user or not principal.user.google_link_required:
+        raise HTTPException(409, "This account does not need Google linking")
     from app.api.deps import _bearer
     state, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(48)
     db.add(GoogleLoginState(state=state, link_session_hash=hash_token(_bearer(request)),
@@ -130,11 +130,11 @@ def _finish_google_link(db: Session, session_hash: str, identity) -> RedirectRes
     if not session or session.expires_at <= datetime.now(UTC):
         return _link_result("expired")
     user = db.get(User, session.user_id, with_for_update=True)
-    if (not user or not user.is_active or not user.email_verification_pending
+    if (not user or not user.is_active or not user.google_link_required
             or user.email.lower() != identity.email or len(identity.subject) > 64):
         return _link_result("mismatch")
     user.google_sub = identity.subject
-    user.email_verification_pending = False
+    user.google_link_required = False
     try:
         db.commit()
     except IntegrityError as exc:
@@ -201,7 +201,7 @@ def google_login_callback(request: Request, state: str = Query(...), code: str |
         return RedirectResponse(url="/#gauth_error=mismatch", status_code=302)
     if not user.is_active:
         return RedirectResponse(url="/#gauth_error=disabled", status_code=302)
-    if user.email_verification_pending:
+    if user.google_link_required:
         return RedirectResponse(url="/#gauth_error=link_required", status_code=302)
     if user.google_sub is None:
         user.google_sub = sub
@@ -379,8 +379,6 @@ def create_user(body: UserCreate, db: Session = Depends(get_db), principal: Prin
             user.personal_account_id = INITIAL_ACCOUNT
         db.add(user)
         db.flush()
-    elif user.email_verification_pending:
-        raise HTTPException(409, "This user must verify their email before joining another account.")
     elif user.personal_account_id == account or db.get(AccountMembership, (account, user.id)):
         raise HTTPException(409, "This person already belongs to this account")
     if user.personal_account_id != account:

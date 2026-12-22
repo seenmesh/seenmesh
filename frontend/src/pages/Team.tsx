@@ -249,8 +249,8 @@ function AddPersonForm({ brands, onDone }: { brands: Brand[]; onDone: () => void
   if (!organizationId || !settings.data?.can_manage) return <NewUserForm brands={brands} onDone={onDone} />;
   return <div className="space-y-3">
     <Field label="Add by">
-      <Select value={workspacePermissions ? "email" : "username"} onChange={e => setWorkspacePermissions(e.target.value === "email")}>
-        <option value="username">Cloud username</option>
+      <Select value={workspacePermissions ? "email" : "cloud"} onChange={e => setWorkspacePermissions(e.target.value === "email")}>
+        <option value="cloud">Cloud email</option>
         <option value="email">Workspace email</option>
       </Select>
     </Field>
@@ -260,7 +260,7 @@ function AddPersonForm({ brands, onDone }: { brands: Brand[]; onDone: () => void
         invite.mutate(new FormData(event.currentTarget));
       }}>
         <input type="hidden" name="csrfmiddlewaretoken" value={settings.data.csrf_token} />
-        <Field label="Cloud username"><Input name="username" required maxLength={150} /></Field>
+        <Field label="Cloud email"><Input name="email" type="email" required maxLength={254} /></Field>
         <ErrorBox error={invite.error} />
         <Button type="submit" disabled={invite.isPending}>Add member</Button>
       </form>}
