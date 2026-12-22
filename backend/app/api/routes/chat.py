@@ -17,6 +17,7 @@ from app.models import Brand, ChatConversation, ChatExchange
 from app.schemas.chat import ChatQuestion
 from app.services import chat_history as store
 from app.services.providers import ProviderNotConfigured
+from app.services.policy import require_active
 from app.services.usage import BudgetExceeded
 
 router = APIRouter(prefix="/brands/{brand_id}/chat", tags=["brand chat"])
@@ -97,6 +98,7 @@ ANALYST_ERROR = "The chat model could not complete this answer. Try again or che
 @router.post("")
 def chat(body: ChatQuestion, request: Request, brand: Brand = Depends(get_brand), principal: Principal = Depends(get_principal),
          db: Session = Depends(get_db)):
+    require_active(db, brand.id)
     conversation, turn, history = store.begin_exchange(db, brand.id, principal.id, body)
     if turn.status == "complete":
         return {"answer": turn.answer, "sources": turn.sources, "conversation_id": conversation.id}

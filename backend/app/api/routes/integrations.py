@@ -24,6 +24,7 @@ from app.api.deps import require_admin
 from app.api.routes.llm_settings import PROVIDERS as LLM_PROVIDERS, router as llm_settings_router
 from app.core.config import get_settings
 from app.core.db import get_db
+from app.services.policy import reserve
 from app.core.secrets import decrypt_credentials, encrypt_credentials, mask_secret
 from app.services import bing_oauth
 from app.services.credential_lists import credential_group, organization_fallback, pool_entries
@@ -84,41 +85,28 @@ def _matching_grant(db, provider, credentials, oauth):
     return None
 
 
-def _save_google_login(db, values, oauth, selected=None):
-    """Keep each service's bindings and cached properties, with one encrypted grant per login."""
+def _save_google_login(db, key, values, oauth, selected=None):
+    """Save just the authorized service, retaining existing website bindings."""
     account = db.info.get("account_id") or INITIAL_ACCOUNT
-    mode = "oauth" if oauth else "service_account"
-    _lock_grants(db, account, GOOGLE_PROVIDERS[0])
-    services = []
-    for key in GOOGLE_PROVIDERS:
-        row = _matching_grant(db, key, values, oauth)
-        if selected is not None and selected.provider_key == key:
-            if row is not None and row.id != selected.id:
-                # A legacy grant just proved it belongs to an already identified login.
-                field = Domain.gsc_connection_id if key == "google_search_console" else Domain.ga4_connection_id
-                db.execute(update(Domain).where(field == selected.id).values({field: row.id}))
-                db.execute(update(ProviderUsage).where(ProviderUsage.connection_id == selected.id).values(connection_id=row.id))
-                db.delete(selected)
-            else:
-                row = selected
-        if row is None:
-            cls = get_adapter_class(key)
-            row = ProviderConnection(id=uuid.uuid4(), account_id=account, provider_key=key,
-                                     category=cls.category, display_name=cls.display_name, config={})
-            db.add(row)
-        row.config = {**row.config, "auth_mode": mode}
-        services.append(row)
-    parent, analytics = services
-    # Replace the complete grant so an override from an older OAuth client cannot
-    # be mixed with a refresh token issued for the deployment's current client.
-    if decrypt_credentials(parent.credentials_encrypted) != values:
-        parent.credentials_encrypted = encrypt_credentials(values)
-        parent.status = analytics.status = "unverified"
-        parent.property_options = analytics.property_options = None
-    db.flush()
-    analytics.google_grant_id = parent.id
-    analytics.credentials_encrypted = None
-    return services
+    row = _matching_grant(db, key, values, oauth)
+    if selected is not None and row is not None and row.id != selected.id:
+        field = Domain.gsc_connection_id if key == "google_search_console" else Domain.ga4_connection_id
+        db.execute(update(Domain).where(field == selected.id).values({field: row.id}))
+        db.execute(update(ProviderUsage).where(ProviderUsage.connection_id == selected.id).values(connection_id=row.id))
+        db.delete(selected)
+    elif selected is not None:
+        row = selected
+    if row is None:
+        cls = get_adapter_class(key)
+        row = ProviderConnection(account_id=account, provider_key=key, category=cls.category,
+                                 display_name=cls.display_name, config={})
+        db.add(row)
+    row.config = {**row.config, "auth_mode": "oauth" if oauth else "service_account"}
+    if decrypt_credentials(row.credentials_encrypted) != values:
+        row.credentials_encrypted = encrypt_credentials(values)
+        row.status = "unverified"
+        row.property_options = None
+    return row
 
 
 def _out(conn: ProviderConnection) -> ConnectionOut:
@@ -361,6 +349,7 @@ def check_list_credential(group: str, entry: str, db: Session = Depends(get_db))
         raise HTTPException(409, "The endpoint for this credential is no longer configured")
     # Check this entry directly. Rotation or an environment fallback could test a different key.
     # Provider error messages can contain request URLs or echoed secrets; expose only the outcome.
+    reserve(db, "provider_requests", 1, operation="credential_check").settle(1)
     started = datetime.now(UTC)
     try:
         ok = cls(credentials=values, config=config).health_check().ok
@@ -502,6 +491,11 @@ def _create_connection(body: ConnectionIn, db: Session):
     _check_scope(body.brand_id)
     allowed_cred_keys = {f.key for f in cls.credential_fields}
     creds = {k: v for k, v in body.credentials.items() if k in allowed_cred_keys}
+    # Reusing an unchanged connection must not require resubmitting a saved secret.
+    config = {k: v for k, v in (body.config or {}).items() if k != "use_for_analysis"}
+    existing = None if cls.key in NAMED_WEBSITE_CONNECTIONS else _same_settings(db, cls.key, config)
+    if existing is not None and not creds:
+        return existing
     shared = resolved_credentials(db, cls, db.info.get("account_id"), body.config, rotate=False)
     missing = [f.key for f in cls.credential_fields
                if f.required and not creds.get(f.key) and f.key not in shared]
@@ -509,13 +503,12 @@ def _create_connection(body: ConnectionIn, db: Session):
         raise HTTPException(400, f"Missing required credentials: {', '.join(missing)}")
     # The category comes from the config, not the class: a custom endpoint is filed under the job it was set up
     # for, which is what decides who collects from it.
-    config = {k: v for k, v in (body.config or {}).items() if k != "use_for_analysis"}
     # Provider configuration names come from the catalog. Website connections can have account-specific labels.
     name = body.display_name if cls.key in NAMED_WEBSITE_CONNECTIONS else None
     if cls.key in GOOGLE_PROVIDERS and _google_identifier(creds, False):
-        return _save_google_login(db, creds, False)[GOOGLE_PROVIDERS.index(cls.key)]
-    existing = (_matching_grant(db, cls.key, creds, False) if cls.key in NAMED_WEBSITE_CONNECTIONS
-                else _same_settings(db, cls.key, config))
+        return _save_google_login(db, cls.key, creds, False)
+    if cls.key in NAMED_WEBSITE_CONNECTIONS:
+        existing = _matching_grant(db, cls.key, creds, False)
     if existing is not None:
         if name:
             existing.display_name = name
@@ -600,8 +593,11 @@ def delete_connection(connection_id: uuid.UUID, db: Session = Depends(get_db)):
     conn = db.get(ProviderConnection, connection_id)
     if conn is None:
         raise HTTPException(404, "Connection not found")
-    if conn.google_grant_id:
-        conn = db.get(ProviderConnection, conn.google_grant_id)
+    if conn.provider_key in GOOGLE_PROVIDERS:
+        _lock_grants(db, conn.account_id, conn.provider_key)
+        fields = (Domain.gsc_connection_id, Domain.gsc_property) if conn.provider_key == "google_search_console" else (Domain.ga4_connection_id, Domain.ga4_property)
+        binding, prop = fields
+        db.execute(update(Domain).where(binding == conn.id).values({binding: None, prop: None}))
     db.delete(conn)
     db.commit()
 
@@ -611,13 +607,8 @@ def check_connection(connection_id: uuid.UUID, db: Session = Depends(get_db)):
     conn = db.get(ProviderConnection, connection_id)
     if conn is None:
         raise HTTPException(404, "Connection not found")
-    if conn.provider_key in GOOGLE_PROVIDERS:
-        parent = db.get(ProviderConnection, conn.google_grant_id) if conn.google_grant_id else conn
-        peer = db.scalar(select(ProviderConnection).where(ProviderConnection.google_grant_id == parent.id))
-        if peer:
-            results = [run_health_check(db, service) for service in (parent, peer)]
-            return {"ok": all(result["ok"] for result in results), "message": " ".join(result["message"] for result in results)}
-    return run_health_check(db, conn)
+    with reserve(db, "provider_requests", 1, operation="connection_check"):
+        return run_health_check(db, conn)
 
 
 @router.post("/providers/{provider_key}/check")
@@ -637,7 +628,8 @@ def check_connectionless(provider_key: str, db: Session = Depends(get_db)):
     adapter = build_connectionless_adapter(provider_key, account_id=db.info.get("account_id"), db=db)
     if provider_key == "siteone" and not adapter.installed():  # type: ignore[attr-defined]
         return _last_crawl_evidence(db)
-    res = adapter.health_check()
+    with reserve(db, "provider_requests", 1, operation="provider_check"):
+        res = adapter.health_check()
     return {"ok": res.ok, "message": res.message, "details": res.details}
 
 
@@ -662,6 +654,7 @@ def test_provider_configuration(provider_key: str, body: ConnectionTestIn, db: S
     credentials = {**resolved_credentials(db, cls, db.info.get("account_id"), {**stored_config, **body.config}, stored_credentials), **entered}
     if provider_key in GOOGLE_PROVIDERS:
         credentials = {**credentials, **{key: value for key, value in google_client_credentials(credentials).items() if value}}
+    reserve(db, "provider_requests", 1, operation="provider_test").settle(1)
     try:
         result = cls(credentials=credentials, config={**stored_config, **body.config}).health_check()
         # A test of the currently saved values is the connection's health check, so persist its outcome. Tests with
@@ -722,7 +715,7 @@ def google_status():
     """Whether the app-level Google OAuth client is configured (enables one-click Connect)."""
     s = get_settings()
     return {"configured": bool(s.google_oauth_client_id and s.google_oauth_client_secret), "redirect_uri": _redirect_uri(),
-            "client_id": s.google_oauth_client_id, "api_key_configured": bool(s.google_api_key)}
+            "client_id": s.google_oauth_client_id, "api_key_configured": bool(s.google_api_key) and not s.shared_cloud}
 
 
 @router.get("/bing/status")
@@ -748,7 +741,7 @@ def _start_oauth(db: Session, provider_key: str, conn: ProviderConnection | None
         creds = google_client_credentials(connection_credentials(conn) if conn else {})
         if not creds["client_id"] or not creds["client_secret"]:
             raise HTTPException(400, "Configure the Google OAuth client first.")
-        url = build_auth_url(creds["client_id"], uri, state, " ".join(["openid", *(get_adapter_class(key).oauth_scope for key in GOOGLE_PROVIDERS)]))
+        url = build_auth_url(creds["client_id"], uri, state, f"openid {get_adapter_class(provider_key).oauth_scope}")
     db.execute(delete(OAuthState).where(OAuthState.expires_at < now))
     db.add(OAuthState(state=state, provider_key=provider_key, connection_id=conn.id if conn else None,
                       account_id=db.info.get("account_id") or INITIAL_ACCOUNT, expires_at=now + OAUTH_STATE_TTL))
@@ -825,6 +818,7 @@ def _finish_oauth(db, vendor, state, code, error):
     db.info["account_id"] = st.account_id
     if error or not code:
         return _connections_return(st.account_id, "error=access_denied")
+    reserve(db, "provider_requests", 1, operation="oauth_connect").settle(1)
     if st.connection_id:
         _lock_grants(db, st.account_id, st.provider_key)
         conn = db.get(ProviderConnection, st.connection_id, with_for_update=True)
@@ -841,8 +835,9 @@ def _finish_oauth(db, vendor, state, code, error):
             creds = google_client_credentials(connection_credentials(conn))
             token = exchange_code(creds["client_id"], creds["client_secret"], code, _redirect_uri())
             scopes = set(token.get("scope", "").split())
-            if not all(get_adapter_class(key).oauth_scope in scopes for key in GOOGLE_PROVIDERS):
-                raise ProviderError("Grant read-only access to both Analytics and Search Console to connect this login.")
+            service = get_adapter_class(st.provider_key)
+            if service.oauth_scope not in scopes:
+                raise ProviderError(f"Grant read-only access to {service.display_name} to connect this login.")
             subject = fetch_userinfo(token["access_token"]).get("sub")
             if not subject:
                 raise ProviderError("Google did not return an account ID. Reconnect and grant access again.")
@@ -870,26 +865,22 @@ def _finish_oauth(db, vendor, state, code, error):
     if not values.get("refresh_token"):
         raise HTTPException(400, "Authorization did not return a refresh token. Grant access again.")
     if vendor == "google":
-        services = _save_google_login(db, values, True, conn if st.connection_id else None)
+        conn = _save_google_login(db, st.provider_key, values, True, conn if st.connection_id else None)
     else:
         conn.config = {**(conn.config or {}), "auth_mode": "oauth"}
         upsert_credentials(conn, values)
         db.add(conn)
-        services = [conn]
     db.commit()
     match = {"matched": set(), "unmatched": set()}
-    for service in services:
-        result = run_health_check(db, service)
-        if vendor == "google" and result["ok"]:
-            found = _auto_match_properties(db, service, st.brand_id)
-            for key in match:
-                match[key].update(found[key])
-            options = _property_options(service)
-            if not options["error"]:
-                db.execute(update(ProviderConnection).where(ProviderConnection.id == service.id,
-                           ProviderConnection.updated_at == service.updated_at).values(property_options=options["options"]))
-                db.commit()
-    qs = "connected=google" if vendor == "google" else f"connected={conn.provider_key}"
+    result = run_health_check(db, conn)
+    if vendor == "google" and result["ok"]:
+        match = _auto_match_properties(db, conn, st.brand_id)
+        options = _property_options(conn)
+        if not options["error"]:
+            db.execute(update(ProviderConnection).where(ProviderConnection.id == conn.id,
+                       ProviderConnection.updated_at == conn.updated_at).values(property_options=options["options"]))
+            db.commit()
+    qs = f"connected={conn.provider_key}"
     if match["matched"]:
         qs += f"&matched={len(match['matched'])}"
     if match["unmatched"]:
@@ -1013,7 +1004,8 @@ def refresh_property_options(db: Session = Depends(get_db)):
     ).order_by(ProviderConnection.id)).all()
     errors = []
     for conn in connections:
-        result = _property_options(conn)
+        with reserve(db, "provider_requests", 1, operation="property_discovery"):
+            result = _property_options(conn)
         if result["error"]:
             errors.append(f"{conn.display_name}: {result['error']}")
             continue

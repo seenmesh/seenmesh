@@ -4,7 +4,7 @@
 - openai: text-embedding-3-small, key from OPENAI_API_KEY or an OpenAI provider connection.
 - gemini: gemini-embedding-001, key from GEMINI_API_KEY.
 
-Embeddings are global, so any available key is used. Callers degrade to lexical matching when embedding fails.
+Shared installations use local embeddings only. Callers degrade to lexical matching when embedding fails.
 Vectors from different providers have different sizes, so do not mix providers without re-embedding everything.
 """
 from __future__ import annotations
@@ -21,6 +21,7 @@ from app.core.secrets import decrypt_credentials
 from app.models.account import INITIAL_ACCOUNT
 from app.models import ProviderConnection
 from app.adapters.registry import get_adapter_class
+from app.services.policy import reserve
 from app.services.providers import resolved_credentials
 
 log = get_logger("embeddings")
@@ -29,7 +30,11 @@ _LOCAL = None
 
 
 def active_provider() -> str:
-    return (get_settings().embedding_provider or "local").strip().lower()
+    settings = get_settings()
+    # Background directory indexing must never silently consume a tenant's paid model credentials.
+    if settings.shared_cloud:
+        return "local"
+    return (settings.embedding_provider or "local").strip().lower()
 
 
 def batch_size() -> int:
@@ -86,14 +91,16 @@ def embed_texts(db: Session, texts: list[str]) -> list[list[float]] | None:
             return None
         if provider == "gemini":
             body = {"requests": [{"model": "models/gemini-embedding-001", "content": {"parts": [{"text": t}]}} for t in clipped]}
-            r = httpx.post(f"{base}/models/gemini-embedding-001:batchEmbedContents", params={"key": key}, json=body, timeout=60)
+            with reserve(db, "ai_calls", 1, operation="embedding_batch"):
+                r = httpx.post(f"{base}/models/gemini-embedding-001:batchEmbedContents", params={"key": key}, json=body, timeout=60)
             r.raise_for_status()
             embs = r.json().get("embeddings") or []
             vals = [e.get("values") or [] for e in embs]
             return vals if len(vals) == len(texts) else None
         # openai
-        r = httpx.post(f"{base.rstrip('/')}/embeddings", headers={"Authorization": f"Bearer {key}"},
-                       json={"model": "text-embedding-3-small", "input": clipped}, timeout=60)
+        with reserve(db, "ai_calls", 1, operation="embedding_batch"):
+            r = httpx.post(f"{base.rstrip('/')}/embeddings", headers={"Authorization": f"Bearer {key}"},
+                           json={"model": "text-embedding-3-small", "input": clipped}, timeout=60)
         r.raise_for_status()
         data = sorted(r.json().get("data") or [], key=lambda d: d.get("index", 0))
         vals = [d.get("embedding") or [] for d in data]

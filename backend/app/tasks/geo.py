@@ -8,6 +8,8 @@ from __future__ import annotations
 import hashlib
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from itertools import islice
 from typing import Any
 
 from sqlalchemy import func, select
@@ -15,6 +17,7 @@ from sqlalchemy import func, select
 from app.adapters.ai.common import AIAnswer
 from app.adapters.base import ProviderError
 from app.models import AIAnswerMention, AIAnswerObservation, Competitor, Domain, Brand, PromptDefinition
+from app.services.policy import get_policy, reserve
 from app.services.providers import (ProviderNotConfigured, build_adapter, connection_features,
                                      list_connections_for, record_usage, usage_tokens)
 from app.services.text_analysis import extract_mentions
@@ -51,6 +54,29 @@ def can_sample(conn: Any) -> bool:
     return "answer_sampling" in connection_features(conn)
 
 
+def _sample_calls(ctx: TaskContext, brand: Brand, work, total: int, concurrency: int, call):
+    """Hold capacity for the entire run, submitting only one batch before checking the token budget again."""
+    with reserve(ctx.db, "checks", total, brand_id=brand.id, job_id=ctx.job.id,
+                 operation="ai_visibility_sample") as checks:
+        dispatched = 0
+        try:
+            with ThreadPoolExecutor(max_workers=concurrency) as pool:
+                while batch := list(islice(work, concurrency)):
+                    check_budget(ctx.db, brand)
+                    futures = []
+                    try:
+                        for item in batch:
+                            futures.append(pool.submit(call, item))
+                        for future in futures:
+                            yield future.result()
+                    finally:
+                        # Closing a generator may cancel queued calls before any request starts.
+                        dispatched += sum(not future.cancel() for future in futures)
+        finally:
+            # Failed calls still count. Release only work we have not submitted on pause or cancellation.
+            checks.settle(dispatched)
+
+
 @task("run_ai_visibility", "Run GEO AI visibility prompts against configured AI providers (repeated samples)")
 def run_ai_visibility(ctx: TaskContext) -> dict[str, Any]:
     brand = ctx.db.get(Brand, ctx.brand_id)
@@ -63,8 +89,6 @@ def run_ai_visibility(ctx: TaskContext) -> dict[str, Any]:
     prompts = ctx.db.scalars(stmt).all()
     if not prompts:
         raise ValueError("No active prompts to run. Add prompts under GEO AI Visibility.")
-    check_budget(ctx.db, brand)
-
     wanted = set(ctx.params.get("provider_keys") or [])
     connections = [c for c in list_connections_for(ctx.db, brand.id, "ai")
                    if can_sample(c) and c.visibility_models != [] and (not wanted or c.provider_key in wanted)]
@@ -82,15 +106,17 @@ def run_ai_visibility(ctx: TaskContext) -> dict[str, Any]:
     run_id = uuid.uuid4()
     samples_override = ctx.params.get("samples")
 
-    work: list[tuple[PromptDefinition, Any, str | None, int]] = []
+    concurrency = max(1, int(ctx.params.get("concurrency", 4)))
+    repeats = [(p, max(1, int(samples_override or p.samples_per_run or 1))) for p in prompts]
+    if get_policy(ctx.db) is not None:
+        concurrency = min(concurrency, 4)
+        if any(n > 10 for _, n in repeats):
+            raise BudgetExceeded("At most 10 samples per prompt can run at a time.")
+    models = [(c, model) for c in connections for model in (c.visibility_models or [None])]
+    total = sum(n for _, n in repeats) * len(models)
+    work = ((p, c, model, i) for p, n in repeats for c, model in models for i in range(n))
     adapters = {c.id: build_adapter(c) for c in connections}
-    for p in prompts:
-        n = int(samples_override or p.samples_per_run or 1)
-        for c in connections:
-            for model in c.visibility_models if c.visibility_models is not None else [None]:
-                for i in range(n):
-                    work.append((p, c, model, i))
-    ctx.log(f"Sampling {len(prompts)} prompt(s) across {len(connections)} connection(s): {len(work)} calls")
+    ctx.log(f"Sampling {len(prompts)} prompt(s) across {len(connections)} connection(s): {total} calls")
 
     def call(item: tuple[PromptDefinition, Any, str | None, int]) -> tuple[Any, AIAnswer | None, Any, str | None]:
         p, c, model, i = item
@@ -104,10 +130,10 @@ def run_ai_visibility(ctx: TaskContext) -> dict[str, Any]:
     done = 0
     errors = 0
     saved = 0
-    with ThreadPoolExecutor(max_workers=int(ctx.params.get("concurrency", 4))) as pool:
-        for (p, c, model, i), answer, res, err in pool.map(call, work):
+    with closing(_sample_calls(ctx, brand, work, total, concurrency, call)) as results:
+        for (p, c, model, i), answer, res, err in results:
             done += 1
-            ctx.progress(int(95 * done / len(work)), f"{c.provider_key}: {p.text[:60]} (sample {i + 1})")
+            ctx.progress(int(95 * done / total), f"{c.provider_key}: {p.text[:60]} (sample {i + 1})")
             obs = AIAnswerObservation(brand_id=brand.id, prompt_id=p.id, job_id=ctx.job.id, run_id=run_id,
                                       sample_index=i, provider_key=c.provider_key, connection_id=c.id,
                                       model=answer.model if answer else (model or c.config.get("model") or "unknown"),

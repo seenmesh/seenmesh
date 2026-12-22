@@ -82,7 +82,7 @@ def _cloud_principal(request: Request, db: Session, marker: str) -> Principal:
     token = request.cookies.get(cloud_auth.SESSION)
     settings = get_settings()
     account = cloud_auth.workspace_account(marker) if settings.shared_cloud else INITIAL_ACCOUNT
-    if not token or (not settings.shared_cloud and marker != cloud_auth.MARKER):
+    if not token or (not settings.shared_cloud and marker not in cloud_auth.SESSION_MARKERS):
         raise HTTPException(401, "Cloud session required")
     origin = request.headers.get("origin")
     if origin and origin != settings.public_base_url.rstrip("/"):

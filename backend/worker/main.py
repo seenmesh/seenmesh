@@ -1,4 +1,4 @@
-"""GrowOS worker: consumes the PostgreSQL task queue and runs recurring schedules (APScheduler)."""
+"""SeenMesh worker: consumes the PostgreSQL task queue and runs recurring schedules (APScheduler)."""
 from __future__ import annotations
 
 import os
@@ -22,6 +22,9 @@ from app.core.logging import configure_logging, get_logger
 from app.models import Schedule
 from app.queue import get_queue
 from app.services.providers import ProviderNotConfigured
+from app.services.policy import require_active
+from app.services.policy_jobs import skip_unavailable
+from app.services.usage import BudgetExceeded, public_job_error
 from app.tasks.context import JobCancelled, TaskContext
 from app.tasks.registry import get_task, load_all, task_types_for_queue
 
@@ -32,9 +35,8 @@ load_all()
 queue = get_queue()
 STOP = threading.Event()
 WORKER_ID = f"{socket.gethostname()}:{os.getpid()}"
-HEARTBEAT_FILE = os.environ.get("WORKER_HEARTBEAT_FILE", "/tmp/growos-worker-heartbeat")
+HEARTBEAT_FILE = os.environ.get("WORKER_HEARTBEAT_FILE", "/tmp/seenmesh-worker-heartbeat")
 # Errors caused by configuration or invalid input: retrying cannot help, fail immediately.
-from app.services.usage import BudgetExceeded
 NON_RETRYABLE = (ValueError, KeyError, ImportError, ProviderNotConfigured, UnsafeURLError, BudgetExceeded)
 
 
@@ -115,16 +117,22 @@ def enqueue_due_schedules() -> None:
     Session = get_sessionmaker()
     with Session(info=workspace_session_info()) as db:
         now = datetime.now(UTC)
-        due = db.scalars(select(Schedule).where(Schedule.is_enabled.is_(True), Schedule.next_run_at <= now)).all()
-        # Everything a brand's scheduler fires in one tick is one pipeline, the same way a manual run is.
+        due = db.scalars(select(Schedule).where(Schedule.is_enabled.is_(True), Schedule.next_run_at <= now)
+                         .order_by(Schedule.next_run_at).limit(500).with_for_update(skip_locked=True)).all()
         runs: dict[uuid.UUID, uuid.UUID] = {}
         for s in due:
-            run_id = runs.setdefault(s.brand_id, uuid.uuid4())
-            queue.enqueue(db, task_type=s.task_type, params=s.params, brand_id=s.brand_id,
-                          idempotency_key=f"schedule:{s.id}:{now:%Y%m%d%H%M}", triggered_by="schedule",
-                          run_id=run_id, run_label="Scheduled run")
-            s.last_enqueued_at = now
             s.next_run_at = now + timedelta(minutes=s.interval_minutes)
+            try:
+                if skip_unavailable(db, s):
+                    continue
+                run_id = runs.setdefault(s.brand_id, uuid.uuid4())
+                queue.enqueue(db, task_type=s.task_type, params=s.params, brand_id=s.brand_id,
+                              idempotency_key=f"schedule:{s.id}:{now:%Y%m%d%H%M}", triggered_by="schedule",
+                              run_id=run_id, run_label="Scheduled run")
+            except BudgetExceeded as exc:
+                log.info("schedule.skipped", schedule_id=str(s.id), reason=str(exc))
+                continue
+            s.last_enqueued_at = now
             log.info("schedule.enqueued", schedule_id=str(s.id), task_type=s.task_type)
         db.commit()
 
@@ -136,7 +144,7 @@ def _notify_job_failure(db, job, exc) -> None:
         from app.services.notify import notify_brand
         notify_brand(db, job.brand_id, kind="job_failed", severity="warning",
                        title=f"Scheduled task failed: {job.task_type}",
-                       body=f"{type(exc).__name__}: {exc}"[:500], link="/settings",
+                       body=public_job_error(f"{type(exc).__name__}: {exc}")[:500], link="/settings",
                        dedupe_key=f"job_failed:{job.brand_id}:{job.task_type}:{job.scheduled_at:%Y-%m-%d}")
         db.commit()
     except Exception as e:  # noqa: BLE001
@@ -196,7 +204,12 @@ def for_each_workspace(task):
     for org in workspace_ids():
         try:
             with worker_organization(org):
+                if settings.require_account_policy and task in (weekly_digests, sync_listings, backfill_target_embeddings):
+                    with get_sessionmaker()(info=workspace_session_info()) as db:
+                        require_active(db)
                 task()
+        except BudgetExceeded:
+            continue
         except Exception:
             log.exception("workspace.maintenance_failed", organization=str(org), task=task.__name__)
 

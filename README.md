@@ -1,6 +1,6 @@
-# GrowOS — AI Customer Acquisition Intelligence Platform
+# SeenMesh — AI Customer Acquisition Intelligence Platform
 
-GrowOS helps a business acquire more customers by improving **organic search visibility**, **AI search visibility**,
+SeenMesh helps a business acquire more customers by improving **organic search visibility**, **AI search visibility**,
 **brand presence** and **competitive positioning**. It continuously runs the loop
 **Monitor → Analyze → Identify Opportunities → Recommend Actions → Measure Results**.
 
@@ -8,7 +8,7 @@ Local-first and on-prem ready: one `docker compose up`, your own API keys, no cl
 
 ## What is in the box
 
-**Sign in.** On first start GrowOS creates an administrator from `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `.env`. The admin
+**Sign in.** On first start SeenMesh creates an administrator from `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `.env`. The admin
 adds people under **Team** (email + temporary password), chooses which brands each person can see, and assigns
 checklist items to them. Members only see the brands they belong to; viewers are read-only. `APP_AUTH_TOKEN` keeps
 working for scripts and automation.
@@ -18,7 +18,7 @@ Optional public password registration is controlled by `PUBLIC_SIGNUP_ENABLED` (
 **Choose a brand.** The home page (`/`) lists your brands, or offers **Add brand** when empty. **Team** (`/team`) and
 **Account** (`/account`) are available before entering a brand. Team assigns each person a separate Admin, Editor or Viewer
 role for each brand; brand Admin manages that brand's members, while account administrators have access to all brands.
-Selecting a brand opens `/brand/<brand-slug>/overview`. All brand pages keep that slug in their URL. The GrowOS logo and the
+Selecting a brand opens `/brand/<brand-slug>/overview`. All brand pages keep that slug in their URL. The SeenMesh logo and the
 Home icon beside it both return to the brand list.
 Upload an optional brand logo during creation or under **Settings → Brand**. PNG, JPG and WebP images up to 2 MB are
 supported. Logos are resized for display, stored in the database and shown on the brand cards; remove a logo to return
@@ -48,10 +48,14 @@ useful, accessible content and normal SEO practices, without promising AI citati
 | Brand scorecard | Three 0–100 indices — Brand Influence 品牌影响力, Brand Competitiveness 品牌竞争力, Monetization Readiness 变现能力 — plus an annualised revenue model and indicative valuation range. Every component shows its raw value, source and formula; an index with less than half its data is withheld rather than guessed | All collected data |
 | Autonomy | New brands seed daily/weekly schedules and crawl on first domain, so collection runs without anyone remembering to click. Weekly digest and failure alerts push to members (in-app always, email when SMTP is set) | APScheduler + SMTP |
 | Team | Accounts, per-brand membership (owner/editor/viewer) and checklist assignment | — |
-| Growth Plan | Add tasks, see which results GrowOS can verify automatically, and record results for manual tasks. Landing page analytics and CSV import are available in Overview. | Search Console, Google Analytics 4, CSV import |
+| Growth Plan | Add tasks, see which results SeenMesh can verify automatically, and record results for manual tasks. Landing page analytics and CSV import are available in Overview. | Search Console, Google Analytics 4, CSV import |
 
 Everything collected keeps its provenance: provider, model/version, locale, request config, timestamp, raw artifact on disk,
 normalized record and measurement type (first-party / observed / lab / field / estimated).
+
+## Upgrading an existing deployment
+
+Before using the new defaults, set `COMPOSE_PROJECT_NAME`, `POSTGRES_USER` and `POSTGRES_DB` in your existing `.env` to the names your current stack uses. Check `docker compose ls` and `docker volume ls` before starting. Changing the project name selects different volumes.
 
 ## Quick start
 
@@ -64,7 +68,7 @@ sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" .env
 sed -i "s/^APP_SECRET_KEY=.*/APP_SECRET_KEY=$(openssl rand -hex 32)/" .env
 sed -i "s/^APP_AUTH_TOKEN=.*/APP_AUTH_TOKEN=$(openssl rand -hex 24)/" .env
 # if you expose it through a tunnel, set the public URL (used for Google OAuth redirects)
-# PUBLIC_BASE_URL=https://growos.example.com
+# PUBLIC_BASE_URL=https://seenmesh.example.com
 
 docker compose up -d --build
 ```
@@ -76,7 +80,7 @@ Only port **8888** is published (Caddy serves the UI and proxies `/api`). Postgr
 
 Core also provides a multi-tenant account directory for shared deployments. In this mode core serves the registration, login, session, profile and account-switching routes. It keeps the historical identity IDs and session format for existing installations. For a dedicated shared database, run Alembic, then `python -m app.identity.tenancy` as the schema owner with the runtime and directory role passwords. Run `python -m app.identity.database` using the directory role’s libpq connection settings. Start the API with `IDENTITY_MODE=directory`, `SHARED_CLOUD=true`, a permanent `CLOUD_IDENTITY_NAMESPACE`, the runtime `DATABASE_URL` and separate directory connection settings. Serve the dashboard assets on the same origin.
 
-For directory mode, build the frontend with `VITE_GROWOS_EDITION=cloud` (or pass `--build-arg VITE_GROWOS_EDITION=cloud` when building its Dockerfile). Serve the SPA at `/` and its brand and account routes. Proxy the authentication, personal profile, and legacy `/dashboard` routes to the API. The account switcher saves its selection per login user, and each tab binds product requests to the account it displays.
+For directory mode, build the frontend with `VITE_SEENMESH_EDITION=cloud` (or pass `--build-arg VITE_SEENMESH_EDITION=cloud` when building its Dockerfile). Serve the SPA at `/` and its brand and account routes. Proxy the authentication, personal profile, and legacy `/dashboard` routes to the API. The account switcher saves its selection per login user, and each tab binds product requests to the account it displays.
 
 ### One-click "Connect with Google" (one-time setup)
 
@@ -86,16 +90,16 @@ Google only issues tokens to a registered OAuth client, so create one per deploy
    **Google Analytics Admin API**.
 2. *OAuth consent screen* → add your Google account as a test user (or publish it for your Workspace).
 3. *Credentials* → *Create OAuth client ID* → *Web application* → authorized redirect URI
-   `<PUBLIC_BASE_URL>/api/integrations/google/oauth/callback` (for example `https://growos.example.com/api/integrations/google/oauth/callback`).
+   `<PUBLIC_BASE_URL>/api/integrations/google/oauth/callback` (for example `https://seenmesh.example.com/api/integrations/google/oauth/callback`).
 4. Put the client ID and secret into `.env` as `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET`, then `docker compose up -d`.
 
-Under **Connections**, choose **Connect** on **Google GA4 & Search Console** to authorize both read-only services in one sign-in. Select the Analytics property and Search Console site separately for each brand. Existing permissions continue to work, and Reconnect requests both scopes. To use a service account, grant its email access to the Google property, choose **Add**, and paste its service account key JSON.
+Under **Connections**, connect Google Search Console for search performance or Google Analytics 4 for visits and conversions. Each service requests its own read-only permission and can be connected, checked, or removed independently. Existing connections and website selections carry over. To use a service account, grant its email access to the relevant property, choose **Add** on that service, and paste its key JSON.
 
 ### Bing Webmaster Tools OAuth
 
-In Bing Webmaster Tools, open **Settings → API Access → OAuth Client**. Register GrowOS with the exact redirect URI shown on its Bing connection card, `<PUBLIC_BASE_URL>/api/integrations/bing/oauth/callback`.
+In Bing Webmaster Tools, open **Settings → API Access → OAuth Client**. Register SeenMesh with the exact redirect URI shown on its Bing connection card, `<PUBLIC_BASE_URL>/api/integrations/bing/oauth/callback`.
 Set `BING_OAUTH_CLIENT_ID` and `BING_OAUTH_CLIENT_SECRET` in `.env`, then run `docker compose up -d`.
-Use **Connect New** for read-only OAuth access or **Add** for an API key. In the Bing column, choose a verified site. Each option shows its connection ID. Use Reload properties to refresh the cached list. GrowOS encrypts the OAuth tokens and refreshes access automatically. [Microsoft’s Bing Webmaster OAuth guide](https://learn.microsoft.com/en-us/bingwebmaster/oauth2)
+Use **Connect New** for read-only OAuth access or **Add** for an API key. In the Bing column, choose a verified site. Each option shows its connection ID. Use Reload properties to refresh the cached list. SeenMesh encrypts the OAuth tokens and refreshes access automatically. [Microsoft’s Bing Webmaster OAuth guide](https://learn.microsoft.com/en-us/bingwebmaster/oauth2)
 
 ### Cloudflare tunnel
 
@@ -108,7 +112,7 @@ in front of the hostname. Set `PUBLIC_BASE_URL` to the public hostname so the Go
 2. **Integrations** → add the providers you own keys for:
    * OpenAI and/or Gemini (AI visibility + AI analyst). Tick *Use this connection for the AI analyst* on one of them.
    * Google Search Console and Google Analytics 4: click **Connect New** (one-time prerequisite: a Google OAuth
-     client in `.env`, see below). GrowOS auto-fills the Search Console property and GA4 property for your websites when
+     client in `.env`, see below). SeenMesh auto-fills the Search Console property and GA4 property for your websites when
      they can be matched. Choose the properties under **Connections** if needed.
    * Recommended: `GOOGLE_API_KEY` in `.env` for PageSpeed Insights / CrUX (the keyless PageSpeed quota is shared and frequently exhausted → HTTP 429). Optional: Perplexity, OpenRouter, RSS feeds.
    * Backlinks: connect **Apify → Semrush Backlinks**, paste an Apify API token (paid Apify plan), keep
@@ -147,7 +151,7 @@ docker compose build migrate
 docker run --rm -v "$PWD/backend:/app" -w /app \
   -e APP_SECRET_KEY=test-secret-key-0123456789abcdef0123456789abcdef \
   -e DATABASE_URL=postgresql+psycopg://x:y@localhost/z \
-  growos-backend python -m pytest -q -p no:cacheprovider
+  seenmesh-backend python -m pytest -q -p no:cacheprovider
 
 # queue integration tests against the running database
 docker compose exec -e RUN_DB_TESTS=1 api python -m pytest -q -p no:cacheprovider tests/test_queue_integration.py
@@ -174,6 +178,16 @@ The API only ever returns masked previews. Rotating `APP_SECRET_KEY` invalidates
 | `WORKER_CONCURRENCY` | Parallel jobs per worker container |
 | `CRAWL_MAX_URLS_DEFAULT`, `CRAWL_USER_AGENT` | Crawler defaults |
 
+## Account usage and optional limits
+
+The authenticated `GET /api/usage/account` endpoint reports usage across the selected account. By default it shows the current UTC calendar month. Standalone installations need no plan, payment service or external account policy. Per-brand AI token budgets remain available under Settings.
+
+A deployment can provision an `account_policies` row for an account. It supplies an enabled flag, an inclusive `starts_at`, an exclusive `ends_at` and a limits object. The numeric fields are `brands`, `jobs`, `concurrent_jobs`, `checks`, `ai_calls`, `provider_requests`, `crawl_urls`, `max_crawl_urls` and `storage_bytes`. The `schedule_intervals` object maps task names to allowed intervals in minutes. The `auto_start_tasks` array selects enabled defaults for new brands. Installations that require limits on every account should provision the rows and set `REQUIRE_ACCOUNT_POLICY=true` for the API and all workers. Missing policies then block new work.
+
+Use `app.services.policy.reserve` before dispatching metered external work. Reservations are committed independently under a PostgreSQL account and metric lock. Settle the actual amount or release undispatched work with `settle(0)`. Failed attempts and unsettled holds count toward the period. Job attempts are recorded in the same transaction as the queue claim. Account usage survives brand deletion. Raw data usage measures bytes written during the period.
+
+Run `python -m pytest -q tests/test_account_policy.py` with `RUN_DB_TESTS=1` against a disposable, migrated PostgreSQL database to exercise concurrent admission, settlement, retries, downgrades and expiry.
+
 ## Operations
 
 * **Backups / restore**: see [docs/BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md).
@@ -194,12 +208,12 @@ The API only ever returns masked previews. Rotating `APP_SECRET_KEY` invalidates
 
 ## License notes
 
-GrowOS bundles the [SiteOne Crawler](https://github.com/janreges/siteone-crawler) (MIT). Google, OpenAI, Perplexity, Bluesky
+SeenMesh bundles the [SiteOne Crawler](https://github.com/janreges/siteone-crawler) (MIT). Google, OpenAI, Perplexity, Bluesky
 and Hacker News (Algolia) are accessed only through their official APIs with your own credentials and within their terms.
 
 ### Hosted workspace login
 
-The private cloud Compose deployment runs one dashboard, API, database and worker pool across organizations. Browser login is delegated to GrowOS Cloud. Its provisioner sets
+The private cloud Compose deployment runs one dashboard, API, database and worker pool across organizations. Browser login is delegated to SeenMesh Cloud. Its provisioner sets
 `CLOUD_ISSUER`, `CLOUD_CLIENT_ID`, `CLOUD_CLIENT_SECRET`, and the HTTPS `PUBLIC_BASE_URL`.
 The cloud organization owner administers the workspace. Other cloud members first open the
 workspace, then a workspace admin assigns their brand roles in Team. Self-hosted installations

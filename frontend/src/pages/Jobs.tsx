@@ -14,11 +14,12 @@ import { SearchBox } from "@/components/ui/search-box";
 import { StatusBadge } from "@/components/ui/badge";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { TimeAgo } from "@/components/ui/time";
-import { EmptyState, Loading, PageHeader, Spinner } from "@/components/ui/misc";
+import { EmptyState, ErrorBox, Loading, PageHeader, Spinner } from "@/components/ui/misc";
 import { Pagination, usePaged } from "@/components/ui/pagination";
 import { CsvExportButton, type CsvColumn } from "@/components/ui/csv-export";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { RecurringSchedules } from "@/components/RecurringSchedules";
+import { AccountUsageNotice, jobView } from "@/edition";
 
 const STATUSES = ["queued", "running", "succeeded", "failed", "cancelled"];
 const TRIGGERS: Record<string, string> = { user: "Manual", schedule: "Schedule", system: "Automatic" };
@@ -102,7 +103,7 @@ export function JobsPage() {
   const [status, setStatus] = useState("");
   const [trigger, setTrigger] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
-  const { data: runs, isLoading } = useJobRuns(100);
+  const { data: runs, isLoading, error } = useJobRuns(100);
 
   const filtered = sort.apply(filters.apply((runs ?? []).filter(run => (!status || run.status === status) && (!trigger || run.triggered_by === trigger)), {
     pipeline: run => [run.label, runSummary(run), ...run.task_types],
@@ -117,19 +118,20 @@ export function JobsPage() {
 
   return (
     <RowSelection rows={filtered} rowKey={r => r.run_id}><div>
-      <PageHeader title="Jobs" info="Jobs started together form a pipeline. Open one for stages and logs. Active pipelines refresh automatically." actions={
+      <PageHeader title={jobView.title} info="Open a run to check progress or stop a task. Active runs refresh automatically." actions={
         <Dialog>
-          <DialogTrigger asChild><Button variant="outline"><CalendarClock className="h-4 w-4" /> Schedules</Button></DialogTrigger>
-          <DialogContent title="Recurring schedules" description="Select Never to pause a task and keep its history." className="max-w-5xl">
+          <DialogTrigger asChild><Button variant="outline"><CalendarClock className="h-4 w-4" /> {jobView.schedules}</Button></DialogTrigger>
+          <DialogContent title={jobView.diagnostics ? "Recurring schedules" : jobView.schedules} description="Select Never to pause a task and keep its history." className="max-w-5xl">
             <RecurringSchedules />
           </DialogContent>
         </Dialog>
       } />
+      <AccountUsageNotice />
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">{filtered.length} of {runs?.length ?? 0}</span>
         <div className="ml-auto"><CsvExportButton filename="job-runs.csv" rows={filtered} columns={RUN_COLUMNS} /></div>
       </div>
-      {isLoading ? <Loading />
+      {error ? <ErrorBox error={error} /> : isLoading ? <Loading />
         : !runs?.length ? <EmptyState title="No jobs yet">Start a crawl, sync or AI visibility run.</EmptyState>
         : <>
             <Table containerClassName="rounded-none border-0">

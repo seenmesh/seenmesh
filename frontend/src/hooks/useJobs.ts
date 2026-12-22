@@ -40,14 +40,22 @@ export function useEnqueue() {
   return useMutation({
     mutationFn: (body: { task_type: string; params?: Record<string, unknown>; priority?: number }) => api.post<Job>(`/brands/${id}/jobs`, body),
     // The new job shows up on the Jobs page as its own one-job pipeline.
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: ["jobs", id] }); void qc.invalidateQueries({ queryKey: ["job-runs", id] }); },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["jobs", id] });
+      void qc.invalidateQueries({ queryKey: ["job-runs", id] });
+      void qc.invalidateQueries({ queryKey: ["account-usage"] });
+    },
   });
 }
 
 export function useJobActions() {
   const qc = useQueryClient();
   // A cancel or retry changes both the job list and the pipeline roll-up, so refresh both.
-  const refresh = () => { void qc.invalidateQueries({ queryKey: ["jobs"] }); void qc.invalidateQueries({ queryKey: ["job-runs"] }); };
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["jobs"] });
+    void qc.invalidateQueries({ queryKey: ["job-runs"] });
+    void qc.invalidateQueries({ queryKey: ["account-usage"] });
+  };
   const cancel = useMutation({ mutationFn: (jobId: string) => api.post<Job>(`/jobs/${jobId}/cancel`), onSuccess: refresh });
   const retry = useMutation({ mutationFn: (jobId: string) => api.post<Job>(`/jobs/${jobId}/retry`), onSuccess: refresh });
   return { cancel, retry };

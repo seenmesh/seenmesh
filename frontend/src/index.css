@@ -70,7 +70,7 @@ html:has(.app-shell) { overflow: clip; overscroll-behavior: none; }
 .chat-reply ul { @apply list-disc pl-5; }
 .chat-reply ol { @apply list-decimal pl-5; }
 .chat-reply li + li { @apply mt-1; }
-.chat-reply a { @apply text-primary underline underline-offset-2; }
+.chat-reply a { @apply text-primary; }
 .chat-reply blockquote { @apply border-l-2 pl-3 text-muted-foreground; }
 .chat-reply pre { @apply overflow-x-auto rounded-md bg-muted p-3 text-xs; }
 .chat-reply :not(pre) > code { @apply rounded bg-muted px-1 py-0.5 text-xs; }
@@ -92,4 +92,6 @@ html:has(.app-shell) { overflow: clip; overscroll-behavior: none; }
 #cloud-page button, #cloud-page .primary-action { @apply inline-flex rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground; }
 #cloud-page .helptext, #cloud-page small { @apply text-xs text-muted-foreground; }
 #cloud-page .errorlist { @apply text-sm text-destructive; }
-#cloud-page a:hover { @apply underline; }
+
+/* Keep link styling consistent across page-specific Tailwind utilities. */
+a[href] { text-decoration-line: none !important; }

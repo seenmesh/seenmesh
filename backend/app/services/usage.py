@@ -34,8 +34,24 @@ class BudgetExceeded(RuntimeError):
     pass
 
 
+def public_job_error(error: str | None) -> str | None:
+    """Keep provider errors, URLs and worker internals out of managed responses."""
+    if not error or not get_settings().require_account_policy:
+        return error
+    if error.startswith("BudgetExceeded: "):
+        return error.removeprefix("BudgetExceeded: ")
+    if error.startswith("ProviderNotConfigured:"):
+        return "Connect and verify the required provider before retrying."
+    if error == "Cancelled by user":
+        return error
+    return "This task could not finish. Check your connections and retry, or contact support."
+
+
 def check_budget(db: Session, brand: Brand) -> None:
     """Raise BudgetExceeded when this month's AI token use is at or over the brand budget."""
+    if get_settings().require_account_policy:
+        from app.services.policy import require_active
+        require_active(db, brand.id)
     if get_settings().shared_cloud:
         limit = db.scalar(text("SELECT monthly_token_limit FROM organizations WHERE cloud_id=growos_tenant()"))
         if limit:

@@ -10,6 +10,8 @@ from sqlalchemy.dialects.postgresql import insert
 from app.adapters.base import ProviderError
 from app.adapters.brand.instagram import hashtag_entity
 from app.models import BrandMention, Competitor, Brand
+from app.services.policy import get_policy, reserve
+from app.services.usage import BudgetExceeded
 from app.services.providers import (build_adapter, build_connectionless_adapter, connection_features,
                                      list_connections_for, record_usage)
 from app.services.text_analysis import DEFAULT_TOPICS, classify_topics, detect_intent, extract_mentions
@@ -29,6 +31,9 @@ def monitor_brand_mentions(ctx: TaskContext) -> dict[str, Any]:
     comp_lookup = {c.name: c.id for c in competitors}
     queries = [brand.brand_name, *[a for a in (brand.brand_aliases or []) if len(a) > 2]] + [c.name for c in competitors]
     queries = list(dict.fromkeys(q for q in queries if q))
+    managed = get_policy(ctx.db) is not None
+    if managed and len(queries) > 50:
+        raise BudgetExceeded("Up to 50 names and aliases can be monitored per run.")
     topics = {**DEFAULT_TOPICS, **(brand.settings or {}).get("topics", {})}
 
     sources: list[tuple[str, Any, Any]] = []
@@ -57,7 +62,7 @@ def monitor_brand_mentions(ctx: TaskContext) -> dict[str, Any]:
         else:
             sources.append((conn.provider_key, build_adapter(conn), conn))
 
-    if linkedin_backup and linkedin_primaries:
+    if linkedin_backup and linkedin_primaries and (not managed or LINKEDIN_BACKUP in wanted):
         sources.append((LINKEDIN_BACKUP, None, linkedin_backup))
     linkedin_succeeded = False
     attempted = []
@@ -73,7 +78,19 @@ def monitor_brand_mentions(ctx: TaskContext) -> dict[str, Any]:
         attempted.append(key)
         ctx.progress(int(90 * idx / max(1, len(sources))), f"Collecting from {key}")
         try:
-            result = adapter.collect({"queries": queries})
+            request = {"queries": queries}
+            if key in CONNECTIONLESS_SOURCES:
+                result = adapter.collect(request)
+            else:
+                # Some providers bill per query, others per configured page or actor run.
+                estimate = int(adapter.estimate_usage(request).requests) or len(queries)
+                if managed and not 1 <= estimate <= 100:
+                    raise BudgetExceeded("Choose a source configuration with 1 to 100 requests per run.")
+                with reserve(ctx.db, "provider_requests", max(1, estimate), brand_id=brand.id,
+                             job_id=ctx.job.id, operation="search") as searches:
+                    result = adapter.collect(request)
+                    if key == "rss":
+                        searches.settle(len(result.meta["feeds"]) + result.meta["articles_fetched"])
         except (ProviderError, httpx.RequestError) as exc:
             message = str(exc) if isinstance(exc, ProviderError) else f"Request failed ({type(exc).__name__})"
             errors.append({"source": key, "error": message})

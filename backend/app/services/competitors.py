@@ -27,6 +27,7 @@ from app.intelligence import data as D
 from app.models import AIAnswerObservation, Competitor, Domain, Brand
 from app.services.content_studio import parse_json, pick_generator
 from app.services.keyword_seeds import TITLE_SPLIT, brand_tokens, site_context
+from app.services.policy import reserve
 from app.services.providers import build_adapter, record_usage, usage_tokens
 
 # Cited constantly, never a competitor: social, video, forums, encyclopaedias, code hosts, docs, news, job boards,
@@ -144,7 +145,8 @@ def ai_candidates(db: Session, brand: Brand, domains: list[Domain], want: int, k
     ctx = site_context(db, domains)
     if not ctx["titles"] and not ctx["homepage_text"]:
         return [], {"provider": conn.provider_key, "skipped": "could not read the website"}
-    turn = adapter.chat(_ai_prompt(brand, domains, ctx, want, known))  # type: ignore[attr-defined]
+    with reserve(db, "ai_calls", 1, brand_id=brand.id, job_id=job_id, operation=AI_OPERATION):
+        turn = adapter.chat(_ai_prompt(brand, domains, ctx, want, known))  # type: ignore[attr-defined]
     payload = parse_json(turn.text or "")
     tin, tout = usage_tokens(turn.usage)
     model = adapter.config.get("analysis_model") or adapter.config.get("model")

@@ -10,12 +10,13 @@ from __future__ import annotations
 import uuid
 
 from app.services.page_signals import Renderer
+from app.services.policy import reserve
 from app.services.providers import build_adapter, find_connection
 
 RENDER_PROVIDER = "serpapi_extract"
 
 
-def get_renderer(db, brand_id: uuid.UUID | None) -> tuple[Renderer | None, int]:
+def get_renderer(db, brand_id: uuid.UUID | None, *, job_id: uuid.UUID | None = None) -> tuple[Renderer | None, int]:
     """(renderer, pages it may spend) — (None, 0) when no renderer is connected.
 
     A broken provider must never break a crawl, so a connection that cannot be built is treated as absent.
@@ -27,4 +28,9 @@ def get_renderer(db, brand_id: uuid.UUID | None) -> tuple[Renderer | None, int]:
         adapter = build_adapter(conn)
     except Exception:  # noqa: BLE001
         return None, 0
-    return adapter.render_html, adapter.page_budget  # type: ignore[attr-defined]
+
+    def render(url: str) -> str:
+        with reserve(db, "provider_requests", 1, brand_id=brand_id, job_id=job_id, operation="render"):
+            return adapter.render_html(url)  # type: ignore[attr-defined]
+
+    return render, adapter.page_budget  # type: ignore[attr-defined]

@@ -50,7 +50,7 @@ def _issue_session(db: Session, user: User, request: Request) -> SessionOut:
 @identity_router.post("/auth/login", response_model=SessionOut)
 def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     if get_settings().cloud_client_id:
-        raise HTTPException(403, "Use GrowOS Cloud to sign in")
+        raise HTTPException(403, "Use SeenMesh Cloud to sign in")
     from app.api.deps import client_ip
     if not _login_limiter.allow(client_ip(request)):
         raise HTTPException(429, "Too many sign-in attempts. Wait a minute and try again.")
@@ -65,7 +65,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
 @identity_router.post("/auth/signup", response_model=SessionOut, status_code=201)
 def signup(body: SignupIn, request: Request, db: Session = Depends(get_db)):
     if get_settings().cloud_client_id:
-        raise HTTPException(403, "Use GrowOS Cloud to register")
+        raise HTTPException(403, "Use SeenMesh Cloud to register")
     from app.api.deps import client_ip
     if not _login_limiter.allow(client_ip(request)):
         raise HTTPException(429, "Too many sign-in attempts. Wait a minute and try again.")
@@ -88,7 +88,7 @@ def signup(body: SignupIn, request: Request, db: Session = Depends(get_db)):
 @identity_router.get("/auth/google/login")
 def google_login_start(db: Session = Depends(get_db)):
     if get_settings().cloud_client_id:
-        raise HTTPException(403, "Use GrowOS Cloud to sign in")
+        raise HTTPException(403, "Use SeenMesh Cloud to sign in")
     s = get_settings()
     if not s.google_login_enabled:
         raise HTTPException(404, "Google sign-in is not configured")
@@ -155,7 +155,7 @@ def _link_result(status: str) -> RedirectResponse:
 def google_login_callback(request: Request, state: str = Query(...), code: str | None = None,
                           error: str | None = None, db: Session = Depends(get_db)):
     if get_settings().cloud_client_id:
-        raise HTTPException(403, "Use GrowOS Cloud to sign in")
+        raise HTTPException(403, "Use SeenMesh Cloud to sign in")
     flow = db.execute(delete(GoogleLoginState).where(GoogleLoginState.state == state)
                       .returning(GoogleLoginState.expires_at, GoogleLoginState.link_session_hash)).one_or_none()
     db.commit()
@@ -369,7 +369,7 @@ def create_user(body: UserCreate, db: Session = Depends(get_db), principal: Prin
         # people or onboard a new email through verified Google sign-in.
         provision = principal.is_system or (principal.user and principal.user.personal_account_id == INITIAL_ACCOUNT)
         if not provision and not get_settings().google_login_enabled:
-            raise HTTPException(400, "This email needs a GrowOS login first. Contact the installation administrator.")
+            raise HTTPException(400, "This email needs a SeenMesh login first. Contact the installation administrator.")
         if provision and not body.password and not get_settings().google_login_enabled:
             raise HTTPException(400, "Enter a temporary password for this new login.")
         password = body.password if provision else None

@@ -5,6 +5,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Keyword } from "@/lib/api";
 import { useBrand } from "@/hooks/useBrand";
 import { useEnqueue } from "@/hooks/useJobs";
+import { remaining, useAccountUsage } from "@/hooks/useAccountUsage";
+import { hostedDashboard } from "@/lib/workspace";
+import { ErrorBox } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -37,16 +40,22 @@ export function TargetKeywordsTab({ pid }: { pid: string }) {
   const remove = useMutation({ mutationFn: (id: string) => api.delete(`/brands/${pid}/keywords/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: ["keywords", pid] }) });
   const promote = useMutation({ mutationFn: (id: string) => api.patch(`/brands/${pid}/keywords/${id}`, { is_target: true, importance: 3 }), onSuccess: () => qc.invalidateQueries({ queryKey: ["keywords", pid] }) });
   const enqueue = useEnqueue();
+  const usage = useAccountUsage(canEdit && hostedDashboard);
+  const blocked = canEdit && hostedDashboard && (!usage.data?.enabled || !remaining(usage.data, "jobs"));
+  const disabled = blocked || enqueue.isPending;
   const suggest = () => enqueue.mutate({ task_type: "suggest_keywords", params: {} });
   const targets = (keywords ?? []).filter((keyword) => keyword.is_target);
   const candidates = (keywords ?? []).filter((keyword) => !keyword.is_target);
   return (
     <div className="grid items-stretch gap-6 lg:grid-cols-2">
+      {(enqueue.error || usage.error || (blocked && !usage.isLoading)) && <div className="lg:col-span-2">
+        <ErrorBox error={enqueue.error || usage.error || "Keyword tasks are paused. Check your account usage."} />
+      </div>}
       <section className="flex h-full min-w-0 flex-col">
         <div className="mb-3 flex items-center justify-between gap-3">
         <CardTitle info="Keywords you want to be found for. Volume, difficulty and CPC come from the connected keyword provider and are estimates, not measurements. Only target keywords are priced and rank-checked.">Target</CardTitle>
         {canEdit && <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={suggest} disabled={enqueue.isPending}
+          <Button size="sm" variant="outline" onClick={suggest} disabled={disabled}
                   data-tooltip="Read this brand's website — Search Console demand, the page copy, then an AI reading of the site — and propose keywords. The first run fills this list; later runs only add inspiration.">Suggest from website</Button>
           <Button size="sm" onClick={() => setAddOpen(true)}>Add</Button>
         </div>}
@@ -66,8 +75,8 @@ export function TargetKeywordsTab({ pid }: { pid: string }) {
         <div className="mb-3 flex items-center justify-between gap-3">
         <CardTitle info="Ideas found through keyword discovery. They are not tracked or priced until promoted.">Inspiration</CardTitle>
         {canEdit && <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={suggest} disabled={enqueue.isPending} data-tooltip="Propose keywords from your own website: Search Console demand, your page copy, then an AI reading of the site.">Suggest from website</Button>
-          <Button size="sm" variant="outline" onClick={() => enqueue.mutate({ task_type: "discover_keywords", params: {} })} disabled={enqueue.isPending} data-tooltip="Expand your target keywords into ideas using Google autocomplete, People Also Ask and Trends.">Discover</Button>
+          <Button size="sm" variant="outline" onClick={suggest} disabled={disabled} data-tooltip="Propose keywords from your own website: Search Console demand, your page copy, then an AI reading of the site.">Suggest from website</Button>
+          <Button size="sm" variant="outline" onClick={() => enqueue.mutate({ task_type: "discover_keywords", params: {} })} disabled={disabled} data-tooltip="Expand your target keywords into ideas using Google autocomplete, People Also Ask and Trends.">Discover</Button>
         </div>}
         </div>
         <div className="flex-1">

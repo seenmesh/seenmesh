@@ -1,7 +1,7 @@
 [project]
-name = "growos-backend"
+name = "seenmesh-backend"
 version = "0.1.0"
-description = "GrowOS - AI Customer Acquisition Intelligence Platform (backend API + worker)"
+description = "SeenMesh - AI Customer Acquisition Intelligence Platform (backend API + worker)"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi==0.115.6",
@@ -27,6 +27,7 @@ dependencies = [
   "python-multipart==0.0.19",
   "pillow==13.0.0",
   "model2vec==0.3.3",
+  "tokenizers==0.23.3",  # model2vec 0.3.3 uses the pre-1.0 Tokenizer.get_vocab API
 ]
 
 [project.optional-dependencies]

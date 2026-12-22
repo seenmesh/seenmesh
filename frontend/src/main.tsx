@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import { RegistrationCard } from "./pages/Profile";
 import { NotificationsPage } from "./pages/Notifications";
 import ReactDOM from "react-dom/client";
-import { BrowserRouter } from "react-router-dom";
+import { trackPage } from "./lib/analytics";
+import { BrowserRouter, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useAppStore, type CurrentUser } from "./store/app";
 import { HoverTooltip } from "./components/ui/hover-tooltip";
@@ -28,12 +29,18 @@ function PersonalPage() {
   </AppShell>;
 }
 
+function PageTracking() {
+  const { pathname } = useLocation();
+  React.useEffect(() => { trackPage(pathname); }, [pathname]);
+  return null;
+}
+
 function SessionApp() {
   const token = useAppStore(s => s.token);
   const client = React.useMemo(() => new QueryClient({
     defaultOptions: { queries: { retry: 1, staleTime: 10_000, refetchOnWindowFocus: false } },
   }), [token]);
-  return <QueryClientProvider client={client}><BrowserRouter>{cloudPage ? <PersonalPage /> : <App />}<HoverTooltip /></BrowserRouter></QueryClientProvider>;
+  return <QueryClientProvider client={client}><BrowserRouter><PageTracking />{cloudPage ? <PersonalPage /> : <App />}<HoverTooltip /></BrowserRouter></QueryClientProvider>;
 }
 
 async function start() {

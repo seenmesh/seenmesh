@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_domain, get_brand
 from app.core.db import get_db
+from app.services.policy import reserve
 from app.intelligence import data as D
 from app.intelligence.search_changes import search_changes, windows
 from app.models import (AuditFinding, Backlink, BacklinkProfileSnapshot, BingSearchObservation, Competitor, CrawlRun, Domain, Keyword, KeywordMetric,
@@ -142,7 +143,8 @@ def inspect(run_id: uuid.UUID, code: str | None = None, inspector: str | None = 
     if not urls:
         raise HTTPException(404, "No pages to inspect for this finding")
     renderer, budget = get_renderer(db, brand.id)
-    result = inspect_pages(urls, name, renderer, budget)
+    with reserve(db, "crawl_urls", len(urls), operation="page_inspect", brand_id=brand.id):
+        result = inspect_pages(urls, name, renderer, budget)
     result["code"] = code
     result["note"] = ("Checked a sample of the most important pages, re-fetched live — results reflect the site right now, "
                       "not the moment of the crawl.")

@@ -43,7 +43,7 @@ export function LoginForm({ mode, google, description, hiddenFields, alternate, 
     <main className="min-h-screen flex items-center justify-center p-6">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle>{signup ? "Create a GrowOS account" : "GrowOS"}</CardTitle>
+          <CardTitle>{signup ? "Create a Seenmesh account" : "Seenmesh"}</CardTitle>
           {description && <CardDescription>{description}</CardDescription>}
         </CardHeader>
         <CardContent>
@@ -76,6 +76,10 @@ export function LoginForm({ mode, google, description, hiddenFields, alternate, 
             <Button className="w-full" type="submit" disabled={busy}>{signup ? "Create account" : busy ? "Signing in…" : "Sign in"}</Button>
           </form>
           {alternate && <a className="mt-4 block text-sm text-primary underline" href={alternate.url}>{alternate.label}</a>}
+          {import.meta.env.VITE_SEENMESH_EDITION === "cloud" && <nav aria-label="Legal" className="mt-4 flex flex-wrap gap-x-4 text-xs text-muted-foreground">
+            <a href="/privacy">Privacy Policy</a>
+            <a href="/terms">Terms of Service</a>
+          </nav>}
         </CardContent>
       </Card>
     </main>

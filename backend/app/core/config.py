@@ -20,11 +20,12 @@ class Settings(BaseSettings):
     app_secret_key: str = Field(alias="APP_SECRET_KEY")
     # Optional shared access token for the API/UI. Strongly recommended when exposed through a tunnel.
     app_auth_token: str = Field(default="", alias="APP_AUTH_TOKEN")
-    # Public base URL (used for OAuth redirect URIs, e.g. https://growos.example.com).
+    # Public base URL (used for OAuth redirect URIs, e.g. https://seenmesh.example.com).
     public_base_url: str = Field(default="http://localhost:8888", alias="PUBLIC_BASE_URL")
     notification_item_base_url: str = Field(default="", alias="NOTIFICATION_ITEM_BASE_URL")
 
     identity_mode: Literal["local", "directory"] = Field(default="local", alias="IDENTITY_MODE")
+    require_account_policy: bool = Field(default=False, alias="REQUIRE_ACCOUNT_POLICY")
     shared_cloud: bool = Field(default=False, alias="SHARED_CLOUD")
     cloud_issuer: str = Field(default="", alias="CLOUD_ISSUER")
     cloud_identity_namespace: str = Field(default="", alias="CLOUD_IDENTITY_NAMESPACE")
@@ -45,13 +46,13 @@ class Settings(BaseSettings):
     siteone_bin: str = Field(default="/opt/siteone-crawler/siteone-crawler", alias="SITEONE_BIN")
     crawl_max_urls_default: int = Field(default=500, alias="CRAWL_MAX_URLS_DEFAULT")
     crawl_max_reqs_per_sec: int = Field(default=5, alias="CRAWL_MAX_REQS_PER_SEC")
-    crawl_user_agent: str = Field(default="GrowOS-Crawler/0.1 (+https://github.com/growos)", alias="CRAWL_USER_AGENT")
+    crawl_user_agent: str = Field(default="SeenMesh-Crawler/0.1 (+https://github.com/seenmesh/seenmesh)", alias="CRAWL_USER_AGENT")
 
     # Outbound HTTP safety
     outbound_timeout_seconds: float = Field(default=20.0, alias="OUTBOUND_TIMEOUT_SECONDS")
     outbound_max_bytes: int = Field(default=5_000_000, alias="OUTBOUND_MAX_BYTES")
     # Hosts the SSRF guard may reach even though they resolve to a private address — for services you run
-    # alongside GrowOS, e.g. an internal aggregator a custom adapter fetches from. Operator-controlled,
+    # alongside SeenMesh, e.g. an internal aggregator a custom adapter fetches from. Operator-controlled,
     # never settable from the UI.
     outbound_allow_hosts: str = Field(default="", alias="OUTBOUND_ALLOW_HOSTS")
 

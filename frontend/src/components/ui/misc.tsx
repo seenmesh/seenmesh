@@ -1,4 +1,5 @@
-import { Component, ErrorInfo, ReactNode } from "react";
+import { Component, ErrorInfo, ReactNode, useEffect } from "react";
+import { hostedDashboard } from "@/lib/workspace";
 import { Info, Minus, TrendingDown, TrendingUp } from "lucide-react";
 import { Card, CardContent } from "./card";
 import { InfoHint } from "./info-hint";
@@ -6,7 +7,17 @@ import { cn, fmtPct } from "@/lib/utils";
 
 export { InfoHint };
 
+export function usePageTitle(title: string) {
+  useEffect(() => {
+    if (!hostedDashboard) return;
+    const previous = document.title;
+    document.title = `${title} - SeenMesh`;
+    return () => { document.title = previous; };
+  }, [title]);
+}
+
 export function PageHeader({ title, info, actions }: { title: string; info?: ReactNode; actions?: ReactNode }) {
+  usePageTitle(title);
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
       <h1 className="min-w-0 max-w-full text-xl sm:text-2xl font-semibold tracking-tight flex items-center gap-2">{title}{info && <InfoHint width="w-80">{info}</InfoHint>}</h1>

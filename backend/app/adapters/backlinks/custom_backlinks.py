@@ -1,7 +1,7 @@
 """Generic backlink source: point it at any JSON HTTP endpoint and map its fields to referring domains.
 
-This is how you connect a provider GrowOS does not bundle — a smaller index, a RapidAPI endpoint, your own
-crawler's output, an internal export. GrowOS endorses no source; the choice and its terms are yours. Fetches go
+This is how you connect a provider SeenMesh does not bundle — a smaller index, a RapidAPI endpoint, your own
+crawler's output, an internal export. SeenMesh endorses no source; the choice and its terms are yours. Fetches go
 through the SSRF-safe client, so the endpoint must be a public host.
 
 Mirrors the Custom source adapter used for brand mentions, so the two feel the same to configure.

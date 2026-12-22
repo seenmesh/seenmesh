@@ -71,7 +71,7 @@ Google finalizes data late). Nothing is overwritten across runs: crawl runs, AI 
 
 The first sign-in with a verified Google email creates a login or links an existing one.
 Each login owns a personal account identified by `users.personal_account_id`.
-An administrator can add an existing email to another account through Members.
+An administrator can add an existing email to another account through Team.
 `account_memberships` stores that grant and its role. The owner and account
 administrators manage all brands in the account. Members see their assigned
 brands, with permissions from `brand_members`. Removing a member removes

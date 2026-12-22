@@ -59,7 +59,7 @@ class RSSAdapter(ProviderAdapter):
 
     def estimate_usage(self, request: dict[str, Any]) -> UsageEstimate:
         feeds = len(request.get("feeds") or self.feed_urls())
-        extra = int(self.config.get("max_article_fetches") or 0) if self.config.get("fetch_full_text") else 0
+        extra = max(0, int(self.config.get("max_article_fetches") or 0)) if self.config.get("fetch_full_text") else 0
         return UsageEstimate(requests=feeds + extra, note=f"{feeds} feed fetch(es) plus up to {extra} article page(s)")
 
     def collect(self, request: dict[str, Any]) -> CollectResult:

@@ -70,4 +70,4 @@ def verify_shared_database():
             "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
             "WHERE n.nspname='public' AND c.relrowsecurity AND NOT pg_has_role(c.relowner,'MEMBER')")))
     if not safe_role or set(Base.metadata.tables) - protected:
-        raise RuntimeError("Shared GrowOS requires a restricted runtime role and tenant row policies")
+        raise RuntimeError("Shared SeenMesh requires a restricted runtime role and tenant row policies")

@@ -1,6 +1,6 @@
 """SerpApi Extract — fetch a page the way a browser would, for the pages our own fetcher cannot read.
 
-The gap this fills: SiteOne crawls and `safe_get` fetches, but nothing in GrowOS executes JavaScript. On a
+The gap this fills: SiteOne crawls and `safe_get` fetches, but nothing in SeenMesh executes JavaScript. On a
 client-rendered site the HTML we receive is an empty shell, so every on-page check — H1, headings, canonical,
 JSON-LD, Open Graph, alt text — reports a problem that does not exist. Extract routes the URL through a renderer
 and returns the resolved HTML, which selectolax then parses exactly as before.
@@ -80,7 +80,8 @@ class SerpApiExtractAdapter(ProviderAdapter):
 
     @property
     def page_budget(self) -> int:
-        return max(0, int(self.config.get("max_pages_per_job") or 20))
+        value = self.config.get("max_pages_per_job")
+        return max(0, int(value)) if value not in ("", None) else 20
 
     def render_html(self, url: str) -> str:
         """Resolved HTML for one URL. Raises ProviderError rather than returning a shell, so callers can fall back."""

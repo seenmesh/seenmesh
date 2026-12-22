@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.intelligence import data as D
 from app.models import PlanItem, Brand
+from app.services.policy import reserve
 from app.services.providers import ProviderNotConfigured, build_adapter, is_preferred_analyst, list_connections_for, record_usage, usage_tokens
 
 GENERATOR_PROVIDERS = ("openai", "claude", "gemini", "openai_compatible", "openrouter", "ollama")
@@ -148,7 +149,8 @@ def generate(db: Session, brand: Brand, *, kind: str, topic: str, channel: str =
     adapter = build_adapter(conn)
     built = topic_context(db, brand, topic, plan_item)
     messages = _prompt(kind, channel, topic, built["context"], notes)
-    turn = adapter.chat(messages)  # type: ignore[attr-defined]
+    with reserve(db, "ai_calls", 1, brand_id=brand.id, job_id=job_id, operation=f"content:{kind}"):
+        turn = adapter.chat(messages)  # type: ignore[attr-defined]
     payload = parse_json(turn.text or "")
     tin, tout = usage_tokens(turn.usage)
     model = adapter.config.get("analysis_model") or adapter.config.get("model")

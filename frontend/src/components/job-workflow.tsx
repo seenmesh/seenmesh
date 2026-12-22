@@ -3,7 +3,7 @@ import { InfoHint } from "@/components/ui/info-hint";
 import { jobDetails as details, jobStages as stages, stageOf } from "@/lib/job-stages";
 import { cn } from "@/lib/utils";
 
-export interface CatalogItem { task_type: string; label: string; cost: "free" | "paid"; scope: string; default: boolean }
+export interface CatalogItem { task_type: string; label: string; cost: "free" | "paid"; scope: string; default: boolean; estimated_checks?: number | null }
 
 interface WorkflowStageProps {
   stage: typeof stages[number]; index: number; jobs: CatalogItem[];

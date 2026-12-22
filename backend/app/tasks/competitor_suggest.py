@@ -52,7 +52,7 @@ def suggest_competitors(ctx: TaskContext) -> dict[str, Any]:
             ai_meta = {"skipped": str(exc)[:300]}
 
     ctx.progress(80, f"Storing {len(found)} competitor(s)")
-    ctx.save_artifact("growos", "competitor_suggestions", found, meta={"limit": limit, "ai": ai_meta})
+    ctx.save_artifact("seenmesh", "competitor_suggestions", found, meta={"limit": limit, "ai": ai_meta})
     created, sites = [], 0
     for row in found:
         c = Competitor(brand_id=brand.id, name=row["name"][:200],

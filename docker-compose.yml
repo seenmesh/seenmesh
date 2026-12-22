@@ -1,14 +1,14 @@
-name: growos
+name: seenmesh
 
 x-backend-env: &backend-env
-  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-growos}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-growos}
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-seenmesh}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-seenmesh}
   APP_SECRET_KEY: ${APP_SECRET_KEY:?set APP_SECRET_KEY in .env}
   APP_AUTH_TOKEN: ${APP_AUTH_TOKEN:-}
   APP_ENV: ${APP_ENV:-production}
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
   PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8888}
   CLOUD_CONSOLE_URL: ${CLOUD_CONSOLE_URL:-}
-  ORGANIZATION_NAME: ${ORGANIZATION_NAME:-GrowOS}
+  ORGANIZATION_NAME: ${ORGANIZATION_NAME:-SeenMesh}
   BING_OAUTH_CLIENT_ID: ${BING_OAUTH_CLIENT_ID:-}
   BING_OAUTH_CLIENT_SECRET: ${BING_OAUTH_CLIENT_SECRET:-}
   GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
@@ -52,20 +52,20 @@ x-backend-env: &backend-env
   ARTIFACTS_DIR: /data/artifacts
   WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
   CRAWL_MAX_URLS_DEFAULT: ${CRAWL_MAX_URLS_DEFAULT:-500}
-  CRAWL_USER_AGENT: ${CRAWL_USER_AGENT:-GrowOS-Crawler/0.1}
+  CRAWL_USER_AGENT: ${CRAWL_USER_AGENT:-SeenMesh-Crawler/0.1}
 
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-growos}
+      POSTGRES_USER: ${POSTGRES_USER:-seenmesh}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: ${POSTGRES_DB:-growos}
+      POSTGRES_DB: ${POSTGRES_DB:-seenmesh}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-growos} -d ${POSTGRES_DB:-growos}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-seenmesh} -d ${POSTGRES_DB:-seenmesh}"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -75,7 +75,7 @@ services:
     build:
       context: ./backend
       target: app
-    image: growos-backend
+    image: seenmesh-backend
     environment: *backend-env
     command: ["alembic", "upgrade", "head"]
     depends_on:
@@ -84,7 +84,7 @@ services:
     restart: "no"
 
   api:
-    image: growos-backend
+    image: seenmesh-backend
     restart: unless-stopped
     environment:
       <<: *backend-env
@@ -105,7 +105,7 @@ services:
     # No host port: Caddy proxies /api.
 
   worker:
-    image: growos-backend
+    image: seenmesh-backend
     restart: unless-stopped
     environment:
       <<: *backend-env
@@ -120,7 +120,7 @@ services:
       - "host.docker.internal:host-gateway"   # lets the worker reach a local Ollama if you run one
     healthcheck:
       start_period: 20s
-      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(0 if time.time()-os.path.getmtime('/tmp/growos-worker-heartbeat')<120 else 1)"]
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(0 if time.time()-os.path.getmtime('/tmp/seenmesh-worker-heartbeat')<120 else 1)"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -133,7 +133,7 @@ services:
       target: crawler
       args:
         BASE: python:3.12-slim-trixie
-    image: growos-crawler
+    image: seenmesh-crawler
     restart: unless-stopped
     environment:
       <<: *backend-env
@@ -147,14 +147,14 @@ services:
         condition: service_completed_successfully
     healthcheck:
       start_period: 20s
-      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(0 if time.time()-os.path.getmtime('/tmp/growos-worker-heartbeat')<120 else 1)"]
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(0 if time.time()-os.path.getmtime('/tmp/seenmesh-worker-heartbeat')<120 else 1)"]
       interval: 30s
       timeout: 5s
       retries: 3
 
   web:
     build: ./frontend
-    image: growos-web
+    image: seenmesh-web
     environment:
       CLOUD_GOOGLE_LOGIN_CALLBACK: ${CLOUD_GOOGLE_LOGIN_CALLBACK:-disabled}
     volumes:

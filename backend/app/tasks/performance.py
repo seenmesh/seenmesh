@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 
 from app.adapters.base import ProviderError
 from app.models import Domain, PerformanceObservation, SearchObservation
+from app.services.policy import get_policy, reserve
 from app.services.providers import get_adapter, record_usage
 from app.tasks.context import TaskContext
 from app.tasks.registry import task
@@ -30,14 +31,21 @@ def measure_performance(ctx: TaskContext) -> dict[str, Any]:
     domain = ctx.db.get(Domain, uuid.UUID(ctx.params["domain_id"]))
     if domain is None:
         raise ValueError("Domain not found")
-    urls = ctx.params.get("urls") or important_urls(ctx, domain, int(ctx.params.get("limit", 5)))
+    limit = int(ctx.params.get("limit", 5))
+    managed = get_policy(ctx.db) is not None
+    if managed:
+        limit = max(1, min(limit, 5))
+    urls = ctx.params.get("urls") or important_urls(ctx, domain, limit)
+    if managed:
+        urls = urls[:limit]
     strategy = ctx.params.get("strategy", "mobile")
     adapter, conn = get_adapter(ctx.db, ctx.brand_id, "pagespeed_insights")
     saved, errors = 0, []
     for i, url in enumerate(urls):
         ctx.progress(int(100 * i / max(1, len(urls))), f"Measuring {url}")
         try:
-            result = adapter.collect({"url": url, "strategy": strategy})
+            with reserve(ctx.db, "provider_requests", 1, brand_id=domain.brand_id, job_id=ctx.job.id, operation="runPagespeed"):
+                result = adapter.collect({"url": url, "strategy": strategy})
         except ProviderError as exc:
             errors.append({"url": url, "error": str(exc)})
             ctx.log(f"{url}: {exc}", "warning")

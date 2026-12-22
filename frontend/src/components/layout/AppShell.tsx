@@ -137,7 +137,7 @@ export function AppShell({ entry = false, children }: { entry?: boolean; childre
         <div className="flex items-start gap-2 px-3 py-4">
           <Link reloadDocument={!!cloudPage} to="/" data-tooltip="Home" aria-label="Home" onClick={() => setNavOpen(false)} className="rounded-md py-1.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Home className="h-5 w-5" /></Link>
           <div className="flex min-w-0 flex-col items-start gap-1.5 [&>div]:max-w-full">
-            <Link reloadDocument={!!cloudPage} to="/" data-tooltip="Home" onClick={() => setNavOpen(false)} className="rounded py-0.5 text-lg font-bold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">GrowOS</Link>
+            <Link reloadDocument={!!cloudPage} to="/" data-tooltip="Home" onClick={() => setNavOpen(false)} className="rounded py-0.5 text-lg font-bold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Seenmesh</Link>
             {entry && <AccountSwitcher />}
           </div>
           <div className="ml-auto flex items-center gap-1">
@@ -187,7 +187,7 @@ export function AppShell({ entry = false, children }: { entry?: boolean; childre
         <header className="flex shrink-0 items-center gap-3 border-b bg-white px-3 py-1 dark:bg-slate-900 lg:hidden">
           <Link reloadDocument={!!cloudPage} to="/" data-tooltip="Home" aria-label="Home" className="rounded-md p-1.5 text-muted-foreground hover:text-foreground"><Home className="h-5 w-5" /></Link>
           <div className="flex min-w-0 flex-col items-start gap-1.5 [&>div]:max-w-full">
-            <Link reloadDocument={!!cloudPage} to="/" className="rounded font-bold tracking-tight">GrowOS</Link>
+            <Link reloadDocument={!!cloudPage} to="/" className="rounded font-bold tracking-tight">Seenmesh</Link>
             {entry && <AccountSwitcher />}
           </div>
           <div className="ml-auto flex items-center gap-2">

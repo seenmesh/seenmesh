@@ -25,10 +25,10 @@ def test_daily_rows_parse_dotnet_dates_and_compute_ctr():
 
 
 def test_undated_rows_are_stamped_with_the_window_we_were_told():
-    rows = [{"Query": "growos pricing", "Impressions": 400, "Clicks": 12, "AvgImpressionPosition": 4.5}]
+    rows = [{"Query": "seenmesh pricing", "Impressions": 400, "Clicks": 12, "AvgImpressionPosition": 4.5}]
     out = _adapter().normalize(_result(rows, QUERIES, as_of="2026-10-31"))
     assert out[0]["date"] == date(2026, 10, 31)
-    assert out[0]["query"] == "growos pricing" and out[0]["page"] == ""
+    assert out[0]["query"] == "seenmesh pricing" and out[0]["page"] == ""
     assert out[0]["position"] == 4.5
 
 

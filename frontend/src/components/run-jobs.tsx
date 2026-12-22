@@ -5,17 +5,23 @@ import { api } from "@/lib/api";
 import { useBrandId } from "@/hooks/useBrand";
 import { useWorkerActivity } from "@/hooks/useJobs";
 import { useBrandAccess } from "@/hooks/useBrandAccess";
+import { remaining, useAccountUsage } from "@/hooks/useAccountUsage";
+import { hostedDashboard } from "@/lib/workspace";
+import { AccountUsageNotice } from "@/edition";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { JobWorkflow, type CatalogItem } from "@/components/job-workflow";
 
 function JobPicker({ pid, runDisabled, jobsRunning, onDone }: { pid: string; runDisabled: boolean; jobsRunning: boolean; onDone: () => void }) {
   const qc = useQueryClient();
+  const { data: usage, isError: usageFailed } = useAccountUsage();
   // Only store explicit choices. A background catalog refresh must not undo the user's selection.
   const [choices, setChoices] = useState<Record<string, boolean>>({});
   const { data: catalog, isPending, isError, refetch } = useQuery({
     queryKey: ["job-catalog", pid],
     queryFn: () => api.get<CatalogItem[]>(`/brands/${pid}/jobs/catalog`),
+    // Active prompts, sample counts and connected models can all change between runs.
+    gcTime: 0,
     retry: false,
   });
   const run = useMutation({
@@ -23,6 +29,7 @@ function JobPicker({ pid, runDisabled, jobsRunning, onDone }: { pid: string; run
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["jobs", pid] });
       void qc.invalidateQueries({ queryKey: ["job-runs", pid] });  // the new pipeline must appear on the Jobs page
+      void qc.invalidateQueries({ queryKey: ["account-usage"] });
       onDone();
     },
   });
@@ -30,6 +37,12 @@ function JobPicker({ pid, runDisabled, jobsRunning, onDone }: { pid: string; run
   const checked = (job: CatalogItem) => choices[job.task_type] ?? (job.default && job.cost === "free");
   const selected = items.filter(checked);
   const paidCount = selected.filter((job) => job.cost === "paid").length;
+  const expectedChecks = selected.find(job => job.task_type === "run_ai_visibility")?.estimated_checks;
+  const blocked = usage?.enabled && (
+    remaining(usage, "jobs") < selected.length ? "There aren’t enough task attempts left for this selection." :
+    selected.some(job => job.task_type === "crawl_domain") && !remaining(usage, "crawl_urls") ? "No crawl URLs remain. Deselect the website crawl to run other tasks." :
+    expectedChecks != null && expectedChecks > remaining(usage, "checks") ? "This run exceeds the remaining AI visibility checks. Reduce active prompts or samples per run." : null
+  );
   const select = (mode: "all" | "free" | "none") => setChoices(Object.fromEntries(
     items.map((job) => [job.task_type, mode === "all" || (mode === "free" && job.cost === "free")]),
   ));
@@ -37,6 +50,8 @@ function JobPicker({ pid, runDisabled, jobsRunning, onDone }: { pid: string; run
   return <>
     <hr className="my-4 shrink-0 border-t" />
     <div className="min-h-0 max-h-[55vh] overflow-y-auto">
+      <AccountUsageNotice scope="manual" />
+      {expectedChecks != null && <p className="mb-3 text-sm">Estimated AI visibility checks for this run · {expectedChecks.toLocaleString()}</p>}
       {isPending ? <p role="status" className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading available jobs…</p>
         : isError ? <div role="alert" className="py-8 text-center text-sm"><p>Could not load available jobs.</p><Button className="mt-3" variant="outline" onClick={() => refetch()}>Try again</Button></div>
         : items.length ? <JobWorkflow items={items} checked={checked} disabled={run.isPending}
@@ -44,6 +59,7 @@ function JobPicker({ pid, runDisabled, jobsRunning, onDone }: { pid: string; run
         : <p className="py-12 text-center text-sm text-muted-foreground">No runnable jobs. Add a website or set up providers in Connections or Providers.</p>}
     </div>
     <hr className="my-4 shrink-0 border-t" />
+    {blocked && <p role="status" className="mb-3 shrink-0 text-sm text-destructive">{blocked}</p>}
     {run.isError && <p role="alert" className="mt-3 shrink-0 text-sm text-destructive">Could not start jobs. {run.error.message}</p>}
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -59,7 +75,8 @@ function JobPicker({ pid, runDisabled, jobsRunning, onDone }: { pid: string; run
       </div>
       <div className="flex gap-2">
         <Button variant="outline" onClick={onDone}>Cancel</Button>
-        <Button onClick={() => run.mutate(selected.map((job) => job.task_type))} disabled={runDisabled || !selected.length || run.isPending || isError}>
+        <Button onClick={() => run.mutate(selected.map((job) => job.task_type))}
+          disabled={runDisabled || !selected.length || run.isPending || isError || !!blocked || (hostedDashboard && (!usage?.enabled || usageFailed))}>
           {jobsRunning || run.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
           {jobsRunning ? "Running..." : run.isPending ? "Starting…" : `Run ${selected.length} job${selected.length === 1 ? "" : "s"}`}
         </Button>

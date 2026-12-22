@@ -62,7 +62,7 @@ def install_account_directory(conn):
 def install(conn):
     run = conn.exec_driver_sql
     metadata = inspect(conn)
-    tables = sorted(set(Base.metadata.tables) - {"organizations"})
+    tables = sorted(set(Base.metadata.tables) - {"organizations", "account_policies"})
     # New roles are non-owner logins. Runtime has no grants on private console tables.
     for role, env in (("growos_runtime", "RUNTIME_PASSWORD"), ("growos_console", "CONSOLE_PASSWORD")):
         if not run("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,)).scalar():
@@ -87,6 +87,15 @@ def install(conn):
     run("DROP POLICY IF EXISTS workspace ON organizations")
     run("CREATE POLICY workspace ON organizations TO growos_runtime USING(cloud_id=growos_tenant())")
     run("CREATE UNIQUE INDEX IF NOT EXISTS org_identity ON organizations(cloud_id,id)")
+    # The directory can provision policy even before registering the organization.
+    # Workers and the public API can only read the currently bound account.
+    run("ALTER TABLE account_policies ENABLE ROW LEVEL SECURITY")
+    run("DROP POLICY IF EXISTS workspace ON account_policies")
+    run("CREATE POLICY workspace ON account_policies FOR SELECT TO growos_runtime USING(account_id=growos_tenant())")
+    run("DROP POLICY IF EXISTS provision ON account_policies")
+    run("CREATE POLICY provision ON account_policies TO growos_console USING(true) WITH CHECK(true)")
+    run("GRANT SELECT ON account_policies TO growos_runtime")
+    run("GRANT SELECT, INSERT, UPDATE ON account_policies TO growos_console")
     for table in tables:
         columns = {c["name"] for c in metadata.get_columns(table)}
         if "tenant_id" not in columns:
@@ -101,6 +110,12 @@ def install(conn):
         run(f"DROP POLICY IF EXISTS workspace ON {table}")
         run(f"CREATE POLICY workspace ON {table} TO growos_runtime USING(tenant_id=growos_tenant()) WITH CHECK(tenant_id=growos_tenant())")
         run(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO growos_runtime")
+    # A worker may settle an outstanding hold once. It cannot move or erase usage.
+    run("REVOKE UPDATE, DELETE ON usage_entries FROM growos_runtime")
+    run("GRANT UPDATE(actual, settled_at) ON usage_entries TO growos_runtime")
+    run("DROP POLICY IF EXISTS settle_usage ON usage_entries")
+    run("CREATE POLICY settle_usage ON usage_entries AS RESTRICTIVE FOR UPDATE TO growos_runtime "
+        "USING (actual IS NULL) WITH CHECK (actual IS NOT NULL AND settled_at IS NOT NULL)")
     install_account_directory(conn)
     run("CREATE OR REPLACE VIEW growos_due_workspaces AS SELECT DISTINCT j.tenant_id AS id, j.task_type "
         "FROM collection_jobs j JOIN organizations o ON o.cloud_id=j.tenant_id "

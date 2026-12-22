@@ -143,6 +143,10 @@ def test_check_survives_new_session_and_resets_when_vendor_key_changes(monkeypat
         "Gemini": {"cls": cls, "name": "Gemini", "connections": []}})
     healthy = True
     monkeypatch.setattr(cls, "health_check", lambda self: SimpleNamespace(ok=healthy))
+    # This fixture has only credential tables. The reservation ledger runs on PostgreSQL.
+    from unittest.mock import Mock
+    debit = Mock()
+    monkeypatch.setattr(integrations, "reserve", debit)
     engine = create_engine("sqlite://")
     VendorCredentials.__table__.create(engine)
     CredentialCheck.__table__.create(engine)
@@ -151,6 +155,8 @@ def test_check_survives_new_session_and_resets_when_vendor_key_changes(monkeypat
         db.info["account_id"] = account
         save_vendor_keys("Google", VendorKeysIn(credentials={"gemini_api_key": "first"}), db)
         integrations.check_list_credential("Gemini", "vendor", db)
+        debit.assert_called_once_with(db, "provider_requests", 1, operation="credential_check")
+        debit.return_value.settle.assert_called_once_with(1)
     with Session(engine) as db:
         db.info["account_id"] = account
 

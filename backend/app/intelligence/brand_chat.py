@@ -13,6 +13,7 @@ from app.intelligence.analyst import ANALYST_PROVIDERS, pick_analyst_connection
 from app.intelligence.tools import TOOL_SPECS, ToolRunner
 from app.models import ProviderConnection, AnalyticsEvent, Brand, BrandMention, Domain, Keyword, PlanItem
 from app.schemas.chat import ChatPageContext
+from app.services.policy import reserve
 from app.services.providers import build_adapter, record_usage, usage_tokens
 from app.services.usage import check_budget
 
@@ -201,17 +202,18 @@ def question_events(db: Session, brand: Brand, question: str, history: list[dict
         check_budget(db, brand)
         db.commit()  # Release the database connection while the model is responding.
         tools = available_tools if turn < 4 else None
-        if streaming and sources:
-            result = None
-            for chunk in adapter.stream_chat(messages, tools=tools):
-                if isinstance(chunk, str):
-                    yield {"type": "text", "text": chunk}
-                else:
-                    result = chunk
-            if result is None:
-                raise ProviderError("Analyst stream interrupted")
-        else:
-            result = adapter.chat(messages, tools=tools)
+        with reserve(db, "ai_calls", 1, brand_id=brand.id, operation="brand_chat"):
+            if streaming and sources:
+                result = None
+                for chunk in adapter.stream_chat(messages, tools=tools):
+                    if isinstance(chunk, str):
+                        yield {"type": "text", "text": chunk}
+                    else:
+                        result = chunk
+                if result is None:
+                    raise ProviderError("Analyst stream interrupted")
+            else:
+                result = adapter.chat(messages, tools=tools)
         tokens_in, tokens_out = usage_tokens(result.usage)
         record_usage(db, brand_id=brand.id, provider_key=conn.provider_key, operation="brand_chat", connection_id=conn.id,
                      units=tokens_in + tokens_out, unit_type="tokens", tokens_in=tokens_in, tokens_out=tokens_out)

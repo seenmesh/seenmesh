@@ -30,6 +30,8 @@ DEFAULT_SCHEDULES = [
 
 def seed_default_schedules(db: Session, brand_id: uuid.UUID) -> int:
     """Create the standard recurring jobs for a brand. Idempotent per (task_type, domain)."""
+    from app.services.policy import require_active
+    policy = require_active(db, brand_id)
     existing = {(s.task_type, (s.params or {}).get("domain_id")) for s in
                 db.scalars(select(Schedule).where(Schedule.brand_id == brand_id)).all()}
     domains = db.scalars(select(Domain).where(Domain.brand_id == brand_id, Domain.role == "primary",
@@ -37,15 +39,22 @@ def seed_default_schedules(db: Session, brand_id: uuid.UUID) -> int:
     now = datetime.now(UTC)
     made = 0
     for i, (task, interval, per_domain) in enumerate(DEFAULT_SCHEDULES):
+        if policy:
+            intervals = policy.limits["schedule_intervals"].get(task)
+            if not intervals:
+                continue
+            if interval not in intervals:
+                interval = max(intervals)
         targets = domains if per_domain else [None]
         for d in targets:
             did = str(d.id) if d else None
             if (task, did) in existing:
                 continue
             db.add(Schedule(brand_id=brand_id, task_type=task, params={"domain_id": did} if did else {},
-                            interval_minutes=interval, is_enabled=True,
+                            interval_minutes=interval,
+                            is_enabled=policy is None or task in policy.limits["auto_start_tasks"],
                             # Stagger first runs so a new brand does not fire everything at once.
-                            next_run_at=now + timedelta(minutes=2 * (i + 1)),
+                            next_run_at=now + timedelta(minutes=interval if policy and task == "crawl_domain" else 2 * (i + 1)),
                             label=f"{task} (auto)"))
             made += 1
     return made

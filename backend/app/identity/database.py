@@ -10,7 +10,7 @@ pool = ConnectionPool(
     min_size=0,
     max_size=12,
     open=False,
-    kwargs={"row_factory": dict_row, "application_name": "growos_identity"},
+    kwargs={"row_factory": dict_row, "application_name": "seenmesh_identity"},
 )
 
 

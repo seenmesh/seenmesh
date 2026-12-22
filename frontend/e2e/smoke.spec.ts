@@ -4,12 +4,12 @@ import { expect, test } from "@playwright/test";
 test("entry pages and brand navigation load", async ({ page }) => {
   if (process.env.E2E_TOKEN) {
     await page.addInitScript((token) => {
-      localStorage.setItem("growos-app", JSON.stringify({ state: { token, user: null, brandId: null, theme: "light" }, version: 0 }));
+      localStorage.setItem("seenmesh-app", JSON.stringify({ state: { token, user: null, brandId: null, theme: "light" }, version: 0 }));
     }, process.env.E2E_TOKEN);
   }
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Brands", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Members", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Team", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Account", exact: true })).toBeVisible();
   const brands = page.getByRole("link", { name: /^Open / });
   if (await brands.count()) {

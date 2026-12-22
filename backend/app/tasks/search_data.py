@@ -14,6 +14,8 @@ from app.adapters.registry import provider_features, providers_with_feature
 from app.adapters.search_data.common import clean_keyword
 from app.models import (Competitor, Domain, Keyword, KeywordMetric, Brand, ProviderConnection, RankedKeyword,
                         RankObservation)
+from app.services.policy import get_policy, reserve
+from app.services.usage import BudgetExceeded
 from app.services.providers import connection_features, get_adapter, record_usage
 from app.tasks.context import TaskContext
 from app.tasks.registry import task
@@ -94,12 +96,16 @@ def _collect_fallback(ctx: TaskContext, brand_id: uuid.UUID, feature: str, call)
     raises the last ProviderError if every capable provider failed.
     """
     providers = _providers(ctx, brand_id, feature)   # ordered, capable; raises if none connected
+    if get_policy(ctx.db) is not None:
+        # Do not spend a second provider's credits automatically in a managed account.
+        providers = providers[:1]
     last_exc: ProviderError | None = None
     for i, (provider, adapter, conn) in enumerate(providers):
         try:
             if i:
                 ctx.log(f"Retrying with {provider} after the previous provider failed", level="warning")
-            return provider, adapter, conn, call(adapter)
+            with reserve(ctx.db, "provider_requests", 1, brand_id=brand_id, job_id=ctx.job.id, operation=feature):
+                return provider, adapter, conn, call(adapter)
         except ProviderError as exc:
             last_exc = exc
             ctx.log(f"{provider} could not {FEATURE_LABELS.get(feature, feature)}: {str(exc)[:200]}", level="warning")
@@ -157,6 +163,8 @@ def sync_ranked_keywords(ctx: TaskContext) -> dict[str, Any]:
     # `hosts` re-syncs just a few sites — each host is a separate billed request, so this is the cheap path.
     if wanted := {_host(h) for h in (ctx.params.get("hosts") or []) if h}:
         targets = [t for t in targets if t[0] in wanted]
+    if get_policy(ctx.db) is not None and len(targets) > 50:
+        raise BudgetExceeded("A ranked keyword run supports up to 50 websites.")
     if not targets:
         raise ValueError("No websites to analyse — add your site under Settings and competitors under Competitors")
 
@@ -165,9 +173,12 @@ def sync_ranked_keywords(ctx: TaskContext) -> dict[str, Any]:
     for n, (host, is_own) in enumerate(targets, start=1):
         ctx.progress(int(80 * n / len(targets)), f"Ranked keywords for {host}")
         try:
-            result = adapter.collect_ranked_keywords({"host": host, "limit": ctx.params.get("limit")})
+            with reserve(ctx.db, "provider_requests", 1, brand_id=brand_id, job_id=ctx.job.id, operation="ranked_keywords"):
+                result = adapter.collect_ranked_keywords({"host": host, "limit": ctx.params.get("limit")})
             ctx.save_artifact(provider, "ranked_keywords", result.raw, meta=result.meta)
             rows = adapter.normalize_ranked_keywords(result)
+        except BudgetExceeded:
+            raise
         except Exception as exc:  # noqa: BLE001 — one bad host must not lose the others
             failures[host] = str(exc)[:200]
             ctx.log(f"Ranked keywords failed for {host}: {exc}", level="warning")
@@ -207,6 +218,8 @@ def sync_rankings(ctx: TaskContext) -> dict[str, Any]:
                                                     Keyword.is_target.is_(True))
                               .order_by(Keyword.importance.desc())).all()
     cap = int(ctx.params.get("limit") or 50)          # one request per keyword; never run away with the bill
+    if get_policy(ctx.db) is not None:
+        cap = max(1, min(cap, 50))
     keywords = keywords[:cap]
     if not keywords:
         return {"providers": [p for p, _a, _c in providers], "checked": 0, "note": "No target keywords yet"}
@@ -225,12 +238,19 @@ def sync_rankings(ctx: TaskContext) -> dict[str, Any]:
             step += 1
             ctx.progress(int(90 * step / steps), f"{provider} {n}/{len(keywords)}: {kw.text}")
             try:
-                result = adapter.collect_rank({"keyword": kw.text, "host": host})
+                request = {"keyword": kw.text, "host": host}
+                maximum = max(1, adapter.estimate_usage(request).requests)
+                with reserve(ctx.db, "provider_requests", maximum, brand_id=brand_id,
+                             job_id=ctx.job.id, operation="serp") as searches:
+                    result = adapter.collect_rank(request)
+                    searches.settle(int(result.meta.get("searches") or 1))
                 result.meta["host"] = host
                 spent += int(result.meta.get("searches") or 1)
                 if n <= 3:   # keep a few raw SERPs for debugging without storing one per keyword
                     ctx.save_artifact(provider, "serp", result.raw, meta=result.meta)
                 row = adapter.normalize_rank(result)
+            except BudgetExceeded:
+                raise
             except Exception as exc:  # noqa: BLE001
                 failures[kw.text] = str(exc)[:200]
                 continue
@@ -276,7 +296,10 @@ def discover_keywords(ctx: TaskContext) -> dict[str, Any]:
         seeds = [clean_keyword(k.text) for k in ctx.db.scalars(
             select(Keyword).where(Keyword.brand_id == brand_id, Keyword.is_target.is_(True))
             .order_by(Keyword.importance.desc())).all()]
-    seeds = [s for s in dict.fromkeys(seeds) if s][:int(ctx.params.get("max_seeds") or 10)]
+    max_seeds = int(ctx.params.get("max_seeds") or 10)
+    if get_policy(ctx.db) is not None:
+        max_seeds = max(1, min(max_seeds, 10))
+    seeds = [s for s in dict.fromkeys(seeds) if s][:max_seeds]
     if not seeds:
         raise ValueError("Nothing to expand — add target keywords under Settings, or pass `seeds`")
 
@@ -296,9 +319,12 @@ def discover_keywords(ctx: TaskContext) -> dict[str, Any]:
                 break
             ctx.progress(int(85 * n / len(seeds)), f"{angle}: {seed}")
             try:
-                result = collect({"seed": seed})
+                with reserve(ctx.db, "provider_requests", 1, brand_id=brand_id, job_id=ctx.job.id, operation=angle):
+                    result = collect({"seed": seed})
                 spent += int(result.meta.get("searches") or 1)
                 rows = adapter.normalize_ideas(result)
+            except BudgetExceeded:
+                raise
             except Exception as exc:  # noqa: BLE001 — one dead angle must not lose the others
                 failures[f"{seed} ({angle})"] = str(exc)[:200]
                 continue
@@ -356,7 +382,8 @@ def sync_keyword_seasonality(ctx: TaskContext) -> dict[str, Any]:
     if not wanted:
         return {"provider": provider, "keywords": 0, "note": "No target keywords yet — add some under Settings"}
     ctx.progress(30, f"Google Trends for {len(wanted)} keyword(s)")
-    result = adapter.collect_interest_over_time({"keywords": wanted, "date": ctx.params.get("date")})
+    with reserve(ctx.db, "provider_requests", 1, brand_id=brand_id, job_id=ctx.job.id, operation="keyword_seasonality"):
+        result = adapter.collect_interest_over_time({"keywords": wanted, "date": ctx.params.get("date")})
     ctx.save_artifact(provider, "keyword_trends", result.raw, meta=result.meta)
     rows = adapter.normalize_interest_over_time(result)
     record_usage(ctx.db, brand_id=brand_id, provider_key=provider, operation="keyword_trends",

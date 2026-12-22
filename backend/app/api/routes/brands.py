@@ -16,6 +16,7 @@ from app.models import Competitor, Domain, Keyword, Brand, BrandMember
 from app.queue import get_queue
 from app.services.competitors import attach_website
 from app.services.onboarding import seed_default_schedules
+from app.services.policy import check_new_brand, require_active
 from app.services.brand_logos import InvalidLogo, MAX_LOGO_BYTES, fetch_favicon, normalize_logo
 from app.schemas.brand import (CompetitorIn, CompetitorOut, CompetitorUpdate, DomainIn, DomainOut, DomainUpdate, KeywordIn, KeywordOut, KeywordUpdate,
                                  BrandIn, BrandListItem, BrandOut, BrandUpdate)
@@ -47,6 +48,7 @@ def create_brand(body: BrandIn, db: Session = Depends(get_db), principal: Princi
         raise HTTPException(403, "An account administrator can add brands")
     if {ANALYST_KEY, OVERRIDES_KEY}.intersection(body.settings):
         raise HTTPException(400, "Manage provider settings under Providers.")
+    check_new_brand(db)
     slug = slugify(body.name)
     if db.scalar(select(Brand).where(Brand.slug == slug)):
         slug = f"{slug}-{uuid.uuid4().hex[:6]}"
@@ -105,6 +107,12 @@ def remove_logo(brand: Brand = Depends(get_editable_brand), db: Session = Depend
 @router.patch("/{brand_id}", response_model=BrandOut)
 def update_brand(body: BrandUpdate, brand: Brand = Depends(get_admin_brand), db: Session = Depends(get_db)):
     if body.settings is not None:
+        # A general settings save may come from a tab with an outdated budget.
+        # Only the dedicated budget endpoint can change this value.
+        if "budget" in (brand.settings or {}):
+            body.settings["budget"] = brand.settings["budget"]
+        else:
+            body.settings.pop("budget", None)
         for key in (ANALYST_KEY, OVERRIDES_KEY):
             existing = (brand.settings or {}).get(key)
             if key in body.settings and body.settings[key] != existing:
@@ -175,6 +183,7 @@ def _flush_domain(db: Session) -> None:
 
 
 def _add_domain(body: DomainIn, brand: Brand, db: Session) -> Domain:
+    policy = require_active(db, brand.id)
     hostname, base_url = _website_address(body.url)
     if db.scalar(select(Domain).where(Domain.brand_id == brand.id, Domain.hostname == hostname)):
         raise HTTPException(409, "Domain already exists for this brand")
@@ -202,13 +211,11 @@ def _add_domain(body: DomainIn, brand: Brand, db: Session) -> Domain:
         setup = {"brand_id": brand.id, "triggered_by": "system", "run_id": setup_run, "run_label": f"Website setup: {hostname}"[:120]}
         get_queue().enqueue(db, task_type="crawl_domain", params={"domain_id": str(d.id)},
                             idempotency_key=f"crawl_domain:{brand.id}:{d.id}", **setup)
-        # A brand with no keywords blocks discovery, pricing, rank tracking and half the growth plan, and the
-        # website is enough to propose the first list — so it is proposed here rather than waited for. The
-        # idempotency key keeps a re-added domain from paying for a second AI read.
-        get_queue().enqueue(db, task_type="suggest_keywords", params={},
-                            idempotency_key=f"suggest_keywords:{brand.id}:{d.id}", **setup)
-        get_queue().enqueue(db, task_type="suggest_competitors", params={},
-                            idempotency_key=f"suggest_competitors:{brand.id}:{d.id}", **setup)
+        # Provider-backed suggestions must be explicitly enabled by a managed policy.
+        for suggestion in ("suggest_keywords", "suggest_competitors"):
+            if policy is None or suggestion in policy.limits["auto_start_tasks"]:
+                get_queue().enqueue(db, task_type=suggestion, params={},
+                                    idempotency_key=f"{suggestion}:{brand.id}:{d.id}", **setup)
         seed_default_schedules(db, brand.id)
     return d
 

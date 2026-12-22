@@ -11,6 +11,8 @@ from sqlalchemy import select
 from app.core.content_extract import main_text
 from app.core.safe_http import UnsafeURLError, safe_get
 from app.models import CompetitorObservation, Domain
+from app.services.policy import get_policy, reserve
+from app.services.usage import BudgetExceeded
 from app.tasks.context import TaskContext
 from app.tasks.registry import task
 
@@ -33,11 +35,16 @@ def watch_competitor_pages(ctx: TaskContext) -> dict[str, Any]:
     targets = [(d, u) for d in domains for u in (d.watch_urls or [])]
     if ctx.params.get("include_home"):
         targets += [(d, d.base_url) for d in domains if d.role == "competitor"]
+    if get_policy(ctx.db) is not None and len(targets) > 50:
+        raise BudgetExceeded("Up to 50 watched pages can be checked per run.")
     changed, errors, total = 0, [], len(targets)
     for i, (domain, url) in enumerate(targets):
         ctx.progress(int(95 * i / max(1, total)), f"Fetching {url}")
         try:
-            resp = safe_get(url)
+            with reserve(ctx.db, "crawl_urls", 1, brand_id=ctx.brand_id, job_id=ctx.job.id, operation="watched_page"):
+                resp = safe_get(url)
+        except BudgetExceeded:
+            raise
         except (UnsafeURLError, Exception) as exc:  # noqa: BLE001
             errors.append({"url": url, "error": str(exc)[:300]})
             continue

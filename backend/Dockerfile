@@ -1,4 +1,4 @@
-# GrowOS backend image. One body, two targets:
+# SeenMesh backend image. One body, two targets:
 #
 #   app      — the API, the migrations and the general worker. Plain Debian; no crawler binary.
 #   crawler  — the crawl worker. Adds the SiteOne Crawler binary, which needs glibc >= 2.38, so this target alone
@@ -25,7 +25,6 @@ data = tomllib.load(open("pyproject.toml", "rb"))
 deps = data["project"]["dependencies"] + data["project"]["optional-dependencies"]["dev"]
 subprocess.check_call([sys.executable, "-m", "pip", "install", *deps])
 PY
-COPY . .
 
 # Bake the local embedding model into the image so matching needs no embedding API, credits or network at runtime.
 ENV HF_HOME=/opt/hf
@@ -34,13 +33,14 @@ from model2vec import StaticModel
 StaticModel.from_pretrained("minishlab/potion-base-8M")
 PY
 
-RUN useradd --create-home --uid 10001 growos && mkdir -p /data/artifacts && chown -R growos:growos /data /app /opt/hf
+COPY . .
+RUN useradd --create-home --uid 10001 seenmesh && mkdir -p /data/artifacts && chown -R seenmesh:seenmesh /data /app /opt/hf
 ENV ARTIFACTS_DIR=/data/artifacts
 ENTRYPOINT ["/usr/bin/tini", "--"]
 
 # ---------------------------------------------------------------------------- API, migrations, general worker
 FROM runtime AS app
-USER growos
+USER seenmesh
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD curl -fsS http://127.0.0.1:8000/api/health || exit 1
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips=*"]
@@ -55,6 +55,6 @@ RUN set -eux; \
     curl -fsSL -o /tmp/siteone.tgz "https://github.com/janreges/siteone-crawler/releases/download/v${SITEONE_VERSION}/siteone-crawler-v${SITEONE_VERSION}-linux-${s1}.tar.gz"; \
     mkdir -p /opt/siteone-crawler; tar -xzf /tmp/siteone.tgz -C /opt/siteone-crawler --strip-components=1; rm /tmp/siteone.tgz; \
     /opt/siteone-crawler/siteone-crawler --version 2>&1 | grep -q "Version: ${SITEONE_VERSION}"
-USER growos
+USER seenmesh
 ENV SITEONE_BIN=/opt/siteone-crawler/siteone-crawler WORKER_QUEUE=crawler
 CMD ["python", "-m", "worker.main"]

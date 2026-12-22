@@ -4,7 +4,10 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.core.config import get_settings
+from app.services.usage import public_job_error
 
 
 class ORMModel(BaseModel):
@@ -34,6 +37,14 @@ class JobOut(ORMModel):
     created_at: datetime
     run_id: uuid.UUID | None = None
     run_label: str | None = None
+
+    @model_validator(mode="after")
+    def restrict_details(self):
+        if get_settings().require_account_policy:
+            self.params = {k: v for k, v in self.params.items() if k == "domain_id"}
+            self.result = self.worker_id = self.heartbeat_at = self.progress_message = None
+            self.error = public_job_error(self.error)
+        return self
 
 
 class JobRunOut(BaseModel):
@@ -83,3 +94,10 @@ class ScheduleOut(ORMModel):
     next_run_at: datetime
     last_enqueued_at: datetime | None
     label: str | None
+    estimated_checks: int | None = None
+
+    @model_validator(mode="after")
+    def restrict_details(self):
+        if get_settings().require_account_policy:
+            self.params = {k: v for k, v in self.params.items() if k == "domain_id"}
+        return self

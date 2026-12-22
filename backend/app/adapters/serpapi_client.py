@@ -1,6 +1,6 @@
 """Shared SerpApi transport.
 
-One account and one key serve three unrelated jobs in GrowOS — AI answer surfaces (GEO), live SERP positions and
+One account and one key serve three unrelated jobs in SeenMesh — AI answer surfaces (GEO), live SERP positions and
 keyword discovery (SEO), and JavaScript rendering for page inspection — so the HTTP call, the error mapping and the
 quota report live here and each adapter only decides which `engine` to ask for.
 
@@ -16,6 +16,7 @@ from typing import Any
 import httpx
 
 from app.adapters.base import ProviderError
+from app.core.config import get_settings
 
 SEARCH_URL = "https://serpapi.com/search.json"
 RAW_SEARCH_URL = "https://serpapi.com/search"
@@ -29,7 +30,7 @@ class SerpApiClient:
         if not api_key:
             raise ProviderError("A SerpApi API key is required (serpapi.com → Dashboard → Your Private API Key)")
         self.api_key = api_key
-        self.timeout = timeout
+        self.timeout = max(1.0, min(120.0, timeout)) if get_settings().shared_cloud else timeout
 
     # SerpApi reports failures three different ways: an HTTP status, a 200 carrying {"error": …}, and a
     # search_metadata.status of "Error". All three mean the same thing to a caller, so they collapse here.

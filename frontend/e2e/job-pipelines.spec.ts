@@ -38,7 +38,7 @@ const scheduledJobs = [
 
 async function openJobs(page: Page, options: { runs?: unknown[] } = {}) {
   await page.addInitScript((u) => {
-    localStorage.setItem("growos-app", JSON.stringify({ state: { token: "test-token", user: u, brandId: null, theme: "light" }, version: 0 }));
+    localStorage.setItem("seenmesh-app", JSON.stringify({ state: { token: "test-token", user: u, brandId: null, theme: "light" }, version: 0 }));
   }, user);
   await page.route("**/api/**", async (route) => {
     const path = new URL(route.request().url()).pathname.replace(/^\/api/, "");

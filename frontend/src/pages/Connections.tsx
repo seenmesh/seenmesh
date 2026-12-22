@@ -1,6 +1,7 @@
+import * as Popover from "@radix-ui/react-popover";
 import { ProviderLabel } from "@/components/ProviderLabel";
-import { BugPlay, Link2, RefreshCw, Trash2 } from "lucide-react";
-import { searchConsole, bing as bingProvider, websiteProviders } from "@/lib/websiteProviders";
+import { BugPlay, CircleAlert, Link2, RefreshCw, Trash2 } from "lucide-react";
+import { analytics, searchConsole, bing as bingProvider, websiteProviders } from "@/lib/websiteProviders";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -8,19 +9,21 @@ import { api, type Connection, type ProviderMeta } from "@/lib/api";
 import { PropertyBindingsCard } from "@/components/PropertyBindings";
 import { ErrorBox, Loading, PageHeader } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { ConnectionForm, cleanProviderName, type TestResult } from "@/components/ConnectionForm";
 
 interface Providers { providers: ProviderMeta[] }
 interface GoogleStatus { configured: boolean; redirect_uri: string; client_id: string; api_key_configured: boolean }
-const googleName = "Google GA4 & Search Console";
 const GOOGLE = ["google_search_console", "google_analytics_4"];
+const analyticsApis = [
+  { label: "Analytics Admin API", service: "analyticsadmin.googleapis.com" },
+  { label: "Analytics Data API", service: "analyticsdata.googleapis.com" },
+];
 
-const oauthChannel = "growos-website-connections";
-const returnFlowKey = "growos-oauth-return";
-const pendingFlowKey = (flow: string) => `growos-oauth-pending-${flow}`;
+const oauthChannel = "seenmesh-website-connections";
+const returnFlowKey = "seenmesh-oauth-return";
+const pendingFlowKey = (flow: string) => `seenmesh-oauth-pending-${flow}`;
 
 export function ConnectionsPage() {
   const qc = useQueryClient();
@@ -61,43 +64,59 @@ export function ConnectionsPage() {
     <div>
       <PageHeader title="Connections" />
       <ErrorBox error={del.error} />
-      {params.get("connected") && <div className="mb-4 rounded-md border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-200">Connected {params.get("connected") === "google" ? googleName : params.get("connected")?.replace(/_/g, " ")}.{params.get("matched") ? ` Property auto-filled for ${params.get("matched")} website(s).` : ""}</div>}
+      {params.get("connected") && <div className="mb-4 rounded-md border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-200">Connected {websiteProviders.find(provider => provider.key === params.get("connected"))?.name ?? "Google"}.{params.get("matched") ? ` Property auto-filled for ${params.get("matched")} website(s).` : ""}</div>}
       {params.get("unmatched") && <div className="mb-4 rounded-md border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">{params.get("unmatched")} website(s) had no single obvious property — choose a property for the website below, otherwise nothing is collected for them.</div>}
       {params.get("error") && <div className="mb-4 rounded-md border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-sm text-red-800 dark:text-red-200">Connection was not completed: {params.get("error")}</div>}
-      {google && !google.configured && (
-        <Card className="mb-6 border-amber-200 dark:border-amber-900 bg-amber-50/40 dark:bg-amber-950/30"><CardHeader><CardTitle info="Google only issues tokens to a registered OAuth client, so create one once for this deployment. After that, Search Console and Analytics connect with a single click.">One-time setup for Google connections</CardTitle></CardHeader>
-          <CardContent className="text-sm space-y-1">
-            <ol className="list-decimal pl-5 space-y-1">
-              <li>Google Cloud Console → APIs &amp; Services → enable <b>Search Console API</b>, <b>Google Analytics Data API</b> and <b>Google Analytics Admin API</b>.</li>
-              <li>OAuth consent screen → add your Google account as a test user (or publish for your Workspace).</li>
-              <li>Credentials → Create OAuth client ID → Web application → authorized redirect URI: <code className="rounded bg-white dark:bg-slate-900 border px-1">{google.redirect_uri}</code></li>
-              <li>Put the client ID and secret in <code>.env</code> as <code>GOOGLE_OAUTH_CLIENT_ID</code> / <code>GOOGLE_OAUTH_CLIENT_SECRET</code> and restart (<code>docker compose up -d</code>).</li>
-            </ol>
-          </CardContent></Card>
-      )}
       <div className="mb-5 grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))]">
-        {[searchConsole, bingProvider].map(provider => {
+        {[searchConsole, analytics, bingProvider].map(provider => {
           const p = providers.providers.find(item => item.key === provider.key);
           if (!p) return null;
           const isGoogle = GOOGLE.includes(p.key);
-          const name = isGoogle ? googleName : provider.name;
-          const saved = (connections ?? []).filter(c => !c.google_grant_id && (isGoogle ? GOOGLE.includes(c.provider_key) : c.provider_key === p.key));
-          return <div key={p.key} className="min-w-0 space-y-2 rounded-md border p-3">
-            <h2 className="w-full font-medium"><ProviderLabel id={isGoogle ? "google" : p.key} name={name} fullName /></h2>
+          const name = provider.name;
+          const googleApis = p.key === searchConsole.key ? [{ label: "Search Console API", service: "searchconsole.googleapis.com" }] : analyticsApis;
+          const saved = (connections ?? []).filter(c => c.provider_key === p.key);
+          return <div key={p.key} id={p.key} className="min-w-0 space-y-2 rounded-md border p-3">
+            <div className="flex items-center gap-1">
+              <h2 className="min-w-0 font-medium"><ProviderLabel id={p.key} name={name} fullName /></h2>
+              <Popover.Root>
+                <Popover.Trigger asChild>
+                  <Button type="button" size="icon" variant="ghost" className="h-7 w-7 shrink-0" aria-label={`${name} setup steps`}>
+                    <CircleAlert aria-hidden="true" className="h-4 w-4" />
+                  </Button>
+                </Popover.Trigger>
+                <Popover.Portal>
+                  <Popover.Content aria-label={`${name} setup steps`} align="start" sideOffset={6} collisionPadding={8}
+                    className="z-50 w-80 max-w-[calc(100vw-1rem)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto rounded-md border bg-white p-3 text-xs text-muted-foreground dark:bg-slate-900 shadow-lg">
+                    <ol className="list-decimal space-y-1 pl-5">
+                      {isGoogle ? <>
+                        <li>In your Google Cloud project, enable {googleApis.map(({ label, service }, i) => <span key={service}>
+                          {i > 0 && (i === googleApis.length - 1 ? " and " : ", ")}<a className="text-primary" target="_blank" rel="noreferrer"
+                            href={`https://console.cloud.google.com/apis/library/${service}`}>{label}</a></span>)}.</li>
+                        <li>Configure the OAuth consent screen. If the app is in testing, add your Google account as a test user.</li>
+                        <li>Open <a className="text-primary" target="_blank" rel="noreferrer" href="https://console.cloud.google.com/auth/clients">OAuth clients</a> and register the integration callback on your web application client{google?.redirect_uri && <> at <code className="break-all">{google.redirect_uri}</code></>}.</li>
+                        {google && !google.configured && <li>Set <code>GOOGLE_OAUTH_CLIENT_ID</code> and <code>GOOGLE_OAUTH_CLIENT_SECRET</code> in the deployment environment and run <code>docker compose up -d</code>.</li>}
+                        <li>Connect or reconnect your Google account and grant read access to {name}.</li>
+                      </> : <>
+                        <li>Sign in to <a className="text-primary" target="_blank" rel="noreferrer" href="https://www.bing.com/webmasters/">Bing Webmaster Tools</a> with an account that has access to your verified site.</li>
+                        <li>Open <strong>Settings → API Access → OAuth Client</strong> and register the integration callback{bing?.redirect_uri && <> at <code className="break-all">{bing.redirect_uri}</code></>}.</li>
+                        {bing && !bing.configured && <li>Set <code>BING_OAUTH_CLIENT_ID</code> and <code>BING_OAUTH_CLIENT_SECRET</code> in the deployment environment and run <code>docker compose up -d</code>.</li>}
+                        <li>Connect or reconnect your Bing account and grant read access to your sites.</li>
+                      </>}
+                    </ol>
+                  </Popover.Content>
+                </Popover.Portal>
+              </Popover.Root>
+            </div>
             {saved.length === 0 && <p className="text-sm text-muted-foreground">No connected accounts</p>}
             {saved.length > 0 && <ul aria-label={`${name} connections`} className="divide-y">
-              {saved.map(conn => <ConnectionRow key={conn.id} conn={conn} peer={(connections ?? []).find(c => c.google_grant_id === conn.id)} provider={provider}
+              {saved.map(conn => <ConnectionRow key={conn.id} conn={conn} provider={provider}
                 onRemove={() => del.mutate(conn.id)} />)}
             </ul>}
             <div className="flex flex-wrap gap-2">
-              <OAuthButton endpoint={isGoogle ? `/integrations/google/connect?provider_key=${p.key}` : "/integrations/bing/connect"}
+              <OAuthButton serviceName={isGoogle ? name : undefined} endpoint={isGoogle ? `/integrations/google/connect?provider_key=${p.key}` : "/integrations/bing/connect"}
                 disabled={!(isGoogle ? google : bing)?.configured} />
-              <Button size="sm" variant="outline" onClick={() => setAdding(isGoogle ? { ...p, display_name: googleName } : p)}>Add</Button>
+              <Button size="sm" variant="outline" onClick={() => setAdding(p)}>Add</Button>
             </div>
-            {!isGoogle && bing && !bing.configured && <details className="text-xs text-muted-foreground">
-              <summary className="cursor-pointer">Set up Bing OAuth</summary>
-              <p className="mt-1">Register an OAuth client in Bing Webmaster Tools → Settings → API Access with redirect URI <code>{bing.redirect_uri}</code>. Set <code>BING_OAUTH_CLIENT_ID</code> and <code>BING_OAUTH_CLIENT_SECRET</code> in the deployment environment.</p>
-            </details>}
           </div>;
         })}
       </div>
@@ -115,8 +134,8 @@ function shortenLoginId(id: string) {
   return visible ? `${id.slice(0, visible)}...${id.slice(-visible)}` : "...";
 }
 
-function ConnectionRow({ conn, peer, provider, onRemove }: {
-  conn: Connection; peer?: Connection; provider: typeof websiteProviders[number]; onRemove: () => void;
+function ConnectionRow({ conn, provider, onRemove }: {
+  conn: Connection; provider: typeof websiteProviders[number]; onRemove: () => void;
 }) {
   const qc = useQueryClient();
   const test = useMutation({
@@ -133,7 +152,7 @@ function ConnectionRow({ conn, peer, provider, onRemove }: {
         : <span className="text-muted-foreground">{method === "OAuth" ? "Reconnect to identify login" : "Login ID unavailable"}</span>}
     </div>
     <Badge variant="outline">{method}</Badge>
-    <StatusBadge status={!conn.is_enabled || peer?.is_enabled === false ? "disabled" : peer && peer.status !== "healthy" ? peer.status : conn.status} />
+    <StatusBadge status={conn.is_enabled ? conn.status : "disabled"} />
     <div className="ml-auto flex items-center">
       {method === "OAuth" && <OAuthButton iconOnly reconnect={provider.key === "bing_webmaster" || !!conn.credential_preview.refresh_token}
         endpoint={`/integrations/connections/${conn.id}/${provider.key === "bing_webmaster" ? "bing" : "google"}/oauth/start`} />}
@@ -147,8 +166,8 @@ function ConnectionRow({ conn, peer, provider, onRemove }: {
   </li>;
 }
 
-function OAuthButton({ endpoint, disabled, iconOnly, reconnect }: {
-  endpoint: string; disabled?: boolean; iconOnly?: boolean; reconnect?: boolean;
+function OAuthButton({ endpoint, disabled, iconOnly, reconnect, serviceName }: {
+  endpoint: string; disabled?: boolean; iconOnly?: boolean; reconnect?: boolean; serviceName?: string;
 }) {
   const start = useMutation({ mutationFn: async (tab: Window | null) => {
     if (!tab) throw new Error("Allow pop-ups for this site to open authorization.");
@@ -163,7 +182,7 @@ function OAuthButton({ endpoint, disabled, iconOnly, reconnect }: {
       throw error;
     }
   } });
-  const label = reconnect ? "Reconnect" : "Connect";
+  const label = reconnect ? "Reconnect" : serviceName ? `Connect ${serviceName}` : "Connect";
   const Icon = reconnect ? RefreshCw : Link2;
   return <>
     <Button size={iconOnly ? "icon" : "sm"} variant={iconOnly ? "ghost" : "outline"} className={iconOnly ? "h-8 w-8" : undefined}

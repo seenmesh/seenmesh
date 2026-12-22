@@ -7,7 +7,7 @@
   "google": {"url": "/login/google/", "fields": {"csrfmiddlewaretoken": csrf, "next": target}} if google_enabled else none,
   "alternate": {"url": alternate, "label": "Sign in" if signup else "Create account"} if alternate else none
 } | tojson }}</script>
-<noscript><main><strong>GrowOS</strong><h1>{{ title }}</h1>
+<noscript><main><strong>Seenmesh</strong><h1>{{ title }}</h1>
 <form method="post"><input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf }}">
 <label>Username<input name="username" autocomplete="username" maxlength="150" required></label>
 {% if signup %}<label>Email<input type="email" name="email" required></label>{% endif %}

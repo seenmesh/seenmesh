@@ -15,8 +15,8 @@ from app.models import (AuditFinding, Brand, CollectionJob, Competitor, Domain, 
 from app.services.plan_tracking import complete_actions_for_item, plan_targets
 from app.services.plan_activity import record_activity
 
-_SETUP = {"setup:website": "GrowOS setup", "setup:crawl": "Website audit", "setup:competitors": "GrowOS setup",
-          "setup:keywords": "GrowOS setup", "setup:prompts": "GrowOS setup", "setup:ai_provider": "AI provider connection",
+_SETUP = {"setup:website": "SeenMesh setup", "setup:crawl": "Website audit", "setup:competitors": "SeenMesh setup",
+          "setup:keywords": "SeenMesh setup", "setup:prompts": "SeenMesh setup", "setup:ai_provider": "AI provider connection",
           "setup:search_console": "Search Console", "setup:analytics": "Website analytics"}
 # Positive tests against each previously affected URL, including when metadata was unavailable in a later crawl.
 _PAGE_CHECKS = {

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>{{ title }} · GrowOS</title>
+  <title>{{ title }} - SeenMesh</title>
   <style>
     html { background: #f8fafc; color: #0f172a; color-scheme: light; }
     html.dark { background: #020617; color: #f8fafc; color-scheme: dark; }
@@ -14,10 +14,10 @@
   <script>
     (() => {
       // Match the core app store's per-account theme on the first paint.
-      const key = {{ ('growos-app/dashboard/accounts/' ~ account.id if account is defined else 'growos-app') | tojson }};
+      const key = {{ ('seenmesh-app/dashboard/accounts/' ~ account.id if account is defined else 'seenmesh-app') | tojson }};
       let dark = matchMedia('(prefers-color-scheme: dark)').matches;
       try {
-        const theme = JSON.parse(localStorage.getItem(key))?.state?.theme;
+        const theme = JSON.parse(localStorage.getItem(key) ?? localStorage.getItem(key.replace("seenmesh-app", "growos-app")))?.state?.theme;
         if (theme === 'light' || theme === 'dark') dark = theme === 'dark';
       } catch {}
       document.documentElement.classList.toggle('dark', dark);

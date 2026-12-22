@@ -6,8 +6,10 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 from urllib.parse import urlsplit
@@ -136,8 +138,11 @@ class SiteOneCrawlerAdapter(ProviderAdapter):
         host = urlsplit(url).hostname or ""
         resolve_public_ip(host)  # SSRF guard before handing the URL to the external process
         cfg = {**self.config, **{k: v for k, v in request.items() if k in self.config}}
+        with tempfile.TemporaryDirectory(prefix="siteone-") as workdir:
+            return self._run(request, url, cfg, workdir)
+
+    def _run(self, request: dict[str, Any], url: str, cfg: dict[str, Any], workdir: str) -> CollectResult:
         settings = get_settings()
-        workdir = tempfile.mkdtemp(prefix="siteone-")
         json_path = os.path.join(workdir, "output.json")
         cmd = [self._bin(), f"--url={url}", "--output=json", f"--output-json-file={json_path}",
                "--output-html-report=", "--output-text-file=", "--hide-progress-bar",
@@ -152,9 +157,27 @@ class SiteOneCrawlerAdapter(ProviderAdapter):
         if cfg.get("ignore_robots_txt"):
             cmd.append("--ignore-robots-txt")
         on_output = request.get("on_output")
+        timeout = float(request.get("max_runtime_seconds") or 3600)
+        proc = subprocess.Popen(cmd, cwd=workdir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, start_new_session=True)
+        # The stdout iterator can block forever, even before wait() is reached. Stop the entire
+        # process group so a silent crawler or a child holding the pipe open cannot keep a worker.
+        def terminate() -> None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+        expired = threading.Event()
+
+        def expire() -> None:
+            expired.set()
+            terminate()
+
+        timer = threading.Timer(timeout, expire)
+        timer.start()
+        tail: list[str] = []
         try:
-            proc = subprocess.Popen(cmd, cwd=workdir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            tail: list[str] = []
             assert proc.stdout is not None
             for line in proc.stdout:
                 line = line.rstrip()
@@ -164,16 +187,22 @@ class SiteOneCrawlerAdapter(ProviderAdapter):
                 tail = tail[-50:]
                 if on_output:
                     on_output(line)
-            rc = proc.wait(timeout=int(request.get("max_runtime_seconds") or 3600))
-        except subprocess.TimeoutExpired as exc:
-            proc.kill()
-            raise ProviderError("SiteOne crawl exceeded the maximum runtime") from exc
+            rc = proc.wait()
+        except BaseException:
+            # Heartbeats can raise JobCancelled while the subprocess is still running.
+            terminate()
+            proc.wait()
+            raise
+        finally:
+            timer.cancel()
+            timer.join()
+        if expired.is_set():
+            raise ProviderError("SiteOne crawl exceeded the maximum runtime")
         if not os.path.exists(json_path):
             raise ProviderError(f"SiteOne exited with code {rc} and produced no JSON output. Last output: "
                                 + " | ".join(tail[-5:]))
         with open(json_path, encoding="utf-8") as fh:
             raw = json.load(fh)
-        shutil.rmtree(workdir, ignore_errors=True)
         return CollectResult(raw=raw, meta={"url": url, "exit_code": rc, "command": " ".join(cmd)})
 
     # ---------------------------------------------------------------- normalization

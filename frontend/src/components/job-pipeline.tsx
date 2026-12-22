@@ -4,6 +4,10 @@ import type { Job } from "@/lib/api";
 import { fmtDuration } from "@/lib/time";
 import { jobDetails, jobStages, stageOf } from "@/lib/job-stages";
 import { useJobActions } from "@/hooks/useJobs";
+import { remaining, useAccountUsage } from "@/hooks/useAccountUsage";
+import { jobView } from "@/edition";
+import { hostedDashboard } from "@/lib/workspace";
+import { ErrorBox } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/badge";
@@ -101,6 +105,8 @@ function PipelineStage({ title, index, jobs, onOpen }: { title: string; index: n
 export function JobPipeline({ jobs }: { jobs: Job[] }) {
   const [open, setOpen] = useState<Job | null>(null);
   const { cancel, retry } = useJobActions();
+  const { data: usage } = useAccountUsage();
+  const canRetry = !hostedDashboard || (usage?.enabled && remaining(usage, "jobs") > 0);
   const columns = jobStages
     .map((stage) => ({ stage, jobs: jobs.filter((job) => stageOf(job.task_type) === stage.key) }))
     .filter((column) => column.jobs.length > 0);
@@ -114,9 +120,11 @@ export function JobPipeline({ jobs }: { jobs: Job[] }) {
           <PipelineStage key={column.stage.key} title={column.stage.title} index={index} jobs={column.jobs} onOpen={setOpen} />
         ))}
       </ol>
-      <Dialog open={!!open} onOpenChange={(next) => !next && setOpen(null)}>
+      <Dialog open={!!open} onOpenChange={(next) => {
+        if (!next) { cancel.reset(); retry.reset(); setOpen(null); }
+      }}>
         {current && (
-          <DialogContent className="max-w-3xl" title={jobDetails[current.task_type]?.title ?? current.task_type} description={current.task_type}>
+          <DialogContent className="max-w-3xl" title={jobDetails[current.task_type]?.title ?? current.task_type} description={jobView.diagnostics ? current.task_type : undefined}>
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
                 <StatusBadge status={current.status} />
@@ -128,15 +136,16 @@ export function JobPipeline({ jobs }: { jobs: Job[] }) {
                     <Button size="sm" variant="outline" disabled={cancel.isPending} onClick={() => cancel.mutate(current.id)}>Cancel</Button>
                   )}
                   {(current.status === "failed" || current.status === "cancelled") && (
-                    <Button size="sm" variant="outline" disabled={retry.isPending} onClick={() => retry.mutate(current.id)}>Retry</Button>
+                    <Button size="sm" variant="outline" disabled={!canRetry || retry.isPending} onClick={() => retry.mutate(current.id)}>Retry</Button>
                   )}
                 </span>
               </div>
               {current.error && <p role="alert" className="rounded border border-red-200 bg-red-50 p-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{current.error}</p>}
-              {current.result && Object.keys(current.result).length > 0 && (
+              <ErrorBox error={cancel.error || retry.error} />
+              {jobView.diagnostics && current.result && Object.keys(current.result).length > 0 && (
                 <pre className="max-h-40 overflow-auto rounded bg-slate-50 p-2 text-xs dark:bg-slate-800">{JSON.stringify(current.result, null, 2)}</pre>
               )}
-              <JobLogs jobId={current.id} />
+              {jobView.diagnostics && <JobLogs jobId={current.id} />}
             </div>
           </DialogContent>
         )}

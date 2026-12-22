@@ -13,7 +13,8 @@ from app.core.security import pkce_challenge
 
 SESSION = "__Host-growos-cloud"
 FLOW = "__Host-growos-flow"
-MARKER = "growos-cloud-session"
+MARKER = "seenmesh-cloud-session"
+SESSION_MARKERS = (MARKER, "growos-cloud-session")  # Allow already-open dashboards.
 
 
 def workspace_account(marker: str) -> UUID:
@@ -22,7 +23,7 @@ def workspace_account(marker: str) -> UUID:
         selected = UUID(account)
     except ValueError:
         raise HTTPException(401, "Select an account") from None
-    if prefix != MARKER:
+    if prefix not in SESSION_MARKERS:
         raise HTTPException(401, "Cloud session required")
     return selected
 
@@ -69,7 +70,7 @@ def call_cloud(url, **kwargs):
     try:
         return httpx.request(timeout=5, url=url, **kwargs)
     except httpx.RequestError:
-        raise HTTPException(503, "GrowOS Cloud is temporarily unavailable") from None
+        raise HTTPException(503, "SeenMesh Cloud is temporarily unavailable") from None
 
 
 def identity(token, organization=None, *, remember=False):

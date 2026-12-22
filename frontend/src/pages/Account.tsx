@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { ErrorBox, Loading, PageHeader } from "@/components/ui/misc";
+import { AccountUsageCard } from "@/components/AccountUsage";
 
 interface Settings { display_name: string }
 
@@ -45,5 +46,6 @@ export function AccountPage() {
         </div>}
       </form>
     </CardContent></Card>}
+    <div className="mt-5 max-w-xl"><AccountUsageCard /></div>
   </div>;
 }

@@ -716,7 +716,7 @@ def _opportunity_rules(db: Session, brand: Brand, domain) -> list[Draft]:
                          ["Decide the one action that means 'a customer': sign-up, purchase, booking, lead form, call",
                           "Mark it as a conversion in your analytics: GA4 -> mark a key event; Umami/Plausible/Matomo -> "
                           "define a goal or custom event; or fire a server-side event on success",
-                          "Connect that analytics source under Connections so GrowOS can read conversions",
+                          "Connect that analytics source under Connections so SeenMesh can read conversions",
                           "Re-check after a few days of data"],
                          impact=85, effort=2, confidence=0.8,
                          suggestions={"sessions_28d": sessions28, "conversions_28d": conv28},

@@ -1,7 +1,7 @@
-"""Generic brand-mention source: point it at any JSON HTTP endpoint and map its fields to GrowOS mentions.
+"""Generic brand-mention source: point it at any JSON HTTP endpoint and map its fields to SeenMesh mentions.
 
 This is how you connect a third-party aggregator you have chosen and whose terms you accept — an Apify dataset, a
-RapidAPI endpoint, your own scraper's output, a saved-search service. GrowOS ships no scraper of its own and does not
+RapidAPI endpoint, your own scraper's output, a saved-search service. SeenMesh ships no scraper of its own and does not
 endorse any source; the choice and its terms of service are yours. All fetches go through the SSRF-safe client, so the
 endpoint must be a public host.
 """

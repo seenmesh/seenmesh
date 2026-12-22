@@ -28,7 +28,7 @@ class RedditAdapter(ProviderAdapter):
             raise ProviderError("Reddit requires a client ID and client secret.")
         posts = {}
         try:
-            with httpx.Client(headers={"User-Agent": f"server:growos:{client_id}:1.0 (brand monitoring)"}, timeout=30) as client:
+            with httpx.Client(headers={"User-Agent": f"server:seenmesh:{client_id}:1.0 (brand monitoring)"}, timeout=30) as client:
                 response = client.post("https://www.reddit.com/api/v1/access_token", auth=(client_id, secret),
                                        data={"grant_type": "client_credentials"})
                 response.raise_for_status()

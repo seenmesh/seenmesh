@@ -25,7 +25,6 @@ class ProviderConnection(UUIDPrimaryKeyMixin, TimestampMixin, Base):
               unique=True, postgresql_where=text("brand_id IS NULL AND provider_key NOT IN ('google_analytics_4', 'google_search_console', 'bing_webmaster')")),
     )
 
-    google_grant_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("provider_connections.id", ondelete="CASCADE"), unique=True)
     brand_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("brands.id", ondelete="CASCADE"), index=True)
     provider_key: Mapped[str] = mapped_column(String(60), nullable=False, index=True)   # e.g. openai, gemini, gsc
     category: Mapped[str] = mapped_column(String(40), nullable=False)                   # ai, search_performance, ...

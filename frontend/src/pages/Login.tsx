@@ -13,7 +13,7 @@ import { LoginForm } from "@/components/login-form";
 interface Meta { auth_mode: "users" | "token"; users_exist: boolean; cloud_login_enabled?: boolean; google_login_enabled?: boolean; public_signup_enabled?: boolean }
 
 const GOOGLE_ERRORS: Record<string, string> = {
-  disabled: "This GrowOS login has been disabled.",
+  disabled: "This SeenMesh login has been disabled.",
   unverified: "That Google account has no verified email address.",
   link_required: "Sign in with your password and link Google from your profile.",
   mismatch: "That Google account is already linked to a different user.",
@@ -64,7 +64,7 @@ export function Login({ googleError }: { googleError?: string | null } = {}) {
   };
 
   if (meta?.cloud_login_enabled) return <div className="min-h-screen grid place-items-center">
-    <a className="underline" href={organizationId ? window.location.href : "/api/auth/cloud/login"}>Continue with GrowOS Cloud</a>
+    <a className="underline" href={organizationId ? window.location.href : "/api/auth/cloud/login"}>Continue with SeenMesh Cloud</a>
   </div>;
 
   return <LoginForm mode={signup ? "email-signup" : (tokenMode ? "token" : "email")} google={googleEnabled ? {url: "/api/auth/google/login"} : undefined}

@@ -66,7 +66,7 @@ def suggest_keywords(ctx: TaskContext) -> dict[str, Any]:
             ai_meta = {"skipped": str(exc)[:300]}
 
     ctx.progress(80, f"Storing {len(ideas)} suggestion(s)")
-    ctx.save_artifact("growos", "keyword_suggestions", ideas,
+    ctx.save_artifact("seenmesh", "keyword_suggestions", ideas,
                       meta={"limit": limit, "bootstrap": not has_targets, "ai": ai_meta})
     stored = 0
     if ideas:

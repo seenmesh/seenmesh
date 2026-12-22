@@ -14,11 +14,13 @@ from sqlalchemy.orm import Session
 from app.adapters.ai.common import ChatTurn
 from app.intelligence.tools import TOOL_SPECS, ToolRunner
 from app.models import Brand, ProviderConnection
+from app.services.policy import get_policy, reserve
+from app.services.usage import BudgetExceeded, check_budget
 from app.services.providers import ProviderNotConfigured, build_adapter, is_preferred_analyst, list_connections_for, record_usage, usage_tokens
 
 ANALYST_PROVIDERS = ("openai", "claude", "gemini", "openai_compatible", "openrouter", "ollama")
 
-SYSTEM_PROMPT = """You are the growth analyst inside GrowOS, a customer-acquisition intelligence platform.
+SYSTEM_PROMPT = """You are the growth analyst inside SeenMesh, a customer-acquisition intelligence platform.
 Your job: find concrete, evidence-backed things the brand "{brand}" ({description}) should do, and add them to the
 user's Growth Plan.
 
@@ -73,12 +75,23 @@ def run_analysis(db: Session, brand: Brand, *, focus: str | None = None, max_tur
     transcript: list[dict[str, Any]] = []
     total_in = total_out = 0
     final_text = None
+    managed = get_policy(db) is not None
+    if managed:
+        max_turns = min(12, max_turns)
     for turn in range(max_turns):
         if on_progress:
             on_progress(int(90 * turn / max_turns), f"Analyst turn {turn + 1}")
-        result: ChatTurn = adapter.chat(messages, tools=TOOL_SPECS)  # type: ignore[attr-defined]
+        check_budget(db, brand)
+        with reserve(db, "ai_calls", 1, brand_id=brand.id, job_id=job_id, operation="ai_analysis"):
+            result: ChatTurn = adapter.chat(messages, tools=TOOL_SPECS)  # type: ignore[attr-defined]
         tin, tout = usage_tokens(result.usage)
         total_in, total_out = total_in + tin, total_out + tout
+        record_usage(db, brand_id=brand.id, provider_key=conn.provider_key, operation="ai_analysis", connection_id=conn.id,
+                     job_id=job_id, units=tin + tout, unit_type="tokens", tokens_in=tin, tokens_out=tout,
+                     details={"model": adapter.config.get("analysis_model") or adapter.config.get("model")})
+        db.commit()  # Include this turn in the next budget check even when a later turn fails.
+        if managed and len(result.tool_calls or []) > 16:
+            raise BudgetExceeded("Too many analyst tool calls in a single turn.")
         messages.append(result.raw_message if conn.provider_key in {"gemini", "openai"} else {"role": "assistant", "content": result.text,
                                                                                    **({"tool_calls": result.raw_message.get("tool_calls")} if result.raw_message.get("tool_calls") else {})})
         if not result.tool_calls:
@@ -89,9 +102,6 @@ def run_analysis(db: Session, brand: Brand, *, focus: str | None = None, max_tur
             output = runner.run(call.name, call.arguments)
             transcript.append({"turn": turn, "tool": call.name, "arguments": call.arguments, "result_preview": output[:500]})
             messages.append(adapter.tool_result_message(call, output))  # type: ignore[attr-defined]
-    record_usage(db, brand_id=brand.id, provider_key=conn.provider_key, operation="ai_analysis", connection_id=conn.id,
-                 job_id=job_id, units=total_in + total_out, unit_type="tokens", tokens_in=total_in, tokens_out=total_out,
-                 details={"model": adapter.config.get("analysis_model") or adapter.config.get("model")})
     db.commit()
     return {"provider": conn.provider_key, "model": adapter.config.get("analysis_model") or adapter.config.get("model"),
             "summary": final_text, "plan_items_created": runner.created, "turns": len(transcript),

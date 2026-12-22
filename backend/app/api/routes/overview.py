@@ -12,6 +12,7 @@ from datetime import date, timedelta
 
 from app.models import ActionRecord, AnalyticsEvent, BrandMention, CollectionJob, OutcomeMeasurement, PlanItem, Brand, ProviderConnection
 from app.services.providers import list_connections_for
+from app.services.usage import public_job_error
 
 router = APIRouter(prefix="/brands/{brand_id}/overview", tags=["overview"])
 
@@ -76,7 +77,7 @@ def overview(brand: Brand = Depends(get_brand), db: Session = Depends(get_db)):
                          "ai_providers": [c.provider_key for c in ai_conns],
                          "search_console": any(c.provider_key == "google_search_console" and c.status == "healthy" for c in conns)},
         "recent_jobs": [{"id": str(j.id), "task_type": j.task_type, "status": j.status, "progress": j.progress, "created_at": j.created_at,
-                         "finished_at": j.finished_at, "error": j.error} for j in recent_jobs],
+                         "finished_at": j.finished_at, "error": public_job_error(j.error)} for j in recent_jobs],
     }
 
 

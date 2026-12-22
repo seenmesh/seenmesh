@@ -13,6 +13,8 @@ from app.adapters.base import ProviderError
 from app.adapters.backlinks.common import link_hash
 from app.adapters.registry import provider_features, providers_with_feature
 from app.models import Backlink, BacklinkProfileSnapshot, Domain, ProviderConnection, ReferringDomain
+from app.services.policy import get_policy, reserve
+from app.services.usage import BudgetExceeded
 from app.services.providers import ProviderNotConfigured, connection_features, get_adapter, record_usage
 from app.tasks.context import TaskContext
 from app.tasks.registry import task
@@ -64,7 +66,12 @@ def _collect_with_fallback(ctx: TaskContext, domain: Domain, providers: list[str
                 ctx.log(f"Falling back to {provider} for {operation}", level="warning")
             ctx.progress(70 if links else 10, f"Asking {provider} for {operation} of {domain.hostname}")
             request = {"target": domain.hostname, "limit": ctx.params.get("link_limit" if links else "limit")}
-            result = adapter.collect_links(request) if links else adapter.collect(request)
+            if links and provider == APIFY_BACKUP and getattr(adapter, "_last_result", None) is not None:
+                result = adapter.collect_links(request)  # Reuse the already charged actor run.
+            else:
+                with reserve(ctx.db, "provider_requests", 1, brand_id=domain.brand_id, job_id=ctx.job.id,
+                             operation="backlinks" if links else "referring_domains"):
+                    result = adapter.collect_links(request) if links else adapter.collect(request)
             return provider, adapter, conn, result
         except (ProviderError, ProviderNotConfigured, httpx.RequestError) as exc:
             # Transport exceptions can include a URL containing an API key. Log the error type, not that URL.
@@ -95,8 +102,13 @@ def sync_backlinks(ctx: TaskContext) -> dict[str, Any]:
     if requested and FEATURE not in provider_features(requested):
         raise ValueError(f"{requested} cannot list referring domains. Providers that can: "
                          f"{', '.join(providers_with_feature(FEATURE))}.")
+    managed = get_policy(ctx.db) is not None
+    if managed:
+        # A backup can be requested explicitly but must not start a paid actor on a failed probe.
+        providers = [requested] if requested else providers[:1]
     adapters: dict[str, tuple[Any, Any]] = {}
-    provider, adapter, conn, result = _collect_with_fallback(ctx, domain, providers, adapters)
+    provider, adapter, conn, result = _collect_with_fallback(
+        ctx, domain, providers, adapters, backup_active=managed and requested == APIFY_BACKUP)
     ctx.save_artifact(provider, "referring_domains", result.raw, meta=result.meta)
     rows = adapter.normalize(result)
     ctx.progress(60, f"Storing {len(rows)} referring domain(s)")
@@ -152,6 +164,8 @@ def sync_backlinks(ctx: TaskContext) -> dict[str, Any]:
             links = len(link_values)
             record_usage(ctx.db, brand_id=domain.brand_id, provider_key=link_provider, operation="backlinks",
                          job_id=ctx.job.id, connection_id=link_conn.id if link_conn else None, units=1)
+        except BudgetExceeded:
+            raise
         except Exception as exc:  # noqa: BLE001 — referring domains already succeeded; do not throw that away
             link_error = str(exc)[:300]
             ctx.log(f"Individual links unavailable: {link_error}", level="warning")

@@ -217,11 +217,11 @@ export function PlanItemResults({ item, pid, canEdit, schedules }: { item: PlanI
         </Button>}
       </div>
       {proof ? <div>
-        <p className="font-medium">Verified by {proof.source || source || "GrowOS"}</p>
+        <p className="font-medium">Verified by {proof.source || source || "SeenMesh"}</p>
         <p className="text-sm">{proof.evidence}</p>
         <p className="text-xs text-muted-foreground">Observed <TimeAgo value={proof.observed_at || proof.at} /></p>
       </div> : item.status === "done" && <p className="text-xs text-muted-foreground">Completion recorded{completed && <> · <TimeAgo value={completed} /></>}</p>}
-      {source && !proof && item.status !== "skipped" && <p>GrowOS records completion when a check finds confirming evidence in <span className="font-medium">{source}</span>.</p>}
+      {source && !proof && item.status !== "skipped" && <p>SeenMesh records completion when a check finds confirming evidence in <span className="font-medium">{source}</span>.</p>}
       {!automatic && !routine && item.status === "done" && item.note && (
         <p className="whitespace-pre-wrap break-words"><span className="font-medium">Recorded result</span><br />{item.note}</p>
       )}
@@ -258,8 +258,8 @@ export function PlanItemResults({ item, pid, canEdit, schedules }: { item: PlanI
         : "A recorded completion date is needed to compare before and after."}</p>}
       {current.length > 0 && <MeasurementTable measurements={current} />}
       {!active && startsOnCompletion && (
-        <p className="text-sm text-muted-foreground">{source ? "Once completion is recorded, GrowOS compares data for the task’s targets before and after that date."
-          : "Marking this task done records the implementation date. GrowOS uses that date to compare results for the task’s targets."}</p>
+        <p className="text-sm text-muted-foreground">{source ? "Once completion is recorded, SeenMesh compares data for the task’s targets before and after that date."
+          : "Marking this task done records the implementation date. SeenMesh uses that date to compare results for the task’s targets."}</p>
       )}
       {action && automatic && !active && !startsOnCompletion && <p className="text-sm text-muted-foreground">Measurement is paused.</p>}
       {(verificationSchedule || measurementSchedule) && <div className="space-y-1 text-xs text-muted-foreground">

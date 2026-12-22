@@ -7,7 +7,7 @@ test("account switching persists at the root while an open form stays scoped to 
     { id: "00000000-0000-4000-8000-000000000001", name: "First account" },
     { id: "00000000-0000-4000-8000-000000000002", name: "Second account" },
   ];
-  const marker = (id: string) => "growos-cloud-session:" + id;
+  const marker = (id: string) => "seenmesh-cloud-session:" + id;
   let preferred = accounts[0];
   let allowSwitch = false;
   let submittedAccount: string | undefined;
@@ -27,6 +27,9 @@ test("account switching persists at the root while an open form stays scoped to 
     }
     expect(account).toBeDefined();
     if (path === "/api/auth/accounts") return route.fulfill({ json: [{ ...account, role: "admin", is_own: true }] });
+    if (path === "/api/usage/account") return route.fulfill({ json: {
+      managed: true, enabled: true, limits: { brands: 1 }, used: { brands: 0 }, reserved: {}, schedules: {},
+    } });
     if (path === "/api/brands" && route.request().method() === "POST") {
       submittedAccount = header;
       return route.fulfill({ status: 422, json: { detail: "Test submission" } });
@@ -60,7 +63,7 @@ test("unauthenticated deep links carry their clean return path to hosted sign-in
   await page.route(url => url.pathname === "/login", route => route.fulfill({ contentType: "text/html", body: "Login" }));
   for (const [link, expected] of [
     ["/providers?panel=search#google", "/providers?panel=search#google"],
-    ["/providers#gauth=growos-cloud-session:obsolete-account", "/providers"],
+    ["/providers#gauth=seenmesh-cloud-session:obsolete-account", "/providers"],
   ]) {
     await page.goto(link);
     await expect(page).toHaveURL(/\/login\?/);

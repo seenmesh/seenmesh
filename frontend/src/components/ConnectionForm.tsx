@@ -94,11 +94,6 @@ export function ConnectionForm({ provider, conn, onDone }: {
   });
   const test = useMutation({
     mutationFn: async () => {
-      if (serviceAccount) {
-        const checks = await Promise.all(["google_search_console", "google_analytics_4"].map(key =>
-          api.post<TestResult>(`/integrations/providers/${key}/test`, { connection_id: null, credentials: creds, config })));
-        return { ok: checks.every(check => check.ok), message: checks.map(check => check.message).join(" ") };
-      }
       return !provider.requires_connection && !conn
       ? api.post<TestResult>(`/integrations/providers/${provider.key}/check`)
       : api.post<TestResult>(`/integrations/providers/${provider.key}/test`, { connection_id: conn?.id ?? null, credentials: creds, config });

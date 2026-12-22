@@ -1,6 +1,6 @@
 """YouTube search results as brand mentions, via SerpApi.
 
-YouTube is the second-largest search engine and nothing else in GrowOS looks at it, so "who is making videos about
+YouTube is the second-largest search engine and nothing else in SeenMesh looks at it, so "who is making videos about
 us, our competitors and our category" was previously unanswerable. Each tracked query is one search; results become
 BrandMention rows through the same mention extraction as RSS and Hacker News, so a video only lands if the brand or
 a competitor is actually named in its title or description.

@@ -1,1 +1,1 @@
-"""GrowOS backend package."""
+"""SeenMesh backend package."""

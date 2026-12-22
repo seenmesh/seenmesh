@@ -39,7 +39,7 @@ async def form_error(request, exc):
         503,
     ):
         return HTMLResponse(
-            f"<!doctype html><title>GrowOS</title><main><h1>{escape(str(exc.detail))}</h1>"
+            f"<!doctype html><title>Request error - SeenMesh</title><main><h1>{escape(str(exc.detail))}</h1>"
             '<p><a href="/">Return to the dashboard</a></p>'
             '<p><a href="/login">Sign in</a></p></main>',
             status_code=exc.status_code,

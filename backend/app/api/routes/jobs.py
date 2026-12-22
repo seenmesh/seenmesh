@@ -9,7 +9,9 @@ from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Session
 
 from app.api.deps import Principal, get_admin_brand, get_editable_brand, get_principal, get_brand
+from app.core.config import get_settings
 from app.core.db import get_db
+from app.services.policy_jobs import check_schedule, estimated_checks
 from app.models import CollectionJob, JobLog, Brand, Schedule
 from app.models.jobs import JOB_STATUSES
 from app.queue import get_queue
@@ -40,6 +42,9 @@ def list_jobs(brand: Brand = Depends(get_admin_brand), status: str | None = None
 def enqueue_job(body: EnqueueIn, brand: Brand = Depends(get_editable_brand), db: Session = Depends(get_db)):
     if body.task_type not in all_tasks():
         raise HTTPException(400, f"Unknown task type {body.task_type}")
+    if get_settings().require_account_policy and (
+            body.priority != 100 or set(body.params) - {"domain_id"} or body.task_type == "generate_content"):
+        raise HTTPException(403, "Use a supported task preset.")
     key_parts = [body.task_type, str(brand.id)] + [f"{k}={v}" for k, v in sorted(body.params.items()) if k in ("domain_id",)]
     job = get_queue().enqueue(db, task_type=body.task_type, params=body.params, brand_id=brand.id,
                               idempotency_key=":".join(key_parts), priority=body.priority)
@@ -52,13 +57,20 @@ def enqueue_job(body: EnqueueIn, brand: Brand = Depends(get_editable_brand), db:
 def jobs_catalog(brand: Brand = Depends(get_brand), db: Session = Depends(get_db)):
     """Available jobs in the sidebar Run dialog, with their cost and configuration requirements."""
     from app.services.job_catalog import build_catalog
-    return build_catalog(db, brand)
+    catalog = build_catalog(db, brand)
+    for item in catalog:
+        if item["task_type"] == "run_ai_visibility":
+            item["estimated_checks"] = estimated_checks(db, brand.id)
+    return catalog
 
 
 @router.post("/brands/{brand_id}/jobs/run-selected", status_code=202)
 def run_selected(body: dict, brand: Brand = Depends(get_editable_brand), db: Session = Depends(get_db)):
     from app.services.job_catalog import enqueue_selected
-    enqueued = enqueue_selected(db, brand, list(body.get("task_types") or []))
+    tasks = body.get("task_types") or []
+    if not isinstance(tasks, list) or len(tasks) > 100 or any(not isinstance(t, str) for t in tasks):
+        raise HTTPException(422, "Choose a list of up to 100 tasks.")
+    enqueued = enqueue_selected(db, brand, list(dict.fromkeys(tasks)))
     return {"enqueued": enqueued, "count": len(enqueued)}
 
 
@@ -151,6 +163,8 @@ def get_job(job_id: uuid.UUID, db: Session = Depends(get_db), principal: Princip
 @router.get("/jobs/{job_id}/logs", response_model=list[JobLogOut])
 def job_logs(job_id: uuid.UUID, db: Session = Depends(get_db), principal: Principal = Depends(get_principal)):
     get_job(job_id, db, principal)
+    if get_settings().require_account_policy:
+        raise HTTPException(403, "Internal worker logs are restricted.")
     return db.scalars(select(JobLog).where(JobLog.job_id == job_id).order_by(JobLog.id)).all()
 
 
@@ -173,16 +187,32 @@ def retry_job(job_id: uuid.UUID, db: Session = Depends(get_db), principal: Princ
 # ------------------------------------------------------------------ schedules
 @router.get("/brands/{brand_id}/schedules", response_model=list[ScheduleOut])
 def list_schedules(brand: Brand = Depends(get_admin_brand), db: Session = Depends(get_db)):
-    return db.scalars(select(Schedule).where(Schedule.brand_id == brand.id).order_by(Schedule.created_at)).all()
+    rows = db.scalars(select(Schedule).where(Schedule.brand_id == brand.id).order_by(Schedule.created_at))
+    schedules = [ScheduleOut.model_validate(row) for row in rows]
+    visibility = [s for s in schedules if s.task_type == "run_ai_visibility"]
+    if visibility:
+        estimate = estimated_checks(db, brand.id)
+        for item in visibility:
+            item.estimated_checks = estimate
+    return schedules
 
 
 @router.post("/brands/{brand_id}/schedules", response_model=ScheduleOut, status_code=201)
 def create_schedule(body: ScheduleIn, brand: Brand = Depends(get_admin_brand), db: Session = Depends(get_db)):
     if body.task_type not in all_tasks():
         raise HTTPException(400, f"Unknown task type {body.task_type}")
-    s = Schedule(brand_id=brand.id, task_type=body.task_type, params=body.params, interval_minutes=body.interval_minutes,
-                 label=body.label, is_enabled=body.is_enabled, next_run_at=datetime.now(UTC))
-    db.add(s)
+    policy = check_schedule(db, brand.id, body.task_type, body.params, body.interval_minutes, saving=True)
+    start = datetime.now(UTC) + timedelta(minutes=body.interval_minutes if policy else 0)
+    # A preset may already exist in a paused state from onboarding. Reuse it
+    # under the schedule lock so repeated creates cannot accumulate hidden rows.
+    s = db.scalar(select(Schedule).where(
+        Schedule.brand_id == brand.id, Schedule.task_type == body.task_type,
+        Schedule.is_enabled.is_(False)).order_by(Schedule.created_at)) if policy else None
+    if s is None:
+        s = Schedule(brand_id=brand.id, task_type=body.task_type)
+        db.add(s)
+    s.params, s.interval_minutes = body.params, body.interval_minutes
+    s.label, s.is_enabled, s.next_run_at = body.label, body.is_enabled, start
     db.commit()
     db.refresh(s)
     return s
@@ -193,7 +223,19 @@ def update_schedule(schedule_id: uuid.UUID, body: ScheduleIn, brand: Brand = Dep
     s = db.get(Schedule, schedule_id)
     if s is None or s.brand_id != brand.id:
         raise HTTPException(404, "Schedule not found")
-    cadence_changed = s.interval_minutes != body.interval_minutes
+    # Always allow pausing a legacy preset, even after an allowance expires or is reduced.
+    if get_settings().require_account_policy and s.task_type != body.task_type:
+        raise HTTPException(422, "Choose the matching task preset.")
+    if get_settings().require_account_policy and not body.is_enabled:
+        s.is_enabled = False
+        db.commit()
+        db.refresh(s)
+        return s
+    if body.task_type not in all_tasks():
+        raise HTTPException(400, f"Unknown task type {body.task_type}")
+    check_schedule(db, brand.id, body.task_type, body.params, body.interval_minutes, editing_id=s.id, saving=True)
+    cadence_changed = (s.interval_minutes != body.interval_minutes or s.task_type != body.task_type
+                       or s.params != body.params)
     was_enabled = s.is_enabled
     s.task_type, s.params, s.interval_minutes, s.label, s.is_enabled = body.task_type, body.params, body.interval_minutes, body.label, body.is_enabled
     if body.is_enabled and (not was_enabled or cadence_changed):

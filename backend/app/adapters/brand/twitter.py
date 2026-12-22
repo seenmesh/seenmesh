@@ -1,7 +1,7 @@
 """X (Twitter) brand mention monitoring via the official API v2 recent-search endpoint.
 
 Unlike Bluesky (free public API), X requires a paid plan: mention search is unavailable on the Free tier and needs at
-least Basic. You supply an App Bearer token; GrowOS never scrapes. The health check states the tier requirement.
+least Basic. You supply an App Bearer token; SeenMesh never scrapes. The health check states the tier requirement.
 """
 from __future__ import annotations
 

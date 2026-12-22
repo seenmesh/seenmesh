@@ -70,7 +70,7 @@ def _send_email(to: str, subject: str, text: str, html: str | None = None) -> No
     s = get_settings()
     msg = EmailMessage()
     msg["Subject"] = subject
-    msg["From"] = formataddr(("GrowOS", s.smtp_from))
+    msg["From"] = formataddr(("SeenMesh", s.smtp_from))
     msg["To"] = to
     msg.set_content(text)
     if html:
@@ -103,7 +103,7 @@ def flush_email_queue(db: Session, limit: int = 100) -> dict[str, int]:
             continue
         try:
             link = _notification_url(n)
-            _send_email(to, f"[GrowOS] {n.title}", (n.body or n.title) + (f"\n\n{link}" if link else ""),
+            _send_email(to, f"[SeenMesh] {n.title}", (n.body or n.title) + (f"\n\n{link}" if link else ""),
                         _html_email(n, link))
             n.emailed_at = datetime.now(UTC)
             n.email_pending = False
@@ -133,9 +133,9 @@ def _notification_url(notification: Notification) -> str:
 
 
 def _html_email(n: Notification, link: str) -> str:
-    cta = f'<p><a href="{link}" style="color:#2563eb">Open in GrowOS</a></p>' if link else ""
+    cta = f'<p><a href="{link}" style="color:#2563eb">Open in SeenMesh</a></p>' if link else ""
     body = (n.body or "").replace("\n", "<br>")
     return (f'<div style="font-family:system-ui,sans-serif;max-width:640px">'
             f'<h2 style="margin:0 0 8px">{n.title}</h2><div style="color:#334155">{body}</div>{cta}'
             f'<hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0">'
-            f'<p style="color:#94a3b8;font-size:12px">GrowOS — customer acquisition intelligence</p></div>')
+            f'<p style="color:#94a3b8;font-size:12px">SeenMesh — customer acquisition intelligence</p></div>')

@@ -119,7 +119,7 @@ function ScoreChangeDetails({ change, report }: { change: IndexChange; report: C
       <p className="my-0.5 text-xl font-semibold tabular-nums">{change.previous_score ?? "Unscored"} → {change.score ?? "Unscored"}</p>
       <p className="text-xs">Data coverage {fmtPct(change.previous_coverage, 0)} → {fmtPct(change.coverage, 0)}</p>
       {change.components_available && change.previous_coverage !== change.coverage && <p className="mt-1 text-xs text-muted-foreground">
-        As coverage changes, GrowOS redistributes weight among components with data.
+        As coverage changes, SeenMesh redistributes weight among components with data.
       </p>}
     </div>
     <section>

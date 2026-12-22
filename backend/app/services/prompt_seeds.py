@@ -24,7 +24,9 @@ from app.intelligence import data as D
 from app.models import Domain, Brand
 from app.services.content_studio import parse_json, pick_generator
 from app.services.keyword_seeds import site_context
+from app.services.policy import reserve
 from app.services.providers import build_adapter, record_usage, usage_tokens
+from app.services.usage import BudgetExceeded
 
 AI_OPERATION = "prompt_suggest"
 # Wording that gives the intent away. Checked in order, so the most specific pattern wins.
@@ -57,7 +59,7 @@ def _prompt_row(text: Any, source: str, topic: str | None = None) -> dict[str, A
 
 
 def paa_prompts(ctx_db: Session, brand: Brand, adapter: Any, seeds: list[str], budget: int,
-                known: set[str]) -> tuple[list[dict[str, Any]], int, dict[str, str]]:
+                known: set[str], *, job_id: uuid.UUID | None = None) -> tuple[list[dict[str, Any]], int, dict[str, str]]:
     """One SERP read per seed, returning its People Also Ask questions. Spends at most `budget` searches."""
     out: list[dict[str, Any]] = []
     spent, failures = 0, {}
@@ -66,9 +68,13 @@ def paa_prompts(ctx_db: Session, brand: Brand, adapter: Any, seeds: list[str], b
         if spent >= budget:
             break
         try:
-            result = adapter.collect_serp_ideas({"seed": seed})
+            with reserve(ctx_db, "provider_requests", 1, brand_id=getattr(brand, "id", None),
+                         job_id=job_id, operation="serp_questions"):
+                result = adapter.collect_serp_ideas({"seed": seed})
             spent += int(result.meta.get("searches") or 1)
             questions = adapter.normalize_questions(result)
+        except BudgetExceeded:
+            raise
         except Exception as exc:  # noqa: BLE001 — one dead seed must not lose the others
             failures[seed] = str(exc)[:200]
             continue
@@ -115,7 +121,8 @@ def ai_prompts(db: Session, brand: Brand, domains: list[Domain], want: int, know
     if not ctx["titles"] and not ctx["homepage_text"]:
         return [], {"provider": conn.provider_key, "skipped": "could not read the website"}
     competitors = [c.name for c in D.competitors(db, brand.id)][:8]
-    turn = adapter.chat(_ai_messages(brand, domains, ctx, want, known, competitors))  # type: ignore[attr-defined]
+    with reserve(db, "ai_calls", 1, brand_id=brand.id, job_id=job_id, operation=AI_OPERATION):
+        turn = adapter.chat(_ai_messages(brand, domains, ctx, want, known, competitors))  # type: ignore[attr-defined]
     payload = parse_json(turn.text or "")
     tin, tout = usage_tokens(turn.usage)
     model = adapter.config.get("analysis_model") or adapter.config.get("model")

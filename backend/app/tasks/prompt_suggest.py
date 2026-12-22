@@ -9,6 +9,7 @@ from app.adapters.base import ProviderError
 from app.adapters.search_data.common import clean_keyword
 from app.models import Domain, Keyword, Brand, PromptDefinition
 from app.services import prompt_seeds as S
+from app.services.policy import get_policy
 from app.services.providers import ProviderNotConfigured
 from app.services.usage import BudgetExceeded, check_budget
 from app.tasks.context import TaskContext
@@ -33,6 +34,8 @@ def suggest_prompts(ctx: TaskContext) -> dict[str, Any]:
     limit = max(1, min(int(ctx.params.get("limit") or 20), 100))
     use_ai = ctx.params.get("use_ai", True)
     budget = max(1, int(ctx.params.get("max_searches") or 8))
+    if get_policy(ctx.db) is not None:
+        budget = min(8, budget)
     known = {p.text for p in ctx.db.scalars(select(PromptDefinition).where(
         PromptDefinition.brand_id == brand.id)).all()}
 
@@ -50,7 +53,7 @@ def suggest_prompts(ctx: TaskContext) -> dict[str, Any]:
         if provider:
             ctx.progress(20, f"People Also Ask for {len(seeds)} keyword(s)")
             adapter, conn = get_adapter(ctx.db, brand.id, provider)
-            paa, spent, failures = S.paa_prompts(ctx.db, brand, adapter, seeds, budget, known)
+            paa, spent, failures = S.paa_prompts(ctx.db, brand, adapter, seeds, budget, known, job_id=ctx.job.id)
             if spent:
                 from app.services.providers import record_usage
                 record_usage(ctx.db, brand_id=brand.id, provider_key=provider, operation="serp_questions",
@@ -73,7 +76,7 @@ def suggest_prompts(ctx: TaskContext) -> dict[str, Any]:
             ai_meta = {"skipped": str(exc)[:300]}
 
     ctx.progress(85, f"Storing {len(found)} prompt(s)")
-    ctx.save_artifact("growos", "prompt_suggestions", found,
+    ctx.save_artifact("seenmesh", "prompt_suggestions", found,
                       meta={"seeds": seeds, "searches": spent, "provider": provider, "ai": ai_meta})
     for row in found:
         ctx.db.add(PromptDefinition(brand_id=brand.id, text=row["text"], intent=row["intent"],

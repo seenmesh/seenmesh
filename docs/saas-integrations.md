@@ -2,14 +2,14 @@
 
 ## Proposed experience
 
-After signup, a customer adds a brand and its website. The account immediately has the public research, AI, and crawling capabilities GrowOS includes in its plan. The account administrator visits Integrations to connect private data or change a default. Account settings apply to every brand in that account. Website-to-property mappings stay specific to each website.
+After signup, a customer adds a brand and its website. The account immediately has the public research, AI, and crawling capabilities SeenMesh includes in its plan. The account administrator visits Integrations to connect private data or change a default. Account settings apply to every brand in that account. Website-to-property mappings stay specific to each website.
 
-| Integration | GrowOS supplies | Account administrator controls |
+| Integration | SeenMesh supplies | Account administrator controls |
 | --- | --- | --- |
 | SerpApi, DataForSEO | A vendor credential and default configurations for included services | Optional vendor credential, enabled services, search depth, location, and other supported settings |
 | AI analyst and visibility sampling | An approved provider, model, and usage allowance | Optional provider key, choice of approved model, sampling settings within plan limits |
 | Site crawler, PageSpeed, CrUX | Runtime, supported API credentials, crawl defaults | Crawl depth, page count, and collection frequency within platform limits |
-| GA4 and Google Search Console | GrowOS Google OAuth application and callback | Authorize Google access, select properties, map websites, reconnect, or disconnect |
+| GA4 and Google Search Console | SeenMesh Google OAuth application and callback | Authorize Google access, select properties, map websites, reconnect, or disconnect |
 | Bing Webmaster | Connector and collection jobs | Supply a credential for the account's verified sites and map each website |
 | RSS and custom endpoints | Fetching and scheduling | Feed URLs, endpoints, and any credentials required to read them |
 
@@ -17,7 +17,7 @@ Offer a vendor's paid data through the platform when the platform's vendor agree
 
 ## Two administration screens
 
-**Platform → Integrations** is available to explicitly designated GrowOS operators. For each vendor, the operator configures credentials, included capabilities, default values, allowed overrides, plan limits, and availability. A user who owns a personal account or administers a customer account has no platform privileges.
+**Platform → Integrations** is available to explicitly designated SeenMesh operators. For each vendor, the operator configures credentials, included capabilities, default values, allowed overrides, plan limits, and availability. A user who owns a personal account or administers a customer account has no platform privileges.
 
 **Account → Integrations** stays the account-level integrations page. Each catalog item remains visible with its effective source, health, and relevant action. Show **Included** with **Configure** for a managed service, **Connect Google** for an unconnected Google service, and **Using your key** when an account supplies credentials. Show configuration status separately from connection health so an inherited service is not labeled verified merely because the platform has a key.
 
@@ -38,7 +38,7 @@ Store platform credentials in a server-side secret store. Store references and v
 
 Use one backend resolver for the Integrations page, connection tests, chat, and collection jobs. Given an authenticated account and capability, it checks platform availability, plan entitlement, and account enablement. For each permitted setting, use the account override if present, otherwise the platform value, otherwise the adapter default. Zero and false are explicit values. Validate the effective configuration against current plan and operational limits. Resolve the credential bundle independently. Private-data connectors always require that account's grant. A custom endpoint requires its own credential and can never receive a platform secret.
 
-For example, GrowOS could supply a DataForSEO login and a default result limit of 50. An account could set its limit to 20 while continuing to use the platform login. Rotating that login would take effect for the account's next job. If the customer later supplies their own login, resetting the limit would leave their login in use. If their login fails, show **Needs attention** and pause affected calls until they fix it or explicitly restore platform credentials.
+For example, SeenMesh could supply a DataForSEO login and a default result limit of 50. An account could set its limit to 20 while continuing to use the platform login. Rotating that login would take effect for the account's next job. If the customer later supplies their own login, resetting the limit would leave their login in use. If their login fails, show **Needs attention** and pause affected calls until they fix it or explicitly restore platform credentials.
 
 ## Usage and rollout
 

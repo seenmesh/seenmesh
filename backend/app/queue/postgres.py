@@ -5,10 +5,13 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select, update, text
+from sqlalchemy import func, select, update, text
 from sqlalchemy.orm import Session
 
-from app.models import CollectionJob, JobLog
+from app.models import Brand, CollectionJob, JobLog
+from app.services.policy import charge_job, lock_account
+from app.services.policy_jobs import check_job, check_scheduled_dispatch
+from app.services.usage import BudgetExceeded
 from app.queue.base import TaskQueue
 
 ACTIVE_STATUSES = ("queued", "running")
@@ -19,6 +22,10 @@ class PostgresTaskQueue(TaskQueue):
                 idempotency_key: str | None = None, priority: int = 100, max_attempts: int = 3,
                 scheduled_at: datetime | None = None, triggered_by: str = "user",
                 run_id: uuid.UUID | None = None, run_label: str | None = None) -> CollectionJob:
+        policy = check_job(db, brand_id, task_type, params)
+        if policy and triggered_by == "schedule":
+            # Protect enqueue against another scheduler tick even for a long-running task.
+            idempotency_key = ":".join(idempotency_key.split(":")[:2])
         if idempotency_key:
             existing = db.scalar(select(CollectionJob).where(CollectionJob.idempotency_key == idempotency_key))
             if existing is not None:
@@ -59,6 +66,25 @@ class PostgresTaskQueue(TaskQueue):
         job = db.scalar(stmt)
         if job is None:
             return None
+        account = db.info.get("tenant_id") or db.info.get("account_id")
+        if account is None and job.brand_id is not None:
+            account = db.scalar(select(Brand.account_id).where(Brand.id == job.brand_id))
+        if account:
+            db.info["account_id"] = account
+            try:
+                policy = check_job(db, job.brand_id, job.task_type, job.params, dispatch=True)
+                if policy:
+                    lock_account(db, "jobs")
+                    if job.triggered_by == "schedule":
+                        check_scheduled_dispatch(db, job)
+                    running = db.scalar(select(func.count()).select_from(CollectionJob).where(
+                        CollectionJob.status == "running"))
+                    if running >= policy.limits["concurrent_jobs"]:
+                        return None
+                charge_job(db, job, account)
+            except BudgetExceeded as exc:
+                self.fail(db, job.id, f"BudgetExceeded: {exc}", retry=False)
+                return None
         now = datetime.now(UTC)
         job.status = "running"
         job.worker_id = worker_id
@@ -125,6 +151,7 @@ class PostgresTaskQueue(TaskQueue):
         job = db.get(CollectionJob, job_id)
         if job is None or job.status not in ("failed", "cancelled"):
             return False
+        check_job(db, job.brand_id, job.task_type, job.params)
         job.status = "queued"
         job.cancel_requested = False
         job.attempts = 0

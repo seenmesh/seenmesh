@@ -9,7 +9,7 @@ const brands = [brand("mockreal", "MockReal"), brand("audarai", "audarai")];
 
 async function mockApp(page: Page) {
   await page.addInitScript(() => {
-    localStorage.setItem("growos-app", JSON.stringify({
+    localStorage.setItem("seenmesh-app", JSON.stringify({
       state: { token: "test-token", user: { id: "u", name: "Gary", email: "gary@example.com", role: "admin", is_active: true, must_change_password: false }, brandId: "mockreal-id", theme: "light" },
       version: 0,
     }));

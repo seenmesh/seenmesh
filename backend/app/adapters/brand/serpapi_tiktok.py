@@ -11,7 +11,7 @@ per connection instead.
 What that means in practice: a video only becomes a BrandMention if the brand or a competitor is named in its
 description or hashtags, exactly as for every other source. Harvesting a category page and keeping only the videos
 that name someone you track is a thin filter, so expect few rows — the value is that those rows are ones nothing
-else in GrowOS can see, on a platform where a single video moves demand.
+else in SeenMesh can see, on a platform where a single video moves demand.
 """
 from __future__ import annotations
 

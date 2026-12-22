@@ -92,12 +92,14 @@ class GoogleSearchConsoleAdapter(ProviderAdapter):
         headers = self._headers()
         rows: list[dict[str, Any]] = []
         start_row = 0
+        retries = 0
         while True:
             body = {"startDate": start.isoformat(), "endDate": end.isoformat(), "dimensions": dims,
                     "rowLimit": row_limit, "startRow": start_row, "dataState": "all"}
             resp = httpx.post(f"{API_V1}/sites/{_enc(prop)}/searchAnalytics/query",
                               headers=headers, json=body, timeout=120)
-            if resp.status_code == 429:
+            if resp.status_code == 429 and retries < 2:
+                retries += 1
                 time.sleep(5)
                 continue
             if resp.status_code != 200:

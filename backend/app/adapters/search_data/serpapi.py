@@ -158,6 +158,11 @@ class SerpApiSearchDataAdapter(SerpApiSerpBase):
     def _engine_summary(self) -> str:
         return f"engine {self.config.get('engine')}"
 
+    def estimate_usage(self, request: dict[str, Any]) -> UsageEstimate:
+        if request.get("keyword") and self.config.get("engine") == "google" and self.config.get("ai_overview"):
+            return UsageEstimate(requests=2, note="One SERP and up to one follow-up AI Overview search")
+        return super().estimate_usage(request)
+
     # ---------------------------------------------------------------- live rank for one keyword
     def collect_rank(self, request: dict[str, Any]) -> CollectResult:
         keyword = request["keyword"]

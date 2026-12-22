@@ -155,6 +155,7 @@ def inspect_pages(urls: list[str], inspector: str, renderer: Renderer | None = N
     errors: list[dict[str, str]] = []
     clean = 0
     rendered = 0
+    render_attempts = 0
     skipped_unrendered = 0
     for url in urls:
         try:
@@ -167,7 +168,8 @@ def inspect_pages(urls: list[str], inspector: str, renderer: Renderer | None = N
             continue
         html = resp.text
         if cfg["dom"] and looks_unrendered(html):
-            if renderer is not None and rendered < render_budget:
+            if renderer is not None and render_attempts < render_budget:
+                render_attempts += 1  # A failed request may still be billed.
                 try:
                     html = renderer(resp.final_url)
                     rendered += 1

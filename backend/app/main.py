@@ -1,4 +1,4 @@
-"""GrowOS API."""
+"""SeenMesh API."""
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
@@ -14,6 +14,7 @@ from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
 from app.core.ratelimit import RateLimiter
 from app.services.providers import ProviderNotConfigured
+from app.services.usage import BudgetExceeded
 
 settings = get_settings()
 configure_logging(settings.log_level, json_output=settings.app_env != "development")
@@ -25,7 +26,7 @@ async def lifespan(application: FastAPI):
         from app.core.tenancy import verify_shared_database
         verify_shared_database()
         if not application.state.hosted_identity and (not settings.cloud_client_id or not settings.cloud_client_secret):
-            raise RuntimeError("Shared GrowOS requires cloud authentication")
+            raise RuntimeError("Shared SeenMesh requires cloud authentication")
     else:
         bootstrap_admin()
     yield
@@ -69,6 +70,10 @@ async def provider_not_configured(_: Request, exc: ProviderNotConfigured):
     return JSONResponse({"detail": str(exc), "code": "provider_not_configured"}, status_code=409)
 
 
+async def budget_exceeded(_: Request, exc: BudgetExceeded):
+    return JSONResponse({"detail": str(exc), "code": "allowance_exceeded"}, status_code=429)
+
+
 def meta():
     """Tells the UI which sign-in mode to show. Never leaks whether a specific account exists."""
     from sqlalchemy import func, select
@@ -80,14 +85,14 @@ def meta():
             users_exist = bool(db.scalar(select(func.count()).select_from(User)))
     except Exception:  # noqa: BLE001 — database not ready yet
         users_exist = False
-    return {"name": "GrowOS", "version": "0.1.0", "auth_required": True,
+    return {"name": "SeenMesh", "version": "0.1.0", "auth_required": True,
             "auth_mode": "users" if users_exist else "token", "users_exist": users_exist,
             "public_signup_enabled": settings.public_signup_enabled, "cloud_login_enabled": settings.identity_mode == "directory" or bool(settings.cloud_client_id),
             "google_login_enabled": settings.google_login_enabled}
 
 
 def create_app(identity_router: APIRouter = standalone_identity, principal=None) -> FastAPI:
-    app = FastAPI(title="GrowOS API", version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json",
+    app = FastAPI(title="SeenMesh API", version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json",
                   redoc_url=None, lifespan=lifespan)
     if settings.identity_mode == "directory" and principal is None:
         if not settings.shared_cloud or not (settings.cloud_identity_namespace or settings.cloud_issuer):
@@ -105,6 +110,7 @@ def create_app(identity_router: APIRouter = standalone_identity, principal=None)
         app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list, allow_methods=["*"], allow_headers=["*"])
     app.middleware("http")(rate_limit)
     app.exception_handler(ProviderNotConfigured)(provider_not_configured)
+    app.exception_handler(BudgetExceeded)(budget_exceeded)
     app.get("/api/meta")(meta)
     app.include_router(build_router(identity_router))
     if principal is not None:

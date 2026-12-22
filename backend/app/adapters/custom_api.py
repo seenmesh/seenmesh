@@ -51,7 +51,7 @@ class CustomAPIAdapter(ProviderAdapter):
     category: ClassVar[str] = "brand"
     vendor: ClassVar[str] = "Custom JSON API"
     display_name: ClassVar[str] = "Custom JSON API"
-    description: ClassVar[str] = ("Point GrowOS at any JSON HTTP endpoint — an Apify dataset, a RapidAPI endpoint, "
+    description: ClassVar[str] = ("Point SeenMesh at any JSON HTTP endpoint — an Apify dataset, a RapidAPI endpoint, "
                                   "your own aggregator — and map its fields. Choose what the endpoint returns and "
                                   "the form asks for the rest. You are responsible for the source's terms.")
     docs_url: ClassVar[str] = ""

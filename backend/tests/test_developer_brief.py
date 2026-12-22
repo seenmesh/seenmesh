@@ -23,7 +23,7 @@ def test_membership_follows_the_rule_that_produced_the_item():
     assert is_developer_item(item("signal:og"))
     assert is_developer_item(item("robots:ai_crawlers"))
     assert is_developer_item(item("business:favicon", section="business"))
-    # content, analytics configuration and GrowOS settings are not code changes
+    # content, analytics configuration and SeenMesh settings are not code changes
     assert not is_developer_item(item("gsc:low_ctr"))
     assert not is_developer_item(item("analytics:no_conversion_event"))
     assert not is_developer_item(item("crawl:limit"))
@@ -37,7 +37,7 @@ def test_task_lists_every_affected_page_and_a_done_condition():
                                                                        {"url": "https://x.com/b|c", "detail": "Missing <title>", "length": 0}]})
     md = render_task(i, 1)
     assert md.startswith("### 1. Add page titles to 3 page(s)")
-    assert "GrowOS task #1" in md
+    assert "SeenMesh task #1" in md
     assert "1. Write a unique title" in md
     assert "| https://x.com/a | Missing <title> |" in md
     assert "https://x.com/b\\|c" in md                          # pipes cannot break the table

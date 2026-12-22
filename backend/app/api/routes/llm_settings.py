@@ -17,6 +17,7 @@ from app.adapters.base import ProviderError
 from app.adapters.registry import get_adapter_class
 from app.core.config import get_settings
 from app.core.db import get_db
+from app.services.policy import reserve
 from app.core.secrets import decrypt_credentials
 from app.intelligence.analyst import ANALYST_PROVIDERS
 from app.models import ProviderConnection
@@ -142,7 +143,8 @@ def model_catalog(source: str, refresh: bool = False, db: Session = Depends(get_
     if cached is not None and cached.models and not refresh:
         return cached.models
     try:
-        models = list_models(adapter)
+        with reserve(db, "provider_requests", 1, operation="model_discovery"):
+            models = list_models(adapter)
     except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError, ProviderError):
         raise HTTPException(502, "Could not load models from this provider. Check its credentials or enter a model ID.") from None
     if cached is None:

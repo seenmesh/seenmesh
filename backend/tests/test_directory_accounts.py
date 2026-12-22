@@ -46,7 +46,7 @@ def test_directory_account_switch_survives_new_clients(monkeypatch):
     assert owner.get("/api/auth/cloud/context").status_code == 401
     _, shared = signup(owner)
     name, personal = signup(guest)
-    marker = {"X-Auth-Token": "growos-cloud-session:" + shared}
+    marker = {"X-Auth-Token": "seenmesh-cloud-session:" + shared}
     assert guest.post("/api/auth/cloud/select", headers=marker).status_code == 404
     assert (
         submit(owner, f"/console/{shared}/members/", username=name).status_code == 303
@@ -57,7 +57,7 @@ def test_directory_account_switch_survives_new_clients(monkeypatch):
     assert returning.get("/api/auth/cloud/context").json()["account_id"] == shared
     assert returning.get("/dashboard").headers["location"] == "/"
     assert returning.get("/api/brands").status_code == 401
-    old_tab = {"X-Auth-Token": "growos-cloud-session:" + personal}
+    old_tab = {"X-Auth-Token": "seenmesh-cloud-session:" + personal}
     assert returning.get("/api/brands", headers=old_tab).status_code == 200
     assert returning.get("/api/auth/cloud/context").json()["account_id"] == shared
     assert set(

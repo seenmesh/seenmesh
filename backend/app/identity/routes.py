@@ -193,6 +193,7 @@ def signup(
         confirmation=password2,
         create_account=create_account,
     )
+    request.state.signup_method = "email"
     return new_session(request, db, user, target_for(account, next))
 
 
@@ -341,6 +342,7 @@ def google_callback(request: Request, state: str, code: str = "", db=Depends(dat
             ).fetchone():
                 name = email[:120] + "-" + secrets.token_hex(6)
             user = create_user(db, name, email, "!")
+            request.state.signup_method = "google"
             landing(db, user)
         try:
             db.execute(

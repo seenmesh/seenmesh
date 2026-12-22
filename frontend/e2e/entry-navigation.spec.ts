@@ -20,8 +20,8 @@ async function mockApp(page: Page, options: { empty?: boolean; viewer?: boolean;
   };
   const requests: { path: string; method: string; body: any }[] = [];
   await page.addInitScript(({ user, rememberedId }) => {
-    if (localStorage.getItem("growos-app")) return;
-    localStorage.setItem("growos-app", JSON.stringify({ state: { token: "test-token", user, brandId: rememberedId, theme: "light" }, version: 0 }));
+    if (localStorage.getItem("seenmesh-app")) return;
+    localStorage.setItem("seenmesh-app", JSON.stringify({ state: { token: "test-token", user, brandId: rememberedId, theme: "light" }, version: 0 }));
   }, { user: options.viewer || options.owner || options.role ? person : admin, rememberedId: mockreal.id });
   await page.route("**/api/**", async (route) => {
     const request = route.request();
@@ -38,6 +38,9 @@ async function mockApp(page: Page, options: { empty?: boolean; viewer?: boolean;
       if (method === "PATCH") displayName = body.display_name;
       data = { display_name: displayName };
     }
+    else if (path === "/usage/account") data = {
+      managed: false, enabled: true, limits: {}, used: { brands: brands.length, checks: 37 }, reserved: {}, schedules: {},
+    };
     else if (path === "/auth/me") data = options.viewer || options.owner || options.role ? person : admin;
     else if (path === "/brands") {
       if (method === "POST") {
@@ -86,13 +89,37 @@ test("entry pages remain available with no brands", async ({ page }, testInfo) =
   await expect(page.getByRole("heading", { name: "Brands", exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("empty.png") });
   await expect(page.getByText("No brands yet")).toBeVisible();
-  await expect(page.locator("aside nav").getByRole("link")).toHaveText(["Brands", "Connections", "Providers", "Members", "Account"]);
+  await expect(page.locator("aside nav").getByRole("link")).toHaveText(["Brands", "Connections", "Providers", "Team", "Account"]);
   await expect(page.getByRole("button", { name: "Add" })).toBeVisible();
-  await page.getByRole("link", { name: "Members", exact: true }).click();
+  await page.getByRole("link", { name: "Team", exact: true }).click();
   await expect(page.getByRole("heading", { name: /^Team/ })).toBeVisible();
   await page.getByRole("link", { name: "Account", exact: true }).click();
   await expect(page.getByRole("heading", { name: /^Account/, level: 1 })).toBeVisible();
+  const checks = page.getByText("AI visibility checks", { exact: true }).locator("..");
+  await expect(checks.locator("dd")).toHaveText("37");
+  await expect(page.getByRole("link", { name: "Billing" })).toHaveCount(0);
   expect(requests.filter((r) => r.path.startsWith("/brands/"))).toEqual([]);
+});
+
+test("a brand token budget is preserved until an explicit zero removes it", async ({ page }) => {
+  const requests = await mockApp(page);
+  await page.route("**/api/brands/mockreal-id/usage", route => route.fulfill({ json: {
+    tokens_this_month: 250, budget: requests.some(r => r.method === "PUT") ? 0 : 5000,
+  } }));
+  await page.goto("/brand/mockreal/settings");
+  const budget = page.getByLabel("Monthly brand token budget");
+  const save = budget.locator("xpath=ancestor::form").getByRole("button", { name: "Save" });
+  await expect(budget).toHaveValue("5000");
+  await expect(save).toBeDisabled();
+  await budget.fill("");
+  await expect(save).toBeDisabled();
+  await budget.fill("0");
+  await save.click();
+  await expect(page.getByText("Budget saved")).toBeVisible();
+  expect(requests.filter(r => r.method === "PUT")).toEqual([{
+    path: "/brands/mockreal-id/usage/budget", method: "PUT", body: { monthly_token_budget: 0 },
+  }]);
+  await expect(budget).toHaveValue("0");
 });
 
 test("old results bookmarks open the same brand’s Growth Plan", async ({ page }) => {
@@ -432,7 +459,7 @@ test("selecting and switching brands uses the slug and keeps links scoped", asyn
   await domain.click();
   await expect(page).toHaveURL(/\/brand\/mockreal\/overview$/);
   await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Members", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Team", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Full plan", exact: true })).toHaveAttribute("href", "/brand/mockreal/plan");
   await expect(page.getByRole("link", { name: "Settings", exact: true }).first()).toHaveAttribute("href", "/brand/mockreal/settings");
   await page.getByRole("button", { name: "SEO Performance" }).click();
@@ -714,7 +741,7 @@ test("mobile logo button returns to entry navigation", async ({ page }, testInfo
   await page.locator("header").getByRole("link", { name: "Back to brands" }).click();
   await expect(page.getByRole("heading", { name: "Brands", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Open menu" }).click();
-  await page.getByRole("link", { name: "Members", exact: true }).click();
+  await page.getByRole("link", { name: "Team", exact: true }).click();
   await expect(page.getByRole("heading", { name: /^Team/ })).toBeVisible();
   await expect.poll(() => page.locator("aside").evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -880,7 +907,7 @@ test("The up arrow follows the logo and the Run icon sits at the right of Jobs o
     }
     const sidebar = page.locator("aside");
     const home = sidebar.getByRole("link", { name: "Back to brands", exact: true });
-    const logo = sidebar.getByRole("link", { name: "GrowOS", exact: true });
+    const logo = sidebar.getByRole("link", { name: "Seenmesh", exact: true });
     const run = sidebar.getByRole("button", { name: "Run", exact: true });
     const status = sidebar.getByRole("status", { name: "Worker status" });
     await expect(status).toHaveCount(0);
@@ -1135,13 +1162,13 @@ test("account administrators choose a website's Google connection and the shared
     { key: "google_analytics_4", display_name: "Google Analytics 4" },
   ];
   await page.route("**/api/integrations/providers", route => route.fulfill({ json: { providers: connectionProviders.map(p => ({ ...p, requires_connection: true, credential_fields: [{ key: "service_account_json", label: "Service account JSON", help: "" }, { key: "client_secret", label: "OAuth client secret" }], config_fields: [] })) } }));
-  await page.route("**/api/integrations/connections", route => route.fulfill({ json: [{ id: "ga-grant", google_grant_id: "grant-one", provider_key: "google_analytics_4", provider_account_id: "118000000000415", display_name: "Google Analytics 4",
+  await page.route("**/api/integrations/connections", route => route.fulfill({ json: [{ id: "ga-grant", provider_key: "google_analytics_4", provider_account_id: "118000000000415", display_name: "Google Analytics 4",
     is_enabled: true, status: "healthy", config: { auth_mode: "oauth" }, credential_preview: {} }, ...options.map(o => ({
     id: o.connection_id, provider_key: "google_search_console", display_name: o.connection_name, provider_account_id: o.connection_id === "grant-one" ? "118000000000415" : "987654321012345",
     is_enabled: true, status: "healthy", config: { auth_mode: o.connection_id === "grant-one" ? "oauth" : "service_account" }, credential_preview: {},
   }))] }));
   await page.goto("/connections");
-  const analyticsLogins = page.getByRole("list", { name: "Google GA4 & Search Console connections" });
+  const analyticsLogins = page.getByRole("list", { name: "Google Search Console connections" });
   const loginId = analyticsLogins.getByText("11800...00415", { exact: true });
   await loginId.hover();
   await expect(page.getByRole("tooltip")).toHaveText("118000000000415");
@@ -1151,14 +1178,25 @@ test("account administrators choose a website's Google connection and the shared
   await expect(analyticsLogins).not.toContainText("456");
   await expect(page.getByRole("table").getByRole("link", { name: "MockReal", exact: true })).toHaveAttribute("href", "https://mockreal.com");
   const property = page.getByRole("combobox", { name: "Search Console property for mockreal.com" });
-  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Google GA4 & Search Console", "Bing Webmaster Tools"]);
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Google Search Console", "Google Analytics 4", "Bing Webmaster Tools"]);
   for (const heading of await page.getByRole("heading", { level: 2 }).all()) {
-    await expect(heading.locator("img")).toHaveAttribute("src", /^\/assets\/logos\/dashboard-icons\/(google|microsoft-bing)\.svg$/);
+    await expect(heading.locator("img")).toHaveAttribute("src", /^\/assets\/logos\/dashboard-icons\/(google-search-console|google-analytics|microsoft-bing)\.svg$/);
     await expect.poll(() => heading.locator("img").evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
     const fillsHeading = await heading.evaluate(el => Math.abs(el.firstElementChild!.getBoundingClientRect().width - el.clientWidth) < 1);
     expect(fillsHeading).toBe(true);
   }
-  const accounts = page.getByRole("heading", { name: "Google GA4 & Search Console", exact: true }).locator("..");
+  for (const [name, link] of [["Google Search Console", "Search Console API"], ["Google Analytics 4", "Analytics Admin API"], ["Bing Webmaster Tools", "Bing Webmaster Tools"]]) {
+    const help = page.getByRole("button", { name: `${name} setup steps` });
+    const popup = page.getByRole("dialog", { name: `${name} setup steps` });
+    const setupLink = popup.getByRole("link", { name: link, exact: true });
+    await expect(help).toHaveAttribute("aria-expanded", "false");
+    await help.click();
+    await expect(setupLink).toBeVisible();
+    await setupLink.press("Escape");
+    await expect(popup).toBeHidden();
+    await expect(help).toBeFocused();
+  }
+  const accounts = page.getByRole("heading", { name: "Google Search Console", exact: true }).locator("../..");
   await expect(accounts.getByRole("listitem").first()).toContainText("11800...00415");
   await expect(accounts).toContainText("98765...12345");
   await expect(accounts.getByText("OAuth", { exact: true })).toBeVisible();
@@ -1172,8 +1210,8 @@ test("account administrators choose a website's Google connection and the shared
   await expect(page.getByRole("combobox").first()).toHaveAccessibleName("Analytics property for mockreal.com");
   const serviceKey = JSON.stringify({ type: "service_account", client_email: "service@example.test", private_key: "test-only", token_uri: "https://oauth2.googleapis.com/token" });
   {
-    const key = "google_search_console", name = "Google GA4 & Search Console";
-    const card = page.getByRole("heading", { name, exact: true }).locator("..");
+    const key = "google_search_console", name = "Google Search Console";
+    const card = page.getByRole("heading", { name, exact: true }).locator("../..");
     await card.getByRole("button", { name: "Add", exact: true }).click();
     const modal = page.getByRole("dialog", { name: `Add ${name}` });
     await expect(modal.getByRole("textbox")).toHaveCount(1);
@@ -1185,7 +1223,7 @@ test("account administrators choose a website's Google connection and the shared
       return route.fulfill({ json: { ok: true, message: "Access verified" } });
     });
     await modal.getByRole("button", { name: "Test", exact: true }).click();
-    await expect(modal.getByRole("status")).toHaveText("Access verified Access verified");
+    await expect(modal.getByRole("status")).toHaveText("Access verified");
     const created = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/api/integrations/connections"));
     await modal.getByRole("button", { name: "Save" }).click();
     expect((await created).postDataJSON()).toEqual({ provider_key: key, config: { auth_mode: "service_account" }, credentials: { service_account_json: serviceKey } });
@@ -1813,7 +1851,7 @@ test("Bing supports separate accounts and opens OAuth in a new tab", async ({ pa
   const refreshed = page.waitForRequest(req => req.url().endsWith("/api/integrations/connections"));
   await tab.goto(new URL("/connections?connected=bing_webmaster", page.url()).href, { waitUntil: "commit" });
   await Promise.all([closed, refreshed]);
-  await expect(page.getByText("Connected bing webmaster.")).toBeVisible();
+  await expect(page.getByText("Connected Bing Webmaster Tools.")).toBeVisible();
 });
 
 test("audit score header filters and sorts independently and recovers from no matches", async ({ page }) => {

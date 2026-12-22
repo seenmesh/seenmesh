@@ -13,10 +13,10 @@ Full MCP client support, removed 2026-11-04. It contained:
 
 **Why it was removed.** MCP ingestion duplicated the `custom_*` adapters (both need the same field mapping) and
 the servers worth ingesting from ship as stdio, which this never supported. MCP analyst tools worked, but produced
-no stored rows — nothing for the scorecard, plan rules or charts to use. GrowOS is a data platform; a feature that
+no stored rows — nothing for the scorecard, plan rules or charts to use. SeenMesh is a data platform; a feature that
 accumulates no data does not fit it.
 
-**If MCP comes back**, the direction worth building is the opposite one: GrowOS *as* an MCP server, so agents can
+**If MCP comes back**, the direction worth building is the opposite one: SeenMesh *as* an MCP server, so agents can
 read the scorecard, plan and findings. `intelligence/tools.py` already defines 9 validated tools that would be most
 of that work; the missing piece is per-token brand scoping.
 

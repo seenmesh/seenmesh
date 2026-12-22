@@ -1,3 +1,4 @@
+import { trackBrandCreated } from "@/lib/analytics";
 import { LocaleSelect } from "@/components/LocaleSelect";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -7,17 +8,21 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAppStore } from "@/store/app";
-import { ErrorBox } from "@/components/ui/misc";
+import { ErrorBox, Loading, usePageTitle } from "@/components/ui/misc";
 import { brandPath } from "@/hooks/useBrand";
 import { LogoFileInput, uploadBrandLogo } from "@/components/BrandLogo";
+import { remaining, useAccountUsage } from "@/hooks/useAccountUsage";
+import { AccountUsageNotice } from "@/edition";
 
 export function Setup() {
+  usePageTitle("Create a brand");
   const [form, setForm] = useState({ brand_name: "", brand_aliases: "", website: "", description: "", default_country: "US", default_language: "en" });
   const [logo, setLogo] = useState<File | null>(null);
   const [createdBrand, setCreatedBrand] = useState<Brand | null>(null);
   const [websiteAdded, setWebsiteAdded] = useState(false);
   const setBrandId = useAppStore((s) => s.setBrandId);
   const qc = useQueryClient();
+  const { data: usage, isLoading, error } = useAccountUsage();
   const navigate = useNavigate();
   const create = useMutation({
     mutationFn: async () => {
@@ -30,6 +35,8 @@ export function Setup() {
         ? await api.patch<Brand>(`/brands/${createdBrand.id}`, details)
         : await api.post<Brand>("/brands", details);
       setCreatedBrand(p);
+      void qc.invalidateQueries({ queryKey: ["account-usage"] });
+      if (!createdBrand) trackBrandCreated();
       if (form.website.trim() && !websiteAdded) {
         await api.post<Domain>(`/brands/${p.id}/domains`, { url: form.website.trim(), role: "primary", use_favicon: !logo });
         setWebsiteAdded(true);
@@ -47,7 +54,11 @@ export function Setup() {
           <CardTitle>Create a brand</CardTitle>
         </CardHeader>
         <CardContent>
-          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
+          {!createdBrand && isLoading ? <Loading /> :
+            !createdBrand && (error || (usage && (!usage.enabled || remaining(usage, "brands") === 0))) ? <>
+            <AccountUsageNotice scope="brands" />
+            <Button type="button" variant="outline" onClick={() => navigate("/")}>Back to brands</Button>
+          </> : <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
             <Field label="Name"><Input required value={form.brand_name} onChange={set("brand_name")} placeholder="Acme Inc" /></Field>
             <Field label="Website URL"><Input value={form.website} onChange={set("website")} placeholder="https://www.example.com" /></Field>
             <Field label="Logo (optional)" help="Leave empty to use the website’s favicon."><LogoFileInput value={logo} onChange={setLogo} disabled={create.isPending} /></Field>
@@ -61,7 +72,7 @@ export function Setup() {
             {createdBrand && create.isError && <p className="text-sm text-muted-foreground">Your brand is saved. Fix the issue above and finish setup, or return to Brands.</p>}
             <Button type="submit" className="w-full" disabled={create.isPending}>{createdBrand ? "Finish setup" : "Create"}</Button>
             <Button type="button" variant="ghost" className="w-full" onClick={() => navigate("/")}>Back to brands</Button>
-          </form>
+          </form>}
         </CardContent>
       </Card>
     </div>

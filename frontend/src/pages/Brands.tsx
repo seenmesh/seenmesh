@@ -30,6 +30,7 @@ export function BrandsPage() {
       ]} actions={manageable.length ? [{
         label: "Delete brands and their data", confirm: true, allowed: b => manageable.includes(b), run: async b => {
           await api.delete(`/brands/${b.id}`);
+          void qc.invalidateQueries({ queryKey: ["account-usage"] });
           await qc.invalidateQueries({ queryKey: ["brands"] });
         },
       }] : []} /></div>}

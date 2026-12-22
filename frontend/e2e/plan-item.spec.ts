@@ -6,7 +6,7 @@ test("every plan item opens without a render error", async ({ page, request }) =
   const token = process.env.E2E_TOKEN;
   if (!token) test.skip(true, "needs E2E_TOKEN");
   await page.addInitScript((t) => {
-    localStorage.setItem("growos-app", JSON.stringify({ state: { token: t, user: null, brandId: null, theme: "light" }, version: 0 }));
+    localStorage.setItem("seenmesh-app", JSON.stringify({ state: { token: t, user: null, brandId: null, theme: "light" }, version: 0 }));
   }, token);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));

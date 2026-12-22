@@ -83,6 +83,9 @@ def env_credential_vars(provider_key: str, account_id=None) -> dict[str, str]:
     if account_id not in (None, INITIAL_ACCOUNT):
         return {}
     s = get_settings()
+    # Shared workers may run jobs for any tenant. Only use credentials owned by that tenant.
+    if getattr(s, "shared_cloud", False):
+        return {}
     return {field: var for field, var in ENV_CREDENTIALS.get(provider_key, {}).items()
             if getattr(s, var.lower(), "")}
 
@@ -129,12 +132,6 @@ def is_preferred_analyst(conn) -> bool:
 
 
 def connection_credentials(conn: ProviderConnection) -> dict:
-    # Older linked Google logins retain separate, single-scope grants until consent is renewed.
-    if not conn.credentials_encrypted and getattr(conn, "google_grant_id", None):
-        parent = object_session(conn).get(ProviderConnection, conn.google_grant_id)
-        if parent is None or parent.account_id != conn.account_id or parent.provider_key != "google_search_console":
-            raise ProviderNotConfigured("Google login unavailable.")
-        return decrypt_credentials(parent.credentials_encrypted)
     return decrypt_credentials(conn.credentials_encrypted)
 
 
@@ -145,6 +142,8 @@ def build_adapter(conn: ProviderConnection) -> ProviderAdapter:
         creds = {**creds, **{k: v for k, v in google_client_credentials(creds).items() if v}}
     db = object_session(conn) if isinstance(conn, ProviderConnection) else None
     creds = resolved_credentials(db, cls, conn.account_id, conn.config, creds)
+    if cls.category == "ai" and getattr(get_settings(), "shared_cloud", False) and not creds.get("api_key"):
+        raise ProviderNotConfigured(f"Add your own {cls.display_name} API key under Providers before running this model.")
     config = conn.config or {}
     if getattr(conn, "analysis_model_choice", None):
         config = {**config, "analysis_model": conn.analysis_model_choice}

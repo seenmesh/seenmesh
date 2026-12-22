@@ -9,23 +9,39 @@ from typing import Any
 from app.models import AuditFinding, CrawlRun, Domain, PageSnapshot
 from app.services.ai_crawlers import fetch_and_analyze
 from app.services.page_signals import fetch_signals, serves_brotli, serves_image_format
+from app.services.policy import get_policy, reserve
 from app.services.providers import get_adapter, record_usage
 from app.services.render import RENDER_PROVIDER, get_renderer
+from app.services.usage import BudgetExceeded
 from app.tasks.context import TaskContext
 from app.tasks.registry import task
+
+
+def _crawl_request(ctx: TaskContext, domain: Domain, config: dict[str, Any]) -> dict[str, Any]:
+    fields = ("max_urls", "max_depth", "max_reqs_per_sec", "workers", "timeout", "ignore_robots_txt")
+    request = {"url": domain.base_url, **{k: v for k, v in ctx.params.items() if k in fields}}
+    policy = get_policy(ctx.db)
+    if policy is not None:
+        # Also bound saved provider defaults, which never pass through job parameter validation.
+        if policy.limits["max_crawl_urls"] < 1:
+            raise BudgetExceeded("Crawling is disabled for this account.")
+        ceilings = {"max_urls": policy.limits["max_crawl_urls"], "max_reqs_per_sec": 5, "workers": 3, "timeout": 20}
+        for field, ceiling in ceilings.items():
+            value = int(request.get(field, config.get(field, ceiling)))
+            request[field] = min(value, ceiling) if value > 0 else ceiling
+        request["ignore_robots_txt"] = False
+        request["max_runtime_seconds"] = 900
+    return request
 
 
 @task("crawl_domain", "Crawl a domain and run the technical SEO audit (SiteOne)", queue="crawler")
 def crawl_domain(ctx: TaskContext) -> dict[str, Any]:
     domain = ctx.db.get(Domain, uuid.UUID(ctx.params["domain_id"]))
-    if domain is None:
+    if domain is None or domain.brand_id != ctx.brand_id:
         raise ValueError("Domain not found")
     adapter, conn = get_adapter(ctx.db, ctx.brand_id, "siteone")
-    request = {"url": domain.base_url, **{k: v for k, v in ctx.params.items() if k in ("max_urls", "max_depth", "max_reqs_per_sec", "workers", "timeout", "ignore_robots_txt")}}
-    run = CrawlRun(brand_id=domain.brand_id, domain_id=domain.id, job_id=ctx.job.id, provider_key="siteone",
-                   config={k: v for k, v in request.items()}, started_at=datetime.now(UTC))
-    ctx.db.add(run)
-    ctx.db.commit()
+    request = _crawl_request(ctx, domain, adapter.config)
+    max_urls = int(request.get("max_urls", adapter.config.get("max_urls", 500)))
     ctx.progress(5, f"Crawling {domain.base_url}")
 
     seen = {"n": 0}
@@ -35,11 +51,23 @@ def crawl_domain(ctx: TaskContext) -> dict[str, Any]:
         if seen["n"] % 25 == 0:
             ctx.progress(min(70, 5 + seen["n"] // 5), line[:120])
 
-    request["on_output"] = on_output
-    result = adapter.collect(request)
-    ctx.progress(75, "Crawl finished, normalizing results")
+    with reserve(ctx.db, "crawl_urls", max(0, max_urls), brand_id=domain.brand_id, job_id=ctx.job.id,
+                 operation="crawl", up_to=True) as urls:
+        if urls.amount < max_urls:
+            request["max_urls"] = urls.amount
+        try:
+            run = CrawlRun(brand_id=domain.brand_id, domain_id=domain.id, job_id=ctx.job.id, provider_key="siteone",
+                           config=dict(request), started_at=datetime.now(UTC))
+            ctx.db.add(run)
+            ctx.db.commit()
+        except Exception:
+            urls.settle(0)  # Nothing was handed to the crawler yet.
+            raise
+        result = adapter.collect({**request, "on_output": on_output})
+        normalized = adapter.normalize(result)
+        urls.settle(normalized.total_urls)
+    ctx.progress(75, "Crawl finished, saving results")
     artifact = ctx.save_artifact("siteone", "crawl", result.raw, meta=result.meta)
-    normalized = adapter.normalize(result)
 
     page_ids: dict[str, uuid.UUID] = {}
     for p in normalized.pages:
@@ -69,6 +97,8 @@ def crawl_domain(ctx: TaskContext) -> dict[str, Any]:
     run.summary = normalized.summary
     run.stats = normalized.stats
     run.findings_count = dict(counts)
+    record_usage(ctx.db, brand_id=domain.brand_id, provider_key="siteone", operation="crawl", job_id=ctx.job.id,
+                 units=normalized.total_urls, unit_type="urls", connection_id=conn.id if conn else None)
     ctx.db.commit()
     ctx.progress(88, "Checking key pages for contact, schema and social signals")
     signal_pages = _collect_signals(ctx, domain, run.id)
@@ -79,9 +109,6 @@ def crawl_domain(ctx: TaskContext) -> dict[str, Any]:
     run.stats = {**(run.stats or {}), "ai_crawlers": ai_crawlers}
     ctx.db.commit()
 
-    record_usage(ctx.db, brand_id=domain.brand_id, provider_key="siteone", operation="crawl", job_id=ctx.job.id,
-                 units=normalized.total_urls, unit_type="urls", connection_id=conn.id if conn else None)
-    ctx.db.commit()
     ctx.progress(100, "Done")
     return {"crawl_run_id": str(run.id), "total_urls": run.total_urls, "html_pages": run.html_pages,
             "findings": dict(counts), "overall_score": (normalized.quality_scores.get("overall") or {}).get("score"),
@@ -116,11 +143,13 @@ def _collect_signals(ctx: TaskContext, domain: Domain, run_id: uuid.UUID) -> int
             targets.append(p)
     # Client-rendered pages arrive as empty shells, so the signals below would all read as missing. If an Extract
     # connection exists, those pages (and only those) are re-fetched through it, up to its own page ceiling.
-    renderer, budget = get_renderer(ctx.db, ctx.brand_id)
+    renderer, budget = get_renderer(ctx.db, ctx.brand_id, job_id=ctx.job.id)
     checked = 0
     rendered = 0
     for p in targets[:SIGNAL_PAGE_LIMIT]:
-        sig = fetch_signals(p.url, renderer if rendered < budget else None)
+        sig = fetch_signals(p.url, renderer if budget > 0 else None)
+        if sig.get("rendered") or "render_error" in sig:
+            budget -= 1
         if sig.get("rendered"):
             rendered += 1
         # Compression and modern image formats are server/CDN-wide properties, so one check on the home page settles

@@ -14,7 +14,7 @@ from app.schemas.auth import AccountSettings
 
 def test_self_hosted_organization_name():
     db = Mock(spec=Session)
-    db.get.return_value = Organization(id=1, name="GrowOS")
+    db.get.return_value = Organization(id=1, name="SeenMesh")
     account = uuid4()
     member = Principal(user=User(personal_account_id=account), account_id=account, account_role="admin")
     owner = Principal(user=User(personal_account_id=INITIAL_ACCOUNT), account_id=INITIAL_ACCOUNT)

@@ -17,7 +17,7 @@ async function mockApp(page: Page, options: { active?: number; failCatalog?: boo
   const submitted: string[][] = [];
   let catalogRequests = 0;
   await page.addInitScript((user) => {
-    localStorage.setItem("growos-app", JSON.stringify({ state: { token: "test-token", user, brandId: null, theme: "light" }, version: 0 }));
+    localStorage.setItem("seenmesh-app", JSON.stringify({ state: { token: "test-token", user, brandId: null, theme: "light" }, version: 0 }));
   }, user);
   await page.route("**/api/**", async (route) => {
     const path = new URL(route.request().url()).pathname.replace(/^\/api/, "");
