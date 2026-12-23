@@ -10,6 +10,8 @@ from typing import Any, ClassVar
 
 import httpx
 
+from app.adapters.key_rotation import key_rotation
+
 from app.adapters.backlinks.common import dedupe, dedupe_links, link_row, row
 from app.adapters.base import (Capabilities, CollectResult, ConfigField, CredentialField, HealthResult,
                                ProviderAdapter, ProviderError, UsageEstimate)
@@ -50,7 +52,7 @@ class AhrefsBacklinksAdapter(ProviderAdapter):
 
     def health_check(self) -> HealthResult:
         try:
-            resp = httpx.get(f"{API}/subscription-info/limits-and-usage", headers=self._headers(), timeout=30)
+            resp = httpx.get(f"{API}/subscription-info/limits-and-usage", headers=self._headers(), timeout=30, **key_rotation("ahrefs_api_token", self.credentials.get("api_token")))
             if resp.status_code in (401, 403):
                 return HealthResult(False, f"Ahrefs rejected that token ({resp.status_code})")
             if resp.status_code != 200:
@@ -74,7 +76,7 @@ class AhrefsBacklinksAdapter(ProviderAdapter):
             "order_by": "links_to_target:desc",
             "aggregation": "similar_links",
         }
-        resp = httpx.get(f"{API}/site-explorer/refdomains", params=params, headers=self._headers(), timeout=120)
+        resp = httpx.get(f"{API}/site-explorer/refdomains", params=params, headers=self._headers(), timeout=120, **key_rotation("ahrefs_api_token", self.credentials.get("api_token")))
         if resp.status_code != 200:
             raise ProviderError(f"Ahrefs refdomains failed ({resp.status_code}): {resp.text[:300]}")
         return CollectResult(raw=resp.json(), meta={"target": target, "provider": self.key, **params})
@@ -103,7 +105,7 @@ class AhrefsBacklinksAdapter(ProviderAdapter):
             "order_by": "domain_rating_source:desc",
             "aggregation": "all",
         }
-        resp = httpx.get(f"{API}/site-explorer/all-backlinks", params=params, headers=self._headers(), timeout=120)
+        resp = httpx.get(f"{API}/site-explorer/all-backlinks", params=params, headers=self._headers(), timeout=120, **key_rotation("ahrefs_api_token", self.credentials.get("api_token")))
         if resp.status_code != 200:
             raise ProviderError(f"Ahrefs all-backlinks failed ({resp.status_code}): {resp.text[:300]}")
         return CollectResult(raw=resp.json(), meta={"target": target, "provider": self.key, **params})

@@ -53,7 +53,8 @@ def test_differing_settings_still_create_a_second_connection(monkeypatch):
     from app.api.routes import integrations
     monkeypatch.setattr(integrations, "_out", lambda row: row)   # the new row has no DB-assigned defaults yet
     db = _db([_conn({"surface": "google_ai_overview"}, "serpapi_ai")])
-    create_connection(ConnectionIn(provider_key="serpapi_ai", credentials={"api_key": "k"},
+    monkeypatch.setattr(integrations.get_settings(), "serpapi_api_key", "k")
+    create_connection(ConnectionIn(provider_key="serpapi_ai",
                                    config={"surface": "bing_copilot"}), db)
     db.add.assert_called_once()
 
@@ -90,5 +91,5 @@ def test_website_grants_match_provider_identity_only():
 
     bing = _conn({}, "bing_webmaster")
     bing.credentials_encrypted = encrypt_credentials({"api_key": "sample-key"})
-    assert _matching_grant(_db([bing]), bing.provider_key, {"api_key": "sample-key"}, False) is bing
+    assert _matching_grant(_db([bing]), bing.provider_key, {"api_key": "sample-key"}, False) is None
     assert _matching_grant(_db([bing]), bing.provider_key, {"api_key": "different-key"}, False) is None

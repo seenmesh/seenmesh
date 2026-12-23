@@ -61,7 +61,8 @@ def test_website_sync_uses_the_grant_selected_for_its_property(monkeypatch):
     from app.api.routes import integrations
     from app.models import Domain
     from app.services import providers
-    grant = SimpleNamespace(id=uuid.uuid4(), provider_key="google_search_console", is_enabled=True)
+    grant = SimpleNamespace(id=uuid.uuid4(), provider_key="google_search_console", is_enabled=True,
+                            property_options=[{"value": "sc-domain:example.com"}])
     site = SimpleNamespace(id=uuid.uuid4(), role="primary")
     db = MagicMock()
     db.get.side_effect = lambda model, key: site if model is Domain else grant if key == grant.id else None

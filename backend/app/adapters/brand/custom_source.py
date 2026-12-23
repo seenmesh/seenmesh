@@ -130,7 +130,7 @@ class CustomSourceAdapter(ProviderAdapter):
             raise ProviderError(f"Unsafe or invalid URL: {exc}") from exc
         method = (self.config.get("method") or "GET").upper()
         if method == "GET":
-            resp = safe_get(url, headers=self._headers(), timeout=self._timeout(), max_bytes=10_000_000)
+            resp = safe_get(url, headers=self._headers(), max_redirects=0 if self.credentials else 5, timeout=self._timeout(), max_bytes=10_000_000)
             if not 200 <= resp.status_code < 300:
                 raise ProviderError(f"Source returned HTTP {resp.status_code}: {resp.text[:200]}")
             text = resp.text

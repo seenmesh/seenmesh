@@ -516,10 +516,10 @@ def test_a_connection_with_no_stored_key_uses_the_environment(monkeypatch):
     assert adapter.config["engine"] == "google"                     # config still comes from the connection
 
 
-def test_a_key_typed_on_the_connection_overrides_the_environment(monkeypatch):
+def test_a_legacy_connection_key_is_ignored(monkeypatch):
     sp = use_settings(monkeypatch, serpapi_api_key="env-key")
     adapter = sp.build_adapter(FakeConnection("serpapi_ai", credentials={"api_key": "own-key"}))
-    assert adapter.credentials["api_key"] == "own-key"
+    assert adapter.credentials["api_key"] == "env-key"
 
 
 def test_the_environment_fills_only_the_fields_left_empty(monkeypatch):
@@ -538,11 +538,11 @@ def test_the_google_api_key_path_still_behaves_as_it_did(monkeypatch):
     assert sp2.build_connectionless_adapter("pagespeed_insights").credentials == {}
 
 
-def test_the_preview_names_the_variable_rather_than_showing_the_secret(monkeypatch):
+def test_no_provider_secret_previews(monkeypatch):
     sp = use_settings(monkeypatch, serpapi_api_key="env-key-1234567890")
-    assert sp.credential_preview(FakeConnection("serpapi_serp")) == {"api_key": "from SERPAPI_API_KEY"}
+    assert sp.credential_preview(FakeConnection("serpapi_serp")) == {}
     stored = sp.credential_preview(FakeConnection("serpapi_serp", credentials={"api_key": "abcdef1234567890"}))
-    assert stored == {"api_key": "abc…7890"}                        # stored keys are masked, as before
+    assert stored == {}
 
 
 def test_a_blank_required_credential_is_only_accepted_when_the_environment_has_it(monkeypatch):

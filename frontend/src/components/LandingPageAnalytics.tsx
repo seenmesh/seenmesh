@@ -76,7 +76,7 @@ export function LandingPageAnalytics({ pid }: { pid: string }) {
                 {pagedPages.items.map((r) => <TR key={r.landing_page}><TD><SelectRow row={r} /></TD><TD className="text-xs max-w-xs truncate">{r.landing_page}</TD><TD className="text-right tabular-nums">{fmtInt(r.sessions)}</TD><TD className="text-right tabular-nums">{fmtInt(r.conversions)}</TD><TD className="text-right tabular-nums">{fmtPct(r.conversion_rate)}</TD></TR>)}</TBody></Table>
             <Pagination state={pagedPages} label="landing pages" />
           </RowSelection>
-        ) : data ? <p className="text-xs text-muted-foreground">{data.reason} {!domain.ga4_property && <BrandLink to="/connections#google_analytics_4" className="text-primary underline">Connect Google Analytics to measure visits and conversions.</BrandLink>}</p> : null}
+        ) : data ? <p className="text-xs text-muted-foreground">{data.reason} {!domain.ga4_property && <BrandLink to="/settings#website-sources" className="text-primary underline">Connect Google Analytics to measure visits and conversions.</BrandLink>}</p> : null}
         {canEdit && <details><summary className="text-xs text-muted-foreground cursor-pointer">Import a CSV (date, landing_page, sessions, conversions[, users, revenue, source, medium])</summary>
           <div className="mt-2 space-y-2"><Input type="file" accept=".csv" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /><Button size="sm" variant="outline" onClick={() => imp.mutate()} disabled={!file || imp.isPending}>Import</Button>{imp.data && <p className="text-xs text-emerald-700 dark:text-emerald-300">Imported {imp.data.imported} rows.</p>}<ErrorBox error={imp.error} /></div>
         </details>}

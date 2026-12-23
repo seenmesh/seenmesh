@@ -142,7 +142,11 @@ class CustomAPIAdapter(ProviderAdapter):
 
     def _impl(self) -> ProviderAdapter:
         """The implementation for the chosen capability, built from this connection's credentials and config."""
-        return MODES[self.mode]["impl"](credentials=self.credentials, config=self.config)
+        config = self.config
+        if self.credentials.get("api_key"):
+            config = {**config, "auth_header": "Authorization: Bearer",
+                      "headers_json": '{"Authorization":"Bearer {api_key}"}'}
+        return MODES[self.mode]["impl"](credentials=self.credentials, config=config)
 
     def get_capabilities(self) -> Capabilities:
         mode = MODES[self.mode]

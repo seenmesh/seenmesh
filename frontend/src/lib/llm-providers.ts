@@ -4,5 +4,6 @@ export const llmProviders = new Map([
   ["gemini", "Gemini"],
   ["openrouter", "OpenRouter"],
   ["perplexity", "Perplexity"],
+  ["ollama", "Ollama"],
   ["openai_compatible", "OpenAI-compatible API"],
 ]);

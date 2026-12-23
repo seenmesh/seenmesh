@@ -14,6 +14,7 @@ def build_router(identity_router: APIRouter):
     api_router.include_router(identity_router)
     api_router.include_router(auth.router)
     api_router.include_router(integrations.public_router)
+    api_router.include_router(integrations.status_router)
     # Everything else requires a signed-in user or the system token.
     for r in (brands, chat, integrations, jobs, seo, geo, brand, actions, overview, plan, content, scorecard, notifications, usage):
         api_router.include_router(r.router, dependencies=[Depends(get_principal)])

@@ -62,6 +62,8 @@ test("unauthenticated deep links carry their clean return path to hosted sign-in
   await page.route("**/api/auth/cloud/context", route => route.fulfill({ status: 401 }));
   await page.route(url => url.pathname === "/login", route => route.fulfill({ contentType: "text/html", body: "Login" }));
   for (const [link, expected] of [
+    ["/integrations/website-data-sources#google_search_console", "/integrations/website-data-sources#google_search_console"],
+    ["/integrations/ai-models", "/integrations/ai-models"],
     ["/providers?panel=search#google", "/providers?panel=search#google"],
     ["/providers#gauth=seenmesh-cloud-session:obsolete-account", "/providers"],
   ]) {

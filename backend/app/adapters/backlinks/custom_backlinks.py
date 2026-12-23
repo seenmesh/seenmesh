@@ -131,7 +131,7 @@ class CustomBacklinksAdapter(ProviderAdapter):
 
     def collect(self, request: dict[str, Any]) -> CollectResult:
         url = self._url(request["target"])
-        resp = safe_get(url, headers=self._headers(), timeout=60)
+        resp = safe_get(url, headers=self._headers(), max_redirects=0 if self.credentials else 5, timeout=60)
         try:
             payload = json.loads(resp.text)
         except ValueError as exc:
@@ -164,7 +164,7 @@ class CustomBacklinksAdapter(ProviderAdapter):
         if not raw_url:
             raise ProviderError("No individual-links URL configured for this source")
         url = self._fill(raw_url, request["target"])
-        resp = safe_get(url, headers=self._headers(), timeout=60)
+        resp = safe_get(url, headers=self._headers(), max_redirects=0 if self.credentials else 5, timeout=60)
         try:
             payload = json.loads(resp.text)
         except ValueError as exc:

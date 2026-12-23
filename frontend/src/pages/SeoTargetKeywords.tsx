@@ -170,7 +170,7 @@ function KeywordTable({ pid, keywords, onDelete }: { pid: string; keywords: Keyw
   if (!keywords.length) return <p className="text-sm text-muted-foreground">No target keywords yet.</p>;
   return <RowSelection rows={rows} rowKey={r => r.id}>
     {data?.available ? <p className="text-xs text-muted-foreground">{data.provider} · {data.observed_on} · {fmtInt(data.totals!.total_volume)} searches/mo across {data.totals!.keywords} priced keyword(s){data.totals!.unpriced > 0 && ` · ${data.totals!.unpriced} not priced yet`}</p>
-      : !data?.connected_provider && <p className="text-xs text-muted-foreground">Connect a provider under Providers → Keyword & SERP data to see volume, difficulty and CPC.</p>}
+      : !data?.connected_provider && <p className="text-xs text-muted-foreground">Connect a provider under Integrations → Provider settings to see volume, difficulty and CPC.</p>}
     <div className="mb-3 flex gap-2"><div className="ml-auto"><CsvExportButton filename="target-keywords.csv" actions={canEdit ? [{ label: "Remove", confirm: true, run: row => onDelete(row.id) }] : []} rows={rows} columns={columns} /></div></div>
     <Table><THead><TR>
       <TH className="w-10"><SelectAllRows /></TH>

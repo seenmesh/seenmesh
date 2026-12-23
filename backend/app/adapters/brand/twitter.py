@@ -10,6 +10,8 @@ from typing import Any, ClassVar
 
 import httpx
 
+from app.adapters.key_rotation import key_rotation
+
 from app.adapters.base import Capabilities, CollectResult, ConfigField, CredentialField, HealthResult, ProviderAdapter, ProviderError
 
 SEARCH = "https://api.twitter.com/2/tweets/search/recent"
@@ -42,7 +44,7 @@ class TwitterAdapter(ProviderAdapter):
         params = {"query": q[:512], "max_results": max(10, min(100, int(self.config["limit_per_query"]))),
                   "tweet.fields": "created_at,public_metrics,lang,author_id",
                   "expansions": "author_id", "user.fields": "username,name"}
-        r = httpx.get(SEARCH, headers=self._headers(), params=params, timeout=30)
+        r = httpx.get(SEARCH, headers=self._headers(), params=params, timeout=30, **key_rotation("x_bearer_token", self.credentials.get("bearer_token")))
         if r.status_code == 429:
             raise ProviderError("X API rate limit reached. Recent search is heavily capped on lower tiers; wait or raise your plan.")
         if r.status_code in (401, 403):

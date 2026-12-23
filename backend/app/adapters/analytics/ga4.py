@@ -55,7 +55,7 @@ class GoogleAnalytics4Adapter(ProviderAdapter):
         return out
 
     def list_web_streams(self, max_properties: int = 25, *, properties: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-        """Web data streams (property, stream, default URI host) for the accessible properties — used to auto-match domains."""
+        """Web data streams (property, stream, default URI host) for the accessible properties — used to check the selected website."""
         from urllib.parse import urlsplit
         headers = self._headers()
         out = []

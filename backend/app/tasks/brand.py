@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 from app.adapters.base import ProviderError
 from app.adapters.brand.instagram import hashtag_entity
 from app.models import BrandMention, Competitor, Brand
+from app.services.brand_rss import brand_feed_urls
 from app.services.policy import get_policy, reserve
 from app.services.usage import BudgetExceeded
 from app.services.providers import (build_adapter, build_connectionless_adapter, connection_features,
@@ -41,9 +42,16 @@ def monitor_brand_mentions(ctx: TaskContext) -> dict[str, Any]:
     for key in CONNECTIONLESS_SOURCES:
         if not wanted or key in wanted:
             sources.append((key, build_connectionless_adapter(key, db=ctx.db, account_id=ctx.db.info.get("account_id")), None))
+    feeds = brand_feed_urls(brand, competitors) if not wanted or "rss" in wanted else []
+    rss_connection = None
     linkedin_backup = None
     linkedin_primaries = set()
     for conn in list_connections_for(ctx.db, brand.id, "brand"):
+        if conn.provider_key == "rss":
+            # Legacy accounts can have several URL lists. Apply collection preferences just once.
+            if rss_connection is None:
+                rss_connection = conn
+            continue
         # Any brand provider that declares it finds mentions takes part, so adding a source is registering an
         # adapter rather than also remembering to extend a list here.
         features = connection_features(conn)
@@ -62,6 +70,10 @@ def monitor_brand_mentions(ctx: TaskContext) -> dict[str, Any]:
         else:
             sources.append((conn.provider_key, build_adapter(conn), conn))
 
+    if feeds:
+        rss_adapter = build_adapter(rss_connection) if rss_connection else build_connectionless_adapter(
+            "rss", db=ctx.db, account_id=ctx.db.info.get("account_id"))
+        sources.append(("rss", rss_adapter, rss_connection))
     if linkedin_backup and linkedin_primaries and (not managed or LINKEDIN_BACKUP in wanted):
         sources.append((LINKEDIN_BACKUP, None, linkedin_backup))
     linkedin_succeeded = False
@@ -79,6 +91,8 @@ def monitor_brand_mentions(ctx: TaskContext) -> dict[str, Any]:
         ctx.progress(int(90 * idx / max(1, len(sources))), f"Collecting from {key}")
         try:
             request = {"queries": queries}
+            if key == "rss":
+                request["feeds"] = feeds
             if key in CONNECTIONLESS_SOURCES:
                 result = adapter.collect(request)
             else:
@@ -90,7 +104,8 @@ def monitor_brand_mentions(ctx: TaskContext) -> dict[str, Any]:
                              job_id=ctx.job.id, operation="search") as searches:
                     result = adapter.collect(request)
                     if key == "rss":
-                        searches.settle(len(result.meta["feeds"]) + result.meta["articles_fetched"])
+                        result.meta["searches"] = len(result.meta["feeds"]) + result.meta["articles_fetched"]
+                        searches.settle(result.meta["searches"])
         except (ProviderError, httpx.RequestError) as exc:
             message = str(exc) if isinstance(exc, ProviderError) else f"Request failed ({type(exc).__name__})"
             errors.append({"source": key, "error": message})

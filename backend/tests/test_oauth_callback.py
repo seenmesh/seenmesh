@@ -43,7 +43,7 @@ def test_oauth_cancellation_returns_to_the_account_integrations_page():
     db = MagicMock()
     db.scalar.return_value = SimpleNamespace(account_id=INITIAL_ACCOUNT)
     response = google_oauth_callback(state="test-state", error="access_denied", db=db)
-    assert response.headers["location"] == "/connections?error=access_denied"
+    assert response.headers["location"] == "/integrations/website-data-sources?error=access_denied"
     db.commit.assert_called_once()
     db.add.assert_not_called()
 
@@ -58,7 +58,7 @@ def test_hosted_connection_return_restores_the_account_that_started_the_flow(mon
     account = uuid4()
     location = urlsplit(integrations._connections_return(account, "connected=google&matched=2").headers["location"])
     assert location.path == "/api/auth/cloud/login"
-    assert parse_qs(location.query) == {"organization": [str(account)], "next": ["/connections?connected=google&matched=2"]}
+    assert parse_qs(location.query) == {"organization": [str(account)], "next": ["/integrations/website-data-sources?connected=google&matched=2"]}
 
 
 def test_connect_new_only_creates_a_pending_state(monkeypatch):

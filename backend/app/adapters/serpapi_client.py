@@ -15,6 +15,8 @@ from typing import Any
 
 import httpx
 
+from app.adapters.key_rotation import key_rotation
+
 from app.adapters.base import ProviderError
 from app.core.config import get_settings
 
@@ -54,7 +56,7 @@ class SerpApiClient:
         query = {k: v for k, v in params.items() if v not in (None, "", [])}
         query["api_key"] = self.api_key
         try:
-            resp = httpx.get(SEARCH_URL, params=query, timeout=self.timeout)
+            resp = httpx.get(SEARCH_URL, params=query, timeout=self.timeout, **key_rotation("serpapi_api_key", self.api_key))
         except httpx.HTTPError as exc:
             raise ProviderError(f"SerpApi request failed: {exc}") from exc
         return self._check(resp)
@@ -64,7 +66,7 @@ class SerpApiClient:
         query = {k: v for k, v in params.items() if v not in (None, "", [])}
         query.update({"api_key": self.api_key, "output": output})
         try:
-            resp = httpx.get(RAW_SEARCH_URL, params=query, timeout=self.timeout)
+            resp = httpx.get(RAW_SEARCH_URL, params=query, timeout=self.timeout, **key_rotation("serpapi_api_key", self.api_key))
         except httpx.HTTPError as exc:
             raise ProviderError(f"SerpApi request failed: {exc}") from exc
         if resp.status_code == 401:
@@ -76,7 +78,7 @@ class SerpApiClient:
     def account(self) -> dict[str, Any]:
         """Plan and remaining quota. Free of charge and not counted against the monthly allowance."""
         try:
-            resp = httpx.get(ACCOUNT_URL, params={"api_key": self.api_key}, timeout=30)
+            resp = httpx.get(ACCOUNT_URL, params={"api_key": self.api_key}, timeout=30, **key_rotation("serpapi_api_key", self.api_key))
         except httpx.HTTPError as exc:
             raise ProviderError(f"SerpApi account check failed: {exc}") from exc
         return self._check(resp)

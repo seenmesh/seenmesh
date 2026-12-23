@@ -6,6 +6,8 @@ from typing import Any, ClassVar
 
 import httpx
 
+from app.adapters.key_rotation import key_rotation
+
 from app.adapters.base import (Capabilities, CollectResult, ConfigField, CredentialField, HealthResult,
                                ProviderAdapter, ProviderError, UsageEstimate)
 
@@ -79,7 +81,7 @@ class ApifyLinkedInPostsAdapter(ProviderAdapter):
 
     def health_check(self) -> HealthResult:
         try:
-            response = httpx.get(f"{API}/users/me", headers=self._headers(), timeout=30)
+            response = httpx.get(f"{API}/users/me", headers=self._headers(), timeout=30, **key_rotation("apify_api_token", self.credentials.get("apify_token")))
             if not 200 <= response.status_code < 300:
                 return HealthResult(False, f"Apify rejected that token ({response.status_code}): {response.text[:160]}")
             return HealthResult(True, "Apify token accepted. Mention collection will run the paid LinkedIn Actor.")
@@ -106,7 +108,7 @@ class ApifyLinkedInPostsAdapter(ProviderAdapter):
         params = {"maxTotalChargeUsd": float(self.config.get("max_charge_usd") or 1.0)}
         timeout = max(60, min(int(self.config.get("timeout_seconds") or 300), 300))
         response = httpx.post(f"{API}/actors/{ACTOR_ID}/run-sync-get-dataset-items", params=params, json=body,
-                              headers=self._headers(), timeout=timeout + 15)
+                              headers=self._headers(), timeout=timeout + 15, **key_rotation("apify_api_token", self.credentials.get("apify_token")))
         if not 200 <= response.status_code < 300:
             raise ProviderError(f"Apify LinkedIn Actor failed ({response.status_code}): {response.text[:300]}")
         try:

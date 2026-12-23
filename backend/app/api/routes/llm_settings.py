@@ -8,7 +8,7 @@ from typing import Annotated
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -18,11 +18,10 @@ from app.adapters.registry import get_adapter_class
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.services.policy import reserve
-from app.core.secrets import decrypt_credentials
 from app.intelligence.analyst import ANALYST_PROVIDERS
 from app.models import ProviderConnection
 from app.models.account import INITIAL_ACCOUNT
-from app.models.provider import ModelCatalog, VendorCredentials
+from app.models.provider import ModelCatalog
 from app.services.credential_lists import credential_group
 from app.services.providers import is_preferred_analyst, resolved_credentials
 from app.services.model_catalog import list_models
@@ -38,10 +37,20 @@ class ModelChoice(BaseModel):
     model: ModelName
 
 
+class SamplingSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    temperature: float = Field(ge=0, le=2, strict=True)
+    grounding: StrictBool | None = None
+
+
+GROUNDING_FIELDS = {"openai": "web_search", "gemini": "google_search"}
+
+
 class ModelChoices(BaseModel):
     analyst: ModelChoice | None
     chat: ModelChoice | None = None
     visibility: list[ModelChoice]
+    sampling: dict[str, SamplingSettings] = Field(default_factory=dict)
 
 
 @dataclass
@@ -67,26 +76,20 @@ def _sources(db, account, connections):
                     label += f" · {conn.display_name} · {str(conn.id)[:8]}"
                 if key == "openai_compatible" and config.get("base_url"):
                     label += f" · {config['base_url']}"
-                sources[str(conn.id)] = Source(key, config, label, conn, True)
+                creds = resolved_credentials(db, cls, account, config, rotate=False)
+                sources[str(conn.id)] = Source(key, config, label, conn, bool(creds) or (key == "ollama" and not get_settings().shared_cloud))
 
-        if key == "ollama":
-            continue
         candidates = [{}]
-        if key == "openai_compatible":
-            pools = db.scalars(select(VendorCredentials).where(VendorCredentials.account_id == account,
-                               VendorCredentials.vendor.like("pool:openai_compatible-%"))).all()
-            endpoints = {entry["_endpoint"] for pool in pools for entry in decrypt_credentials(pool.encrypted).values()
-                         if entry.get("_endpoint")}
-            if account == INITIAL_ACCOUNT and get_settings().openai_compatible_base_url:
-                endpoints.add(get_settings().openai_compatible_base_url.rstrip("/"))
-            candidates = [{"base_url": url} for url in sorted(endpoints)]
+        if key in {"openai_compatible", "ollama"}:
+            endpoint = getattr(get_settings(), key + "_base_url").strip().rstrip("/")
+            candidates = [{"base_url": endpoint}] if endpoint else []
         existing_groups = {credential_group(cls, c.config) for c in saved}
         for config in candidates:
             group = credential_group(cls, config)
             if group in existing_groups:
                 continue
             creds = resolved_credentials(db, cls, account, config, rotate=False)
-            available = all(creds.get(f.key) for f in cls.credential_fields if f.required)
+            available = bool(creds) or (key == "ollama" and not get_settings().shared_cloud)
             label = f"{name} · {config['base_url']}" if config else name
             sources["new:" + group] = Source(key, config, label, None, available)
     return sources
@@ -112,7 +115,10 @@ def llm_settings(db: Session = Depends(get_db)):
         selected = conn.visibility_models if conn else []
         if selected is None:
             selected = [model] if conn in active and model else []
-        options.append({"id": source, "label": item.label, "provider": item.key, "available": item.available,
+        sampling = {"temperature": config["temperature"]}
+        if field := GROUNDING_FIELDS.get(item.key):
+            sampling["grounding"] = config[field]
+        options.append({"sampling": sampling, "id": source, "label": item.label, "provider": item.key, "available": item.available,
                         "can_analyze": item.key in ANALYST_PROVIDERS, "model": model, "analysis_model": analysis})
         if conn and conn.chat_model_choice:
             chat = {"source": source, "model": conn.chat_model_choice}
@@ -129,8 +135,7 @@ def model_catalog(source: str, refresh: bool = False, db: Session = Depends(get_
     if not item or not item.available:
         raise HTTPException(404, "Provider connection unavailable.")
     cls = get_adapter_class(item.key)
-    stored = decrypt_credentials(item.conn.credentials_encrypted) if item.conn else {}
-    credentials = resolved_credentials(db, cls, account, item.config, stored, rotate=False)
+    credentials = resolved_credentials(db, cls, account, item.config, rotate=False)
     adapter = cls(credentials=credentials, config=item.config)
     identity = json.dumps([item.key, adapter.config.get("base_url"), credentials], sort_keys=True)
     fingerprint = hmac.digest(get_settings().app_secret_key.encode(), identity.encode(), "sha256").hex()
@@ -167,14 +172,17 @@ def save_llm_settings(body: ModelChoices, db: Session = Depends(get_db)):
         if choice.model in models[choice.source]:
             raise HTTPException(422, "Choose each visibility model once per provider connection.")
         models[choice.source].append(choice.model)
-    chosen = set(models)
+    chosen = set(models) | set(body.sampling)
     for choice in (body.analyst, body.chat):
         if choice:
             chosen.add(choice.source)
     for source in chosen:
         item = sources.get(source)
         if not item or not item.available:
-            raise HTTPException(409, "A selected provider is unavailable. Check its credentials and reopen LLM settings.")
+            raise HTTPException(409, "A selected provider is unavailable. Check its credentials and reopen AI models.")
+    for source, settings in body.sampling.items():
+        if settings.grounding is not None and sources[source].key not in GROUNDING_FIELDS:
+            raise HTTPException(422, "This provider does not support search grounding.")
     for choice in (body.analyst, body.chat):
         if choice and sources[choice.source].key not in ANALYST_PROVIDERS:
             raise HTTPException(422, "Analysis and brand chat require a provider that supports tool calling.")
@@ -187,6 +195,11 @@ def save_llm_settings(body: ModelChoices, db: Session = Depends(get_db)):
             conn = ProviderConnection(account_id=account, provider_key=item.key, category="ai",
                                       display_name=cls.display_name, config=item.config)
             db.add(conn)
+        if settings := body.sampling.get(source):
+            updates = {"temperature": settings.temperature}
+            if settings.grounding is not None:
+                updates[GROUNDING_FIELDS[item.key]] = settings.grounding
+            conn.config = {**item.config, **updates}
         conn.analysis_model_choice = body.analyst.model if body.analyst and body.analyst.source == source else ""
         if "chat" in body.model_fields_set:
             conn.chat_model_choice = body.chat.model if body.chat and body.chat.source == source else None
@@ -201,4 +214,4 @@ def save_llm_settings(body: ModelChoices, db: Session = Depends(get_db)):
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(409, "The provider configuration changed. Reopen LLM settings and try again.") from exc
+        raise HTTPException(409, "The provider configuration changed. Reopen AI models and try again.") from exc

@@ -38,14 +38,15 @@ def test_brand_owner_cannot_manage_integrations():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from app.api.deps import get_principal
-    from app.api.routes.integrations import router
+    from app.api.routes.integrations import router, status_router
     from app.core.db import get_db
     app = FastAPI()
     app.include_router(router)
+    app.include_router(status_router)
     db = MagicMock()
     db.scalar.return_value = "owner"
     app.dependency_overrides[get_db] = lambda: db
-    app.dependency_overrides[get_principal] = lambda: SimpleNamespace(is_admin=False)
+    app.dependency_overrides[get_principal] = lambda: SimpleNamespace(is_admin=False, user=SimpleNamespace(is_admin=False))
     connection = f"/integrations/connections/{uuid.uuid4()}"
     with TestClient(app) as client:
         for method, path, body in [
@@ -58,29 +59,24 @@ def test_brand_owner_cannot_manage_integrations():
             ("PATCH", connection, {"display_name": "Feed"}),
             ("DELETE", connection, None),
             ("POST", connection + "/check", None),
-            ("POST", "/integrations/providers/rss/test", {}),
+            ("GET", "/integrations/provider-status", None),
+            ("GET", "/integrations/provider-settings", None),
             ("GET", connection + "/google/oauth/start", None),
         ]:
             assert client.request(method, path, json=body).status_code == 403
 
 
-@pytest.mark.parametrize(("config", "key", "expected"), [
-    ({"row_limit": 5000}, "", "healthy"),
-    ({"row_limit": 5000}, "original", "healthy"),
-    ({"row_limit": 4000}, "", "unverified"),
-    ({}, "replacement", "unverified"),
+@pytest.mark.parametrize(("config", "expected"), [
+    ({"row_limit": 5000}, "healthy"),
+    ({"row_limit": 4000}, "unverified"),
 ])
-def test_edit_preserves_health_until_saved_values_change(monkeypatch, config, key, expected):
+def test_edit_preserves_health_until_saved_values_change(monkeypatch, config, expected):
     from app.api.routes import integrations
-    from app.services import providers
     conn = SimpleNamespace(id=uuid.uuid4(), provider_key="bing_webmaster", status="healthy", brand_id=None,
-                           config={"row_limit": 5000}, credentials_encrypted="ciphertext")
+                           config={"row_limit": 5000, "auth_mode": "oauth"}, credentials_encrypted="ciphertext")
     db = MagicMock()
     db.get.return_value = conn
-    db.scalars.return_value.all.return_value = []   # no other connection already using these settings
     monkeypatch.setattr(integrations, "_out", lambda row: row)
-    monkeypatch.setattr(providers, "decrypt_credentials", lambda _: {"api_key": "original"})
-    monkeypatch.setattr(providers, "encrypt_credentials", lambda _: "new ciphertext")
-    body = ConnectionUpdate(config=config, credentials={"api_key": key})
-    integrations.update_connection(conn.id, body, db)
+    integrations.update_connection(conn.id, ConnectionUpdate(config=config), db)
     assert conn.status == expected
+    assert conn.credentials_encrypted == "ciphertext"

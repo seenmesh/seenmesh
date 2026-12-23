@@ -12,6 +12,8 @@ from typing import Any, ClassVar
 
 import httpx
 
+from app.adapters.key_rotation import key_rotation
+
 from app.adapters.base import (Capabilities, CollectResult, ConfigField, CredentialField, HealthResult,
                                ProviderAdapter, ProviderError, UsageEstimate)
 from app.adapters.search_data.common import best_per_keyword, dedupe_metrics, metric_row, ranked_row
@@ -48,14 +50,14 @@ class AhrefsSearchDataAdapter(ProviderAdapter):
         return {"Authorization": f"Bearer {token}", "Accept": "application/json"}
 
     def _get(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
-        resp = httpx.get(f"{API}{path}", params=params, headers=self._headers(), timeout=120)
+        resp = httpx.get(f"{API}{path}", params=params, headers=self._headers(), timeout=120, **key_rotation("ahrefs_api_token", self.credentials.get("api_token")))
         if resp.status_code != 200:
             raise ProviderError(f"Ahrefs {path} failed ({resp.status_code}): {resp.text[:300]}")
         return resp.json()
 
     def health_check(self) -> HealthResult:
         try:
-            resp = httpx.get(f"{API}/subscription-info/limits-and-usage", headers=self._headers(), timeout=30)
+            resp = httpx.get(f"{API}/subscription-info/limits-and-usage", headers=self._headers(), timeout=30, **key_rotation("ahrefs_api_token", self.credentials.get("api_token")))
             if resp.status_code in (401, 403):
                 return HealthResult(False, f"Ahrefs rejected that token ({resp.status_code})")
             if resp.status_code != 200:

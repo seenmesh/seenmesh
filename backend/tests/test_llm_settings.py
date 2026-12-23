@@ -22,6 +22,9 @@ from app.tasks import geo
 
 @pytest.mark.skipif(os.environ.get("RUN_DB_TESTS") != "1", reason="requires migrated PostgreSQL")
 def test_model_choices_round_trip_and_execute_only_selected_models(monkeypatch):
+    from app.core.config import get_settings
+    monkeypatch.setattr(get_settings(), "openai_api_key", "test")
+    monkeypatch.setattr(get_settings(), "gemini_api_key", "test")
     with get_engine().connect() as sql:
         transaction = sql.begin()
         try:
@@ -82,7 +85,10 @@ def test_model_choices_round_trip_and_execute_only_selected_models(monkeypatch):
 @pytest.mark.skipif(os.environ.get("RUN_DB_TESTS") != "1", reason="requires migrated PostgreSQL")
 def test_model_catalog_cache_refresh_and_provider_grouping(monkeypatch):
     from app.api.routes import llm_settings as routes
-    from app.api.routes.integrations import credential_lists
+    from app.api.routes.integrations import provider_status
+    from app.core.config import get_settings
+    monkeypatch.setattr(get_settings(), "openai_api_key", "test")
+    monkeypatch.setattr(get_settings(), "gemini_api_key", "test")
     with get_engine().connect() as sql:
         transaction = sql.begin()
         try:
@@ -104,9 +110,9 @@ def test_model_catalog_cache_refresh_and_provider_grouping(monkeypatch):
                     routes.model_catalog(source, True, db)
                 assert routes.model_catalog(source, False, db) == ["second"]
                 assert fetch.call_count == 4
-                groups = {row["id"]: row for row in credential_lists(db)}
+                groups = {row["id"]: row for row in provider_status()}
                 assert set(groups["Ahrefs"]["provider_keys"]) == {"ahrefs_backlinks", "ahrefs_keywords"}
-                assert groups["OpenAI"]["connection_ids"] == [source]
+                assert groups["OpenAI"]["configured"]
                 assert "gemini" not in groups["Google"]["provider_keys"]
                 db.info["account_id"] = uuid.uuid4()
                 with pytest.raises(HTTPException, match="unavailable"):
@@ -124,7 +130,7 @@ def test_drawer_save_rolls_back_all_changes_on_failure():
         try:
             with Session(sql, join_transaction_mode="create_savepoint") as db:
                 db.info["account_id"] = uuid.uuid4()
-                changes = [ConfigurationChange(provider_key="rss", config={"feeds": "https://example.org/feed"}),
+                changes = [ConfigurationChange(provider_key="rss", config={"fetch_full_text": False}),
                            ConfigurationChange(provider_key="hackernews", config={"limit": 5})]
                 with pytest.raises(HTTPException):
                     save_configurations([changes[0], ConfigurationChange(provider_key="unknown", config={})], db)
@@ -133,3 +139,50 @@ def test_drawer_save_rolls_back_all_changes_on_failure():
                 assert {row.provider_key for row in db.scalars(select(ProviderConnection))} == {"rss", "hackernews"}
         finally:
             transaction.rollback()
+
+
+def test_sampling_choices_round_trip_without_overwriting_models_or_other_config(monkeypatch):
+    from app.api.routes import llm_settings as routes
+    from app.core.config import get_settings
+
+    account = uuid.uuid4()
+    db = MagicMock()
+    db.info = {"account_id": account}
+    monkeypatch.setattr(get_settings(), "gemini_api_key", "example")
+    monkeypatch.setattr(get_settings(), "openai_api_key", "example")
+    rows = [ProviderConnection(id=uuid.uuid4(), provider_key="gemini", display_name="Google Gemini",
+                               config={"model": "existing", "other": True}, is_enabled=True, visibility_models=[])]
+    monkeypatch.setattr(routes, "_connections", lambda *args, **kwargs: rows)
+    options = {item["provider"]: item for item in llm_settings(db)["options"]}
+    gemini = options["gemini"]["id"]
+    openai = options["openai"]["id"]
+    assert options["gemini"]["sampling"] == {"temperature": 1.0, "grounding": True}
+    save_llm_settings(ModelChoices(analyst=None, visibility=[], sampling={
+        gemini: {"temperature": 0, "grounding": False},
+        openai: {"temperature": 0.4, "grounding": False},
+    }), db)
+    assert rows[0].config == {"model": "existing", "other": True, "google_search": False, "temperature": 0}
+    saved = next(o for o in llm_settings(db)["options"] if o["id"] == gemini)
+    assert saved["sampling"] == {"temperature": 0, "grounding": False}
+    db.add.assert_called_once()
+    new = db.add.call_args.args[0]
+    assert new.provider_key == "openai" and new.config == {"web_search": False, "temperature": 0.4}
+    assert new.visibility_models == []
+
+
+def test_sampling_rejects_credentials_and_unsupported_grounding(monkeypatch):
+    from pydantic import ValidationError
+    from app.api.routes import llm_settings as routes
+    from app.core.config import get_settings
+
+    with pytest.raises(ValidationError):
+        ModelChoices(analyst=None, visibility=[], sampling={"x": {"temperature": 1, "api_key": "bad"}})
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "example")
+    monkeypatch.setattr(routes, "_connections", lambda *args, **kwargs: [])
+    db = MagicMock()
+    db.info = {"account_id": uuid.uuid4()}
+    source = next(o["id"] for o in llm_settings(db)["options"] if o["provider"] == "claude")
+    with pytest.raises(HTTPException, match="grounding"):
+        save_llm_settings(ModelChoices(analyst=None, visibility=[], sampling={
+            source: {"temperature": 1, "grounding": True}}), db)
+    db.add.assert_not_called()

@@ -62,16 +62,18 @@ class Settings(BaseSettings):
     cors_origins: str = Field(default="", alias="CORS_ORIGINS")
 
     # App-level Google OAuth client (one-time setup in Google Cloud Console). Enables one-click "Connect with Google"
-    # for Search Console and Analytics. Per-connection client credentials, if entered, take precedence.
+    # for Search Console and Analytics.
     bing_oauth_client_id: str = Field(default="", alias="BING_OAUTH_CLIENT_ID")
     bing_oauth_client_secret: str = Field(default="", alias="BING_OAUTH_CLIENT_SECRET")
     google_oauth_client_id: str = Field(default="", alias="GOOGLE_OAUTH_CLIENT_ID")
     google_oauth_client_secret: str = Field(default="", alias="GOOGLE_OAUTH_CLIENT_SECRET")
+    custom_source_url: str = Field(default="", alias="CUSTOM_SOURCE_URL")
+    custom_source_api_key: str = Field(default="", alias="CUSTOM_SOURCE_API_KEY")
     # App-level Google API key for PageSpeed Insights / Chrome UX Report (raises the keyless quota). Optional.
     google_api_key: str = Field(default="", alias="GOOGLE_API_KEY")
     # Google AI Studio key for Gemini. Separate from GOOGLE_API_KEY on purpose: that one is a Cloud console key
     # for PageSpeed/CrUX and is normally restricted to those APIs, so it cannot answer for the Generative
-    # Language API. Optional; a key entered on the connection overrides it.
+    # Language API. Optional.
     gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
     openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
     ahrefs_api_token: str = Field(default="", alias="AHREFS_API_TOKEN")
@@ -93,13 +95,11 @@ class Settings(BaseSettings):
     openai_compatible_api_key: str = Field(default="", alias="OPENAI_COMPATIBLE_API_KEY")
     openai_compatible_base_url: str = Field(default="", alias="OPENAI_COMPATIBLE_BASE_URL")
     embedding_provider: str = Field(default="local", alias="EMBEDDING_PROVIDER")  # local | openai | gemini
-    # App-level SerpApi key, shared by the three SerpApi providers (live SERP, AI surfaces, Extract). Optional:
-    # a key entered on a connection overrides it. See ENV_CREDENTIALS in app.services.providers.
+    # App-level SerpApi key, shared by the three SerpApi providers (live SERP, AI surfaces, Extract). Optional.
     serpapi_api_key: str = Field(default="", alias="SERPAPI_API_KEY")
     # Optional deployment-wide token for Apify-backed integrations.
     apify_api_token: str = Field(default="", alias="APIFY_API_TOKEN")
-    # Bing Webmaster Tools API key. Account-wide, so one key covers every verified site. Optional: a key entered
-    # on the connection overrides it. See ENV_CREDENTIALS in app.services.providers.
+    # Bing Webmaster Tools API key. Account-wide, so one key covers every verified site. Core only.
     bing_api_key: str = Field(default="", alias="BING_API_KEY")
 
     # First admin account, created on startup when no users exist yet.

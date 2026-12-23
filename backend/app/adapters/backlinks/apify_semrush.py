@@ -5,6 +5,8 @@ from typing import Any, ClassVar
 
 import httpx
 
+from app.adapters.key_rotation import key_rotation
+
 from app.adapters.backlinks.common import dedupe, dedupe_links, link_row, row
 from app.adapters.base import (Capabilities, CollectResult, ConfigField, CredentialField, HealthResult,
                                ProviderAdapter, ProviderError, UsageEstimate)
@@ -63,7 +65,7 @@ class ApifySemrushBacklinksAdapter(ProviderAdapter):
 
     def health_check(self) -> HealthResult:
         try:
-            resp = httpx.get(f"{API}/users/me", headers=self._headers(), timeout=30)
+            resp = httpx.get(f"{API}/users/me", headers=self._headers(), timeout=30, **key_rotation("apify_api_token", self.credentials.get("apify_token")))
             if resp.status_code != 200:
                 return HealthResult(False, f"Apify rejected that token ({resp.status_code}): {resp.text[:160]}")
             return HealthResult(True, "Apify token accepted. A backlink sync will run the paid Semrush Actor.")
@@ -87,7 +89,7 @@ class ApifySemrushBacklinksAdapter(ProviderAdapter):
         params = {"maxItems": 1, "maxTotalChargeUsd": float(self.config.get("max_charge_usd") or 1.0)}
         timeout = max(60, min(int(self.config.get("timeout_seconds") or 300), 300))
         resp = httpx.post(f"{API}/actors/{ACTOR}/run-sync-get-dataset-items", params=params, json=body,
-                          headers=self._headers(), timeout=timeout + 15)
+                          headers=self._headers(), timeout=timeout + 15, **key_rotation("apify_api_token", self.credentials.get("apify_token")))
         if not 200 <= resp.status_code < 300:
             raise ProviderError(f"Apify Semrush Actor failed ({resp.status_code}): {resp.text[:300]}")
         try:

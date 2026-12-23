@@ -16,6 +16,7 @@ interface Account {
   is_own: boolean;
   is_selected?: boolean;
   can_provision_password: boolean;
+  can_view_provider_status: boolean;
 }
 
 export function useAccounts() {
@@ -25,6 +26,11 @@ export function useAccounts() {
     queryFn: () => api.get<Account[]>("/auth/accounts"),
     enabled: !!user && !cloudPage,
   });
+}
+
+export function useProviderStatusAccess() {
+  const { data, isLoading } = useAccounts();
+  return { allowed: data?.some(account => account.can_view_provider_status === true) ?? false, isLoading };
 }
 
 export function AccountSwitcher() {

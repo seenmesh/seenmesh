@@ -7,6 +7,8 @@ from typing import Any, ClassVar
 
 import httpx
 
+from app.adapters.key_rotation import key_rotation
+
 from app.adapters.ai.streaming import stream_openai_chat
 from app.adapters.ai.common import AIAnswer, ChatTurn, Citation, ToolCall, dedupe_citations, domain_of
 from app.adapters.base import Capabilities, CollectResult, ConfigField, CredentialField, HealthResult, ProviderAdapter, ProviderError, UsageEstimate
@@ -36,7 +38,8 @@ class OpenAICompatibleAdapter(ProviderAdapter):
         base = (self.config.get("base_url") or "").rstrip("/")
         if not base:
             raise ProviderError("base_url is not configured")
-        return httpx.Client(base_url=base, headers=headers, timeout=180)
+        return httpx.Client(**key_rotation(self.key + "_api_key", self.credentials.get("api_key")),
+                            base_url=base, headers=headers, timeout=180)
 
     def health_check(self) -> HealthResult:
         try:
@@ -62,7 +65,7 @@ class OpenAICompatibleAdapter(ProviderAdapter):
         if not model:
             raise ProviderError("No model configured for this connection")
         language, country = request.get("language", "en"), request.get("country", "US")
-        return {"model": model, "temperature": float(self.config.get("temperature") or 1.0),
+        return {"model": model, "temperature": float(self.config.get("temperature", 1.0)),
                 "messages": [{"role": "system", "content": f"Answer as you would for a user in {country} writing in language '{language}'."},
                              {"role": "user", "content": request["prompt"]}]}
 
@@ -142,7 +145,8 @@ class ClaudeAdapter(OpenAICompatibleAdapter):
         key = self.credentials.get("api_key")
         if not key:
             raise ProviderError("Claude requires an Anthropic API key")
-        return httpx.Client(base_url="https://api.anthropic.com/v1",
+        return httpx.Client(**key_rotation("anthropic_api_key", self.credentials.get("api_key")),
+                            base_url="https://api.anthropic.com/v1",
                             headers={"Authorization": f"Bearer {key}"}, timeout=180)
 
     def health_check(self) -> HealthResult:
@@ -177,7 +181,8 @@ class OpenRouterAdapter(OpenAICompatibleAdapter):
         key = self.credentials.get("api_key")
         if not key:
             raise ProviderError("OpenRouter requires an API key")
-        return httpx.Client(base_url="https://openrouter.ai/api/v1",
+        return httpx.Client(**key_rotation("openrouter_api_key", self.credentials.get("api_key")),
+                            base_url="https://openrouter.ai/api/v1",
                             headers={"Authorization": f"Bearer {key}"}, timeout=180)
 
     def health_check(self) -> HealthResult:

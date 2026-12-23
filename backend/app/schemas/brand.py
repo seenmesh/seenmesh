@@ -2,11 +2,34 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator
 
+from app.core.safe_http import validate_url
 from app.schemas.common import ORMModel
+
+
+class BrandRSS(BaseModel):
+    model_config = {"extra": "forbid"}
+    feeds: list[str] = Field(default_factory=list)
+    google_news: StrictBool = False
+
+    @field_validator("feeds")
+    @classmethod
+    def validate_feeds(cls, values: list[str]) -> list[str]:
+        urls = []
+        for i, value in enumerate(values, 1):
+            url = value.strip()
+            if not url:
+                continue
+            try:
+                if any(c.isspace() for c in url):
+                    raise ValueError("Enter one URL per line without spaces")
+                urls.append(validate_url(url))
+            except ValueError as exc:
+                raise ValueError(f"Feed {i}: {exc}") from exc
+        return list(dict.fromkeys(urls))
 
 
 class BrandIn(BaseModel):
@@ -44,8 +67,15 @@ class BrandOut(ORMModel):
     created_at: datetime
     updated_at: datetime
 
+    @field_validator("settings")
+    @classmethod
+    def public_settings(cls, settings: dict[str, Any]) -> dict[str, Any]:
+        # URLs may contain private feed tokens. Only brand admins need the editable list.
+        return {key: value for key, value in settings.items() if key != "rss"}
+
 
 class BrandListItem(BrandOut):
+    website_sources: dict[str, Literal["ready", "missing", "check"]] = Field(default_factory=dict)
     website_url: str | None = None
 
 

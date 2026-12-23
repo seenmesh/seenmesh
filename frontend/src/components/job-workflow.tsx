@@ -56,7 +56,7 @@ function WorkflowStage({ stage, index, jobs, checked, disabled, onChange }: Work
                 tone="rounded-full text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 icon={<span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium dark:bg-slate-800">{hostedDashboard ? "Credits" : "Paid"} <span aria-hidden="true">ⓘ</span></span>}>
                 <span className="mb-1 block font-semibold text-foreground">{hostedDashboard ? "May use Seenmesh credits" : "What this job pays for"}</span>
-                {job.cost === "paid" ? <>
+                {hostedDashboard && job.cost === "paid" ? "Credit usage depends on the work performed. See Usage for rates." : job.cost === "paid" ? <>
                   {info?.payment ?? "May consume credits, API quota or AI tokens from the connected provider."}
                   <span className="mt-2 block">Actual charges depend on your provider and plan.</span>
                 </> : job.task_type === "crawl_domain" ? "Each site audit uses credits based on the number of URLs crawled." :

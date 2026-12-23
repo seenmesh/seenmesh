@@ -2,6 +2,7 @@
 import httpx
 
 from app.adapters.ai.gemini import BASE
+from app.adapters.key_rotation import key_rotation
 
 
 def list_models(adapter):
@@ -14,7 +15,7 @@ def list_models(adapter):
     else:
         gemini = key == "gemini"
         if gemini:
-            client = httpx.Client(base_url=BASE, headers={"x-goog-api-key": adapter.credentials["api_key"]})
+            client = httpx.Client(**key_rotation("gemini_api_key", adapter.credentials["api_key"]), base_url=BASE, headers={"x-goog-api-key": adapter.credentials["api_key"]})
         else:
             client = adapter._client()
         names = []

@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import Domain, Brand, PromptDefinition
+from app.services.brand_rss import rss_enabled
 from app.services.providers import list_connections_for
 from app.tasks.brand import LINKEDIN_BACKUP
 from app.tasks.backlinks import connected_provider as backlinks_provider
@@ -56,7 +57,8 @@ def build_catalog(db: Session, brand: Brand) -> list[dict[str, Any]]:
         ("sync_backlinks", "Backlinks (credits)", PAID, "domain",
          backlinks_provider(db, brand.id) is not None),
         ("monitor_brand_mentions", "Brand mentions (credits)", PAID, "brand",
-         any(c.provider_key != LINKEDIN_BACKUP for c in list_connections_for(db, brand.id, "brand"))),
+         rss_enabled(brand) or any(c.provider_key not in {LINKEDIN_BACKUP, "rss"}
+                                   for c in list_connections_for(db, brand.id, "brand"))),
     ]
     return [{"task_type": t, "label": label, "cost": cost, "scope": scope, "default": cost == FREE}
             for (t, label, cost, scope, available) in specs if available]

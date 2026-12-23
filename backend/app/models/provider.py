@@ -33,7 +33,7 @@ class ProviderConnection(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     chat_model_choice: Mapped[str | None] = mapped_column(String(120))
     analysis_model_choice: Mapped[str | None] = mapped_column(String(120))
     visibility_models: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
-    property_options: Mapped[list[dict[str, str]] | None] = mapped_column(JSONB(none_as_null=True), deferred=True)
+    property_options: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True), deferred=True)
     credentials_encrypted: Mapped[str | None] = mapped_column(Text)
     config: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)  # non-secret settings
     status: Mapped[str] = mapped_column(String(30), default="unverified", nullable=False)  # unverified|healthy|error|disabled

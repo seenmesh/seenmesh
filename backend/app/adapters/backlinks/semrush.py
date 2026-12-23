@@ -10,6 +10,8 @@ from typing import Any, ClassVar
 
 import httpx
 
+from app.adapters.key_rotation import key_rotation
+
 from app.adapters.backlinks.common import dedupe, dedupe_links, link_row, row
 from app.adapters.base import (Capabilities, CollectResult, ConfigField, CredentialField, HealthResult,
                                ProviderAdapter, ProviderError, UsageEstimate)
@@ -47,7 +49,7 @@ class SemrushBacklinksAdapter(ProviderAdapter):
 
     def health_check(self) -> HealthResult:
         try:
-            resp = httpx.get("https://www.semrush.com/users/countapiunits.html", params={"key": self._key()}, timeout=30)
+            resp = httpx.get("https://www.semrush.com/users/countapiunits.html", params={"key": self._key()}, timeout=30, **key_rotation("semrush_api_key", self.credentials.get("api_key")))
             text = resp.text.strip()
             if resp.status_code != 200 or not text.isdigit():
                 return HealthResult(False, f"Semrush rejected that key: {text[:120] or resp.status_code}")
@@ -70,7 +72,7 @@ class SemrushBacklinksAdapter(ProviderAdapter):
             "display_limit": min(int(request.get("limit") or self.config.get("limit") or 500), 1000),
             "display_sort": "backlinks_num_desc",
         }
-        resp = httpx.get(API, params=params, timeout=120)
+        resp = httpx.get(API, params=params, timeout=120, **key_rotation("semrush_api_key", self.credentials.get("api_key")))
         body = resp.text
         if resp.status_code != 200 or body.startswith("ERROR"):
             raise ProviderError(f"Semrush backlinks_refdomains failed ({resp.status_code}): {body[:300]}")
@@ -110,7 +112,7 @@ class SemrushBacklinksAdapter(ProviderAdapter):
             "display_limit": min(int(request.get("limit") or 500), 1000),
             "display_sort": "page_ascore_desc",
         }
-        resp = httpx.get(API, params=params, timeout=120)
+        resp = httpx.get(API, params=params, timeout=120, **key_rotation("semrush_api_key", self.credentials.get("api_key")))
         body = resp.text
         if resp.status_code != 200 or body.startswith("ERROR"):
             raise ProviderError(f"Semrush backlinks failed ({resp.status_code}): {body[:300]}")

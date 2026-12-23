@@ -27,12 +27,6 @@ class ConnectionUpdate(BaseModel):
     brand_id: uuid.UUID | None = None
 
 
-class ConnectionTestIn(BaseModel):
-    connection_id: uuid.UUID | None = None
-    credentials: dict[str, Any] = Field(default_factory=dict)
-    config: dict[str, Any] = Field(default_factory=dict)
-
-
 class ConnectionOut(ORMModel):
     google_grant_id: uuid.UUID | None = None
     provider_account_id: str | None = None

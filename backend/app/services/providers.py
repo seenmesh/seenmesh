@@ -2,19 +2,19 @@
 from __future__ import annotations
 
 import uuid
+from collections import defaultdict
+from itertools import count, zip_longest
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, object_session
+from sqlalchemy.orm import Session
 
 from app.adapters.base import ProviderAdapter
 from app.adapters.registry import get_adapter_class
-from app.services.credential_lists import choose_credentials, credential_group, organization_fallback, pool_entries
+from app.services.credential_lists import credential_group
 from app.core.config import get_settings
-from app.core.secrets import decrypt_credentials, encrypt_credentials, mask_secret
-from app.models.provider import VendorCredentials
-from app.models.account import INITIAL_ACCOUNT
+from app.core.secrets import decrypt_credentials, encrypt_credentials
 from app.models import ProviderConnection, ProviderUsage
 
 
@@ -24,15 +24,10 @@ class ProviderNotConfigured(RuntimeError):
 
 GOOGLE_PROVIDERS = ("google_search_console", "google_analytics_4")
 
-# Credentials an operator may supply from the environment instead of typing them into the UI, as
-# provider key -> {credential field: env var}. Useful when the same key serves several providers, when secrets are
-# managed outside the app (.env, a secrets mount, CI), or simply to avoid pasting a key into a browser.
-#
-# The environment is a *fallback*: a value stored on the connection always wins, so one brand can override the
-# deployment-wide key. Connections are still required — they carry the per-connection config (which AI surface,
-# which SERP engine, which render device) and are what the collection tasks enumerate — but with the key in the
-# environment, creating one is just naming it and saving.
+# Only these deployment variables may supply provider credentials.
+# Never pass shared credentials to an account-selected destination.
 ENV_CREDENTIALS: dict[str, dict[str, str]] = {
+    "custom_source": {"api_key": "CUSTOM_SOURCE_API_KEY"},
     "pagespeed_insights": {"api_key": "GOOGLE_API_KEY"},
     "crux": {"api_key": "GOOGLE_API_KEY"},
     "gemini": {"api_key": "GEMINI_API_KEY"},
@@ -65,12 +60,26 @@ ENV_CREDENTIALS: dict[str, dict[str, str]] = {
 
 
 def env_destination_matches(provider_key, config):
+    if provider_key == "custom_source":
+        from urllib.parse import urlsplit
+        target = get_settings().custom_source_url.strip()
+        config = config or {}
+        # Only a fixed HTTPS endpoint can receive the operator's bearer token.
+        # A second URL, custom headers or a POST template could redirect or echo it.
+        try:
+            parts = urlsplit(target)
+        except ValueError:
+            return False
+        return (parts.scheme == "https" and bool(parts.hostname) and "{" not in parts.netloc and not parts.username
+                and config.get("request_url") == target and "{api_key}" not in target
+                and config.get("method", "GET") == "GET" and not config.get("headers_json")
+                and not config.get("links_url"))
     if provider_key not in {"openai", "openai_compatible", "ollama", "perplexity", "bluesky"}:
         return True
     cls = get_adapter_class(provider_key)
     expected = {}
     if provider_key in {"openai_compatible", "ollama"}:
-        endpoint = getattr(get_settings(), provider_key + "_base_url", "")
+        endpoint = getattr(get_settings(), provider_key + "_base_url", "").strip()
         if endpoint:
             expected["base_url"] = endpoint
         elif provider_key == "openai_compatible":
@@ -78,46 +87,45 @@ def env_destination_matches(provider_key, config):
     return credential_group(cls, config) == credential_group(cls, expected)
 
 
+_turns = defaultdict(count)
+
+
 def env_credential_vars(provider_key: str, account_id=None) -> dict[str, str]:
-    """{credential field: env var} for the fields this deployment actually has a value for."""
-    if account_id not in (None, INITIAL_ACCOUNT):
-        return {}
-    s = get_settings()
-    # Shared workers may run jobs for any tenant. Only use credentials owned by that tenant.
-    if getattr(s, "shared_cloud", False):
+    settings = get_settings()
+    # A Webmaster key grants access to the operator's verified sites. Cloud uses tenant OAuth.
+    if provider_key == "bing_webmaster" and getattr(settings, "shared_cloud", False):
         return {}
     return {field: var for field, var in ENV_CREDENTIALS.get(provider_key, {}).items()
-            if getattr(s, var.lower(), "")}
+            if any(v.strip() for v in getattr(settings, var.lower(), "").split(","))}
 
 
-def env_credentials(provider_key: str, account_id=None) -> dict[str, str]:
-    """{credential field: value} supplied by the environment for this provider."""
+def env_credential_slots(provider_key: str):
+    """Number the original comma positions, including gaps and unmatched values."""
+    fields = ENV_CREDENTIALS.get(provider_key, {})
+    settings = get_settings()
+    if provider_key == "bing_webmaster" and settings.shared_cloud:
+        return
+    columns = [[v.strip() for v in getattr(settings, var.lower(), "").split(",")] for var in fields.values()]
+    for position, row in enumerate(zip_longest(*columns, fillvalue=""), start=1):
+        if any(row):
+            yield position, dict(zip(fields, row))
+
+
+def env_credentials(provider_key: str, account_id=None, *, rotate=True) -> dict[str, str]:
+    fields = ENV_CREDENTIALS.get(provider_key, {})
+    rows = list(dict.fromkeys(tuple(row.values()) for _, row in env_credential_slots(provider_key)
+                              if all(row.values())))
+    if not rows:
+        return {}
+    index = next(_turns[tuple(fields.values())]) % len(rows) if rotate and len(rows) > 1 else 0
+    return dict(zip(fields, rows[index]))
+
+
+def google_client_credentials() -> dict[str, str]:
+    """The deployment owns the OAuth application. Each account owns its grant."""
     s = get_settings()
-    return {field: getattr(s, var.lower()) for field, var in env_credential_vars(provider_key, account_id).items()}
-
-
-# Adapter field -> vendor credential slot. Google Cloud and Gemini have separate keys.
-def vendor_slots(cls) -> dict[str, str]:
-    if cls.vendor in {"SerpApi", "Apify", "Ahrefs", "Semrush", "DataForSEO"}:
-        return {f.key: f.key for f in cls.credential_fields}
-    if cls.key in {"pagespeed_insights", "crux", "gemini"}:
-        return {"api_key": "gemini_api_key" if cls.key == "gemini" else "api_key"}
-    return {}
-
-
-def vendor_values(db, cls, account_id):
-    slots = vendor_slots(cls)
-    row = db.get(VendorCredentials, (account_id or INITIAL_ACCOUNT, cls.vendor)) if slots and db is not None else None
-    stored = decrypt_credentials(row.encrypted) if row else {}
-    return {field: stored[slot] for field, slot in slots.items() if stored.get(slot)}
-
-
-def google_client_credentials(stored: dict[str, Any] | None = None) -> dict[str, str]:
-    """OAuth client id/secret: per-connection values win, otherwise the app-level client from the environment."""
-    stored = stored or {}
-    s = get_settings()
-    return {"client_id": stored.get("client_id") or s.google_oauth_client_id,
-            "client_secret": stored.get("client_secret") or s.google_oauth_client_secret}
+    return {"client_id": s.google_oauth_client_id,
+            "client_secret": s.google_oauth_client_secret}
 
 
 # Reserved legacy settings key. New connections always use the account configuration.
@@ -132,18 +140,20 @@ def is_preferred_analyst(conn) -> bool:
 
 
 def connection_credentials(conn: ProviderConnection) -> dict:
-    return decrypt_credentials(conn.credentials_encrypted)
+    if conn.provider_key in GOOGLE_PROVIDERS or (
+            conn.provider_key == "bing_webmaster" and (conn.config or {}).get("auth_mode") == "oauth"):
+        return decrypt_credentials(conn.credentials_encrypted)
+    return {}
 
 
 def build_adapter(conn: ProviderConnection) -> ProviderAdapter:
     cls = get_adapter_class(conn.provider_key)
     creds = connection_credentials(conn)
     if conn.provider_key in GOOGLE_PROVIDERS:
-        creds = {**creds, **{k: v for k, v in google_client_credentials(creds).items() if v}}
-    db = object_session(conn) if isinstance(conn, ProviderConnection) else None
-    creds = resolved_credentials(db, cls, conn.account_id, conn.config, creds)
+        creds = {**creds, **google_client_credentials()}
+    creds = resolved_credentials(None, cls, conn.account_id, conn.config, creds)
     if cls.category == "ai" and getattr(get_settings(), "shared_cloud", False) and not creds.get("api_key"):
-        raise ProviderNotConfigured(f"Add your own {cls.display_name} API key under Providers before running this model.")
+        raise ProviderNotConfigured(f"{cls.display_name} is unavailable. Contact your administrator.")
     config = conn.config or {}
     if getattr(conn, "analysis_model_choice", None):
         config = {**config, "analysis_model": conn.analysis_model_choice}
@@ -156,14 +166,13 @@ def build_adapter(conn: ProviderConnection) -> ProviderAdapter:
 
 
 def resolved_credentials(db, cls, account_id, config=None, stored=None, *, rotate=True):
-    saved = {k: v for k, v in (stored or {}).items() if v}
-    saved.update(vendor_values(db, cls, account_id))
-    chosen = choose_credentials(db, account_id, cls, config, saved, rotate=rotate)
-    env = env_credentials(cls.key, account_id)
+    if cls.key in GOOGLE_PROVIDERS:
+        return stored or {}
+    if cls.key == "bing_webmaster" and (config or {}).get("auth_mode") == "oauth":
+        return {}
     if not env_destination_matches(cls.key, config):
-        env = {}
-    fallback = organization_fallback(db, account_id, credential_group(cls, config))
-    return {**env, **fallback, **chosen}
+        return {}
+    return env_credentials(cls.key, account_id, rotate=rotate)
 
 
 def build_connectionless_adapter(provider_key: str, config: dict[str, Any] | None = None, *, account_id=None, db=None) -> ProviderAdapter:
@@ -214,7 +223,7 @@ def get_adapter(db: Session, brand_id: uuid.UUID | None, provider_key: str) -> t
     cls = get_adapter_class(provider_key)
     if not cls.requires_connection:
         return build_connectionless_adapter(provider_key, account_id=db.info.get("account_id"), db=db), None
-    raise ProviderNotConfigured(f"Provider '{cls.display_name}' is not configured. Add it under Providers.")
+    raise ProviderNotConfigured(f"Provider '{cls.display_name}' is not configured. Check Integrations → Provider settings.")
 
 
 def website_adapter(db: Session, provider_key: str, connection_id: uuid.UUID | None):
@@ -222,7 +231,7 @@ def website_adapter(db: Session, provider_key: str, connection_id: uuid.UUID | N
         return get_adapter(db, None, provider_key)
     conn = db.get(ProviderConnection, connection_id)
     if conn is None or conn.provider_key != provider_key or not conn.is_enabled:
-        raise ProviderNotConfigured("Choose an enabled connection under Connections.")
+        raise ProviderNotConfigured("Choose an enabled connection in brand settings.")
     return build_adapter(conn), conn
 
 
@@ -245,35 +254,10 @@ def upsert_credentials(conn: ProviderConnection, new_values: dict[str, Any]) -> 
 
 
 def credential_preview(conn: ProviderConnection) -> dict[str, str]:
-    """What each credential field holds, safe to return over the API.
-
-    A field served by the environment reports where it came from rather than a masked value: the operator set it
-    outside the app, and naming the variable is the useful thing to say — it explains why a connection with no
-    stored key works, and which variable to change.
-    """
-    cls = get_adapter_class(conn.provider_key)
-    creds = connection_credentials(conn)
-    from_env = env_credential_vars(conn.provider_key, conn.account_id) if env_destination_matches(cls.key, conn.config) else {}
-    db = object_session(conn) if isinstance(conn, ProviderConnection) else None
-    shared = vendor_values(db, cls, conn.account_id)
-    pool = pool_entries(db, conn.account_id, credential_group(cls, conn.config))
-    fallback = organization_fallback(db, conn.account_id, credential_group(cls, conn.config))
-    out = {}
-    for f in cls.credential_fields:
-        v = creds.get(f.key)
-        if pool and any(f.key in values for values in pool.values()):
-            out[f.key] = "from Credentials"
-        elif f.key in shared:
-            out[f.key] = f"from {cls.vendor}"
-        elif v:
-            out[f.key] = mask_secret(str(v)) if f.secret else str(v)
-        elif f.key in fallback:
-            out[f.key] = "Organization default"
-        elif f.key in from_env:
-            out[f.key] = f"from {from_env[f.key]}"
-        else:
-            out[f.key] = ""
-    return out
+    """Only website grants need a presence indicator for reconnecting."""
+    if conn.provider_key in GOOGLE_PROVIDERS:
+        return {"refresh_token": "present"} if connection_credentials(conn).get("refresh_token") else {}
+    return {}
 
 
 def run_health_check(db: Session, conn: ProviderConnection) -> dict[str, Any]:

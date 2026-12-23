@@ -9,7 +9,7 @@ import feedparser
 
 from app.adapters.base import Capabilities, CollectResult, ConfigField, HealthResult, ProviderAdapter, ProviderError, UsageEstimate
 from app.core.content_extract import main_text
-from app.core.safe_http import safe_get, validate_url
+from app.core.safe_http import safe_get
 
 # A summary this long is the article, not a teaser, so there is nothing to gain by fetching the page.
 FULL_TEXT_THRESHOLD = 600
@@ -23,7 +23,6 @@ class RSSAdapter(ProviderAdapter):
     description: ClassVar[str] = "Monitor any RSS/Atom feed (news, blogs, Google Alerts) for brand and competitor mentions."
     requires_connection: ClassVar[bool] = False
     config_fields: ClassVar[list[ConfigField]] = [
-        ConfigField("feeds", "Feed URLs (one per line)", "string", ""),
         ConfigField("fetch_full_text", "Read the full article", "boolean", True,
                     help="Most feeds publish a one-sentence teaser. With this on, items whose summary looks "
                          "truncated are fetched and their main text extracted, so a brand named further down "
@@ -33,23 +32,8 @@ class RSSAdapter(ProviderAdapter):
                          "of requests against someone else's site."),
     ]
 
-    def feed_urls(self) -> list[str]:
-        return [u.strip() for u in str(self.config.get("feeds") or "").splitlines() if u.strip()]
-
     def health_check(self) -> HealthResult:
-        urls = self.feed_urls()
-        if not urls:
-            return HealthResult(False, "No feed URLs configured")
-        errors = []
-        for u in urls:
-            try:
-                validate_url(u)
-                r = safe_get(u, timeout=15)
-                if r.status_code != 200:
-                    errors.append(f"{u}: HTTP {r.status_code}")
-            except Exception as exc:  # noqa: BLE001
-                errors.append(f"{u}: {exc}")
-        return HealthResult(not errors, "All feeds reachable" if not errors else "; ".join(errors)[:500])
+        return HealthResult(True, "RSS is available. Manage feeds in each brand’s settings.")
 
     def get_capabilities(self) -> Capabilities:
         return Capabilities(category="brand", measurement_type="observed", features=["mentions", "discussions"],
@@ -58,12 +42,12 @@ class RSSAdapter(ProviderAdapter):
                                   "without it, a mention below the teaser cannot be seen.")
 
     def estimate_usage(self, request: dict[str, Any]) -> UsageEstimate:
-        feeds = len(request.get("feeds") or self.feed_urls())
-        extra = max(0, int(self.config.get("max_article_fetches") or 0)) if self.config.get("fetch_full_text") else 0
+        feeds = len(request.get("feeds") or [])
+        extra = max(0, int(self.config.get("max_article_fetches") or 0)) if feeds and self.config.get("fetch_full_text") else 0
         return UsageEstimate(requests=feeds + extra, note=f"{feeds} feed fetch(es) plus up to {extra} article page(s)")
 
     def collect(self, request: dict[str, Any]) -> CollectResult:
-        urls = request.get("feeds") or self.feed_urls()
+        urls = request.get("feeds") or []
         items = []
         errors = []
         for u in urls:

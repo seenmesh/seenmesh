@@ -91,7 +91,7 @@ export function Overview() {
       {nothingConfigured && (
         <div className="mb-6">
           <EmptyState title="No data collected yet">
-            {primary ? <>Run a website audit or <Link className="text-primary underline" to="/connections#google_search_console">connect Search Console</Link> to see clicks, impressions, and rankings.</> : <>Add your website under <Link className="text-primary underline" to="/settings">Settings</Link>.</>}
+            {primary ? <>Run a website audit or <Link className="text-primary underline" to="/settings#website-sources">connect Search Console</Link> to see clicks, impressions, and rankings.</> : <>Add your website under <Link className="text-primary underline" to="/settings">Settings</Link>.</>}
           </EmptyState>
         </div>
       )}
@@ -109,7 +109,7 @@ export function Overview() {
             <Metric label="Avg. position" value={fmtNum(primary.search.totals?.position)} change={primary.search.previous?.position && primary.search.totals?.position ? -(delta(primary.search.totals.position, primary.search.previous.position) ?? 0) : null} source="impression-weighted" hint="Lower is better. The change indicator is inverted, so an upward trend means improvement." />
           </>
         ) : (
-          <Card className="col-span-full"><CardContent className="py-6 text-sm text-muted-foreground">{primary?.gsc_property ? "Search Console is configured. Run the Search Console job to collect search performance." : <><Link className="text-primary underline" to="/connections#google_search_console">Connect Google Search Console</Link> to see search performance.</>}</CardContent></Card>
+          <Card className="col-span-full"><CardContent className="py-6 text-sm text-muted-foreground">{primary?.gsc_property ? "Search Console is configured. Run the Search Console job to collect search performance." : <><Link className="text-primary underline" to="/settings#website-sources">Connect Google Search Console</Link> to see search performance.</>}</CardContent></Card>
         )}
       </div>
       {primary?.search?.available && primary.search.daily && primary.search.daily.length > 1 && (

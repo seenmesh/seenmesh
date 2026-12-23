@@ -7,6 +7,8 @@ from typing import Any, ClassVar
 
 import httpx
 
+from app.adapters.key_rotation import key_rotation
+
 from app.adapters.ai.streaming import sse_data
 from app.adapters.ai.common import AIAnswer, ChatTurn, Citation, ToolCall, dedupe_citations, domain_of
 from app.adapters.base import Capabilities, CollectResult, ConfigField, CredentialField, HealthResult, ProviderAdapter, ProviderError, UsageEstimate
@@ -39,14 +41,14 @@ class GeminiAdapter(ProviderAdapter):
         if not self.credentials.get("api_key"):
             raise ProviderError("Gemini API key is not configured")
         r = httpx.post(f"{BASE}/models/{model}:generateContent", params={"key": self.credentials["api_key"]},
-                       json=body, timeout=120)
+                       json=body, timeout=120, **key_rotation("gemini_api_key", self.credentials.get("api_key")))
         if r.status_code != 200:
             raise ProviderError(f"Gemini error {r.status_code}: {r.text[:300]}")
         return r.json()
 
     def health_check(self) -> HealthResult:
         try:
-            r = httpx.get(f"{BASE}/models", params={"key": self.credentials.get("api_key", ""), "pageSize": 5}, timeout=30)
+            r = httpx.get(f"{BASE}/models", params={"key": self.credentials.get("api_key", ""), "pageSize": 5}, timeout=30, **key_rotation("gemini_api_key", self.credentials.get("api_key")))
             if r.status_code == 200:
                 return HealthResult(True, "API key accepted")
             return HealthResult(False, f"Gemini responded {r.status_code}: {r.text[:200]}")
@@ -121,7 +123,7 @@ class GeminiAdapter(ProviderAdapter):
         model = self.config["analysis_model"]
         with httpx.stream("POST", f"{BASE}/models/{model}:streamGenerateContent", params={"alt": "sse"},
                           headers={"x-goog-api-key": self.credentials["api_key"]}, json=self._chat_body(messages, tools),
-                          timeout=120) as response:
+                          timeout=120, **key_rotation("gemini_api_key", self.credentials.get("api_key"))) as response:
             for frame in sse_data(response):
                 chunk = json.loads(frame)
                 usage = chunk.get("usageMetadata") or usage

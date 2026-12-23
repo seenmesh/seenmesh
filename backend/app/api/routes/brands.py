@@ -12,14 +12,16 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_admin_brand, get_editable_domain, Principal, get_domain, get_editable_brand, get_principal, get_brand, visible_brands
 from app.core.db import get_db
 from app.core.safe_http import UnsafeURLError, validate_url
-from app.models import Competitor, Domain, Keyword, Brand, BrandMember
+from app.models import Competitor, Domain, Keyword, Brand, BrandMember, ProviderConnection
 from app.queue import get_queue
+from app.services.brand_rss import google_news_terms
 from app.services.competitors import attach_website
+from app.services.website_sources import website_sources
 from app.services.onboarding import seed_default_schedules
 from app.services.policy import check_new_brand, require_active
 from app.services.brand_logos import InvalidLogo, MAX_LOGO_BYTES, fetch_favicon, normalize_logo
 from app.schemas.brand import (CompetitorIn, CompetitorOut, CompetitorUpdate, DomainIn, DomainOut, DomainUpdate, KeywordIn, KeywordOut, KeywordUpdate,
-                                 BrandIn, BrandListItem, BrandOut, BrandUpdate)
+                                 BrandIn, BrandListItem, BrandOut, BrandRSS, BrandUpdate)
 from app.services.providers import ANALYST_KEY, OVERRIDES_KEY
 
 router = APIRouter(prefix="/brands", tags=["brands"])
@@ -35,10 +37,13 @@ def list_brands(db: Session = Depends(get_db), principal: Principal = Depends(ge
     brands = visible_brands(db, principal)
     if not brands:
         return []
-    websites = dict(db.execute(select(Domain.brand_id, Domain.base_url).where(
+    domains = db.scalars(select(Domain).where(
         Domain.role == "primary", Domain.brand_id.in_([brand.id for brand in brands])
-    )).all())
-    return [BrandListItem.model_validate(brand).model_copy(update={"website_url": websites.get(brand.id)})
+    )).all()
+    websites = {d.brand_id: d.base_url for d in domains}
+    sources = website_sources(db, domains)
+    return [BrandListItem.model_validate(brand).model_copy(update={
+                "website_url": websites.get(brand.id), "website_sources": sources.get(brand.id, {})})
             for brand in brands]
 
 
@@ -47,7 +52,9 @@ def create_brand(body: BrandIn, db: Session = Depends(get_db), principal: Princi
     if not principal.is_admin:
         raise HTTPException(403, "An account administrator can add brands")
     if {ANALYST_KEY, OVERRIDES_KEY}.intersection(body.settings):
-        raise HTTPException(400, "Manage provider settings under Providers.")
+        raise HTTPException(400, "Manage provider settings under Integrations → Provider settings.")
+    if "rss" in body.settings:
+        raise HTTPException(400, "Manage RSS feeds in brand settings after creating the brand.")
     check_new_brand(db)
     slug = slugify(body.name)
     if db.scalar(select(Brand).where(Brand.slug == slug)):
@@ -66,6 +73,30 @@ def create_brand(body: BrandIn, db: Session = Depends(get_db), principal: Princi
 @router.get("/{brand_id}", response_model=BrandOut)
 def get_one(brand: Brand = Depends(get_brand)):
     return brand
+
+
+@router.get("/{brand_id}/rss")
+def get_brand_rss(brand: Brand = Depends(get_admin_brand), db: Session = Depends(get_db),
+                  principal: Principal = Depends(get_principal)):
+    settings = (brand.settings or {}).get("rss")
+    legacy = []
+    if principal.is_admin and settings is None:
+        configs = db.scalars(select(ProviderConnection.config).where(
+            ProviderConnection.account_id == brand.account_id, ProviderConnection.provider_key == "rss"
+        ).order_by(ProviderConnection.created_at, ProviderConnection.id))
+        for config in configs:
+            legacy.extend(line.strip() for line in str(config.get("feeds") or "").splitlines() if line.strip())
+    competitors = db.scalars(select(Competitor).where(Competitor.brand_id == brand.id).order_by(Competitor.name))
+    return {**BrandRSS.model_validate(settings or {}).model_dump(), "legacy_feeds": list(dict.fromkeys(legacy)),
+            "google_news_terms": google_news_terms(brand, competitors)}
+
+
+@router.put("/{brand_id}/rss", response_model=BrandRSS)
+def set_brand_rss(body: BrandRSS, brand: Brand = Depends(get_admin_brand), db: Session = Depends(get_db)):
+    db.refresh(brand, ["settings"], with_for_update=True)
+    brand.settings = {**(brand.settings or {}), "rss": body.model_dump()}
+    db.commit()
+    return body
 
 
 @router.get("/{brand_id}/logo")
@@ -107,8 +138,11 @@ def remove_logo(brand: Brand = Depends(get_editable_brand), db: Session = Depend
 @router.patch("/{brand_id}", response_model=BrandOut)
 def update_brand(body: BrandUpdate, brand: Brand = Depends(get_admin_brand), db: Session = Depends(get_db)):
     if body.settings is not None:
-        # A general settings save may come from a tab with an outdated budget.
-        # Only the dedicated budget endpoint can change this value.
+        if "rss" in body.settings:
+            raise HTTPException(400, "Manage RSS feeds through the brand RSS endpoint.")
+        # General settings saves must preserve values managed by dedicated endpoints.
+        if "rss" in (brand.settings or {}):
+            body.settings["rss"] = brand.settings["rss"]
         if "budget" in (brand.settings or {}):
             body.settings["budget"] = brand.settings["budget"]
         else:
@@ -116,7 +150,7 @@ def update_brand(body: BrandUpdate, brand: Brand = Depends(get_admin_brand), db:
         for key in (ANALYST_KEY, OVERRIDES_KEY):
             existing = (brand.settings or {}).get(key)
             if key in body.settings and body.settings[key] != existing:
-                raise HTTPException(400, "Manage provider settings under Providers.")
+                raise HTTPException(400, "Manage provider settings under Integrations → Provider settings.")
             if existing is not None:
                 body.settings[key] = existing
     if body.website_url is not None:
@@ -127,6 +161,8 @@ def update_brand(body: BrandUpdate, brand: Brand = Depends(get_admin_brand), db:
             domain.hostname, domain.base_url = _website_address(body.website_url)
             _flush_domain(db)
     for k, v in body.model_dump(exclude_unset=True, exclude={"website_url"}).items():
+        if k == "settings" and v is None:
+            continue
         setattr(brand, k, v)
     db.commit()
     db.refresh(brand)

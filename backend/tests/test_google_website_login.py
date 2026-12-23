@@ -24,7 +24,6 @@ def test_independent_google_grants(monkeypatch, first):
         "access_token": "access", "refresh_token": code, "scope": integrations.get_adapter_class(code).oauth_scope})
     monkeypatch.setattr(integrations, "fetch_userinfo", lambda token: {"sub": "signed-in-user"})
     monkeypatch.setattr(integrations, "run_health_check", lambda *args: {"ok": True})
-    monkeypatch.setattr(integrations, "_auto_match_properties", lambda *args: {"matched": [], "unmatched": []})
     monkeypatch.setattr(integrations, "_property_options", lambda conn: {"error": None, "options": [{"value": conn.provider_key}]})
 
     with session_scope() as db:
@@ -36,7 +35,7 @@ def test_independent_google_grants(monkeypatch, first):
             query = parse_qs(urlsplit(authorization["auth_url"]).query)
             assert set(query["scope"][0].split()) == {"openid", integrations.get_adapter_class(key).oauth_scope}
             redirect = integrations._finish_oauth(db, "google", query["state"][0], key, None)
-            assert redirect.headers["location"] == f"/connections?connected={key}"
+            assert redirect.headers["location"] == f"/integrations/website-data-sources?connected={key}"
             services = db.scalars(select(ProviderConnection).where(ProviderConnection.account_id == account)).all()
             for service in services:
                 assert build_adapter(service).credentials["refresh_token"] == service.provider_key

@@ -6,6 +6,8 @@ from typing import Any, ClassVar
 
 import httpx
 
+from app.adapters.key_rotation import key_rotation
+
 from app.adapters.google_auth import google_api_error
 from app.adapters.base import Capabilities, CollectResult, ConfigField, CredentialField, HealthResult, ProviderAdapter, ProviderError, UsageEstimate
 from app.core.safe_http import validate_url
@@ -54,12 +56,12 @@ class PageSpeedInsightsAdapter(ProviderAdapter):
         if self.credentials.get("api_key"):
             params.append(("key", self.credentials["api_key"]))
         try:
-            resp = httpx.get(PSI_ENDPOINT, params=params, timeout=120)
+            resp = httpx.get(PSI_ENDPOINT, params=params, timeout=120, **key_rotation("google_api_key", self.credentials.get("api_key")))
         except httpx.HTTPError as exc:
             raise ProviderError(f"PageSpeed request failed: {exc}") from exc
         if resp.status_code == 429:
             hint = ("The shared keyless PageSpeed quota is exhausted. Add a Google API key (Cloud Console → APIs & Services → enable "
-                    "'PageSpeed Insights API' → Credentials → API key) as GOOGLE_API_KEY in .env or on this provider's connection; "
+                    "'PageSpeed Insights API' → Credentials → API key) as GOOGLE_API_KEY in .env; "
                     "with a key the limit is 25,000 queries/day.") if not self.credentials.get("api_key") else "Daily PageSpeed quota for your API key is exhausted; retry tomorrow."
             raise ProviderError(f"PageSpeed API quota exceeded (429). {hint}")
         if resp.status_code != 200:

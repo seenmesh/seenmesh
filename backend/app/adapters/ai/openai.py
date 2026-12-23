@@ -8,6 +8,8 @@ from typing import Any, ClassVar
 
 import httpx
 
+from app.adapters.key_rotation import key_rotation
+
 from app.adapters.ai.streaming import sse_data, stream_openai_chat
 from app.adapters.ai.common import AIAnswer, ChatTurn, Citation, ToolCall, dedupe_citations, domain_of
 from app.adapters.base import Capabilities, CollectResult, ConfigField, CredentialField, HealthResult, ProviderAdapter, ProviderError, UsageEstimate
@@ -33,7 +35,8 @@ class OpenAIAdapter(ProviderAdapter):
     def _client(self) -> httpx.Client:
         if not self.credentials.get("api_key"):
             raise ProviderError("OpenAI API key is not configured")
-        return httpx.Client(base_url=self.config["base_url"].rstrip("/"),
+        return httpx.Client(**key_rotation("openai_api_key", self.credentials.get("api_key")),
+                            base_url=self.config["base_url"].rstrip("/"),
                             headers={"Authorization": f"Bearer {self.credentials['api_key']}"}, timeout=120)
 
     def health_check(self) -> HealthResult:

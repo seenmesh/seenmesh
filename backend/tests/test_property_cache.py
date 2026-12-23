@@ -27,7 +27,7 @@ def test_reload_only_replaces_successful_results(monkeypatch):
         {"options": [], "error": None}, {"options": [], "error": "permission denied"},
     ]))
     assert integrations.refresh_property_options(db) == {"errors": ["B: permission denied"]}
-    db.execute.assert_called_once()
+    assert db.execute.call_count == 2  # Failed discovery flags the login without clearing cached choices.
     db.commit.assert_called_once()
 
 

@@ -5,6 +5,8 @@ from typing import Any, ClassVar
 
 import httpx
 
+from app.adapters.key_rotation import key_rotation
+
 from app.adapters.google_auth import google_api_error
 from app.adapters.base import Capabilities, CollectResult, ConfigField, CredentialField, HealthResult, ProviderAdapter, ProviderError
 from app.core.safe_http import validate_url
@@ -42,7 +44,7 @@ class CruxAdapter(ProviderAdapter):
             body["url"] = validate_url(request["url"])
         else:
             body["origin"] = validate_url(request["origin"]).rstrip("/")
-        resp = httpx.post(CRUX_ENDPOINT, params={"key": self.credentials["api_key"]}, json=body, timeout=30)
+        resp = httpx.post(CRUX_ENDPOINT, params={"key": self.credentials["api_key"]}, json=body, timeout=30, **key_rotation("google_api_key", self.credentials.get("api_key")))
         if resp.status_code == 404:
             raise ProviderError("CrUX has no data for this origin/URL (not enough traffic)")
         if resp.status_code != 200:

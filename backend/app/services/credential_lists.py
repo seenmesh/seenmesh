@@ -1,13 +1,5 @@
-"""Account credential lists. Custom destinations get a separate list per endpoint."""
+"""Group provider configurations by their credential destination."""
 import hashlib
-from itertools import count
-from collections import defaultdict
-
-from app.core.secrets import decrypt_credentials
-from app.models.account import INITIAL_ACCOUNT
-from app.models.provider import VendorCredentials
-
-_turns = defaultdict(count)
 
 
 def credential_group(cls, config=None):
@@ -24,28 +16,3 @@ def credential_group(cls, config=None):
                 digest = hashlib.sha256(value.encode()).hexdigest()[:24]
                 return f"{cls.key}-{digest}"
     return cls.vendor if cls.vendor and "/" not in cls.vendor else cls.key
-
-
-def pool_entries(db, account, group):
-    row = db.get(VendorCredentials, (account or INITIAL_ACCOUNT, "pool:" + group)) if db is not None and group else None
-    return decrypt_credentials(row.encrypted) if row else {}
-
-
-def organization_fallback(db, account, group):
-    """An imported installation default belongs only to its destination organization and endpoint."""
-    if db is None or not group or not account or db.info.get("tenant_id") != account:
-        return {}
-    row = db.get(VendorCredentials, (account, "fallback:" + group))
-    return decrypt_credentials(row.encrypted) if row else {}
-
-
-def choose_credentials(db, account, cls, config, stored, *, rotate=True):
-    group = credential_group(cls, config)
-    entries = pool_entries(db, account, group)
-    if not entries:
-        return stored
-    choices = [{k: v for k, v in entry.items() if k != "_endpoint"} for entry in entries.values()]
-    if stored and stored not in choices:
-        choices.insert(0, stored)
-    index = next(_turns[account, group]) % len(choices) if rotate and len(choices) > 1 else 0
-    return choices[index]

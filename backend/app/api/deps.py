@@ -127,6 +127,13 @@ def resolve_cloud_user(request: Request, db: Session, account: uuid.UUID, data: 
     return Principal(user=user, account_id=account, account_role=role)
 
 
+def can_view_provider_status(principal: Principal = Depends(get_principal)) -> bool:
+    """Deployment-wide access is separate from ownership of a personal account."""
+    settings = get_settings()
+    return bool(not settings.shared_cloud and not settings.cloud_client_id
+                and principal.user and principal.user.is_admin)
+
+
 def require_admin(principal: Principal = Depends(get_principal)) -> Principal:
     if not principal.is_admin:
         raise HTTPException(403, "Administrator access required")

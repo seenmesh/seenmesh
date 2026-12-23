@@ -131,17 +131,16 @@ def test_brand_chat_checks_before_a_streamed_followup(monkeypatch):
     adapter.stream_chat.assert_not_called()
 
 
-def test_shared_workers_ignore_environment_provider_keys_and_retain_oauth(monkeypatch):
+def test_shared_workers_use_environment_provider_keys_and_retain_oauth(monkeypatch):
     settings = SimpleNamespace(shared_cloud=True, openai_api_key="operator", google_oauth_client_id="client",
                                google_oauth_client_secret="secret")
     monkeypatch.setattr(providers, "get_settings", lambda: settings)
-    assert providers.env_credentials("openai") == {}
+    assert providers.env_credentials("openai") == {"api_key": "operator"}
     assert providers.google_client_credentials()["client_id"] == "client"
     conn = SimpleNamespace(provider_key="openai", account_id=None, config={}, credentials_encrypted=None)
-    with pytest.raises(providers.ProviderNotConfigured, match="your own"):
-        providers.build_adapter(conn)
+    assert providers.build_adapter(conn).credentials["api_key"] == "operator"
     monkeypatch.setattr(providers, "connection_credentials", lambda _: {"api_key": "tenant"})
-    assert providers.build_adapter(conn).credentials["api_key"] == "tenant"
+    assert providers.build_adapter(conn).credentials["api_key"] == "operator"
     settings.shared_cloud = False
     assert providers.env_credentials("openai") == {"api_key": "operator"}
 

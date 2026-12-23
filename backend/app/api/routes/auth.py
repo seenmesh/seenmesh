@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.adapters.base import ProviderError
 from app.adapters.google_auth import LOGIN_SCOPE, UnverifiedGoogleEmail, build_auth_url, exchange_login_code
-from app.api.deps import Principal, get_principal, get_brand, require_admin
+from app.api.deps import Principal, can_view_provider_status, get_principal, get_brand, require_admin
 from app.identity.accounts import preferred_account
 from app.identity.registration import register_password_account
 from app.core import cloud_auth
@@ -236,17 +236,20 @@ def _user_out(user: User, role: str, active: bool = True, *, owner: bool = False
 
 
 @router.get("/auth/accounts")
-def accounts(request: Request, db: Session = Depends(get_db), principal: Principal = Depends(get_principal)):
+def accounts(request: Request, db: Session = Depends(get_db), principal: Principal = Depends(get_principal),
+             provider_status_access: bool = Depends(can_view_provider_status)):
     if not principal.user:
         return []
     user = principal.user
     def option(owner, role, own):
         return {"id": owner.personal_account_id, "email": owner.email, "name": owner.account_display_name,
-                "role": role, "is_own": own, "can_provision_password": user.personal_account_id == INITIAL_ACCOUNT}
+                "role": role, "is_own": own, "can_provision_password": user.personal_account_id == INITIAL_ACCOUNT,
+                "can_view_provider_status": provider_status_access}
     if get_settings().shared_cloud:
         organization = db.get(Organization, user.organization_id)
         return [{"id": principal.account_id, "email": user.email, "name": organization.name,
-                 "role": principal.account_role, "is_own": True, "can_provision_password": False}]
+                 "role": principal.account_role, "is_own": True, "can_provision_password": False,
+                 "can_view_provider_status": provider_status_access}]
     if get_settings().cloud_client_id:
         owner = _account_owner(db, principal)
         return [dict(option(owner, principal.account_role, True), can_provision_password=False,

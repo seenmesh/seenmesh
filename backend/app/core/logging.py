@@ -19,6 +19,8 @@ def _redact(_, __, event_dict):  # structlog processor
 
 def configure_logging(level: str = "INFO", json_output: bool = True) -> None:
     logging.basicConfig(format="%(message)s", stream=sys.stdout, level=level.upper())
+    # HTTPX includes the full request URL, including query-string API keys, at INFO.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     processors = [
         structlog.contextvars.merge_contextvars,
         structlog.processors.add_log_level,

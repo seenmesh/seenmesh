@@ -93,13 +93,13 @@ Google only issues tokens to a registered OAuth client, so create one per deploy
    `<PUBLIC_BASE_URL>/api/integrations/google/oauth/callback` (for example `https://seenmesh.example.com/api/integrations/google/oauth/callback`).
 4. Put the client ID and secret into `.env` as `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET`, then `docker compose up -d`.
 
-Under **Connections**, connect Google Search Console for search performance or Google Analytics 4 for visits and conversions. Each service requests its own read-only permission and can be connected, checked, or removed independently. Existing connections and website selections carry over. To use a service account, grant its email access to the relevant property, choose **Add** on that service, and paste its key JSON.
+Under **Integrations → Website data sources**, connect Google Search Console for search performance or Google Analytics 4 for visits and conversions. Each service requests its own read-only permission and can be connected, checked, or removed independently. In each brand’s **Settings → Website data sources**, select the GA4 property and Search Console property for its website. Connecting a login leaves existing selections unchanged. The Brands page highlights configured services and flags missing or outdated Google selections based on the last connection check and cached properties.
 
 ### Bing Webmaster Tools OAuth
 
 In Bing Webmaster Tools, open **Settings → API Access → OAuth Client**. Register SeenMesh with the exact redirect URI shown on its Bing connection card, `<PUBLIC_BASE_URL>/api/integrations/bing/oauth/callback`.
 Set `BING_OAUTH_CLIENT_ID` and `BING_OAUTH_CLIENT_SECRET` in `.env`, then run `docker compose up -d`.
-Use **Connect New** for read-only OAuth access or **Add** for an API key. In the Bing column, choose a verified site. Each option shows its connection ID. Use Reload properties to refresh the cached list. SeenMesh encrypts the OAuth tokens and refreshes access automatically. [Microsoft’s Bing Webmaster OAuth guide](https://learn.microsoft.com/en-us/bingwebmaster/oauth2)
+Use **New Connect** for read-only OAuth access. In the brand’s **Settings → Website data sources**, choose a verified Bing site. Each option shows its connection ID. Use Reload properties to refresh the cached list. SeenMesh encrypts the OAuth tokens and refreshes access automatically. [Microsoft’s Bing Webmaster OAuth guide](https://learn.microsoft.com/en-us/bingwebmaster/oauth2)
 
 ### Cloudflare tunnel
 
@@ -109,16 +109,11 @@ in front of the hostname. Set `PUBLIC_BASE_URL` to the public hostname so the Go
 ### First run checklist
 
 1. **Create a brand** (brand name, aliases, website). Hirelala/MockReal or any site — nothing is hardcoded.
-2. **Integrations** → add the providers you own keys for:
-   * OpenAI and/or Gemini (AI visibility + AI analyst). Tick *Use this connection for the AI analyst* on one of them.
-   * Google Search Console and Google Analytics 4: click **Connect New** (one-time prerequisite: a Google OAuth
-     client in `.env`, see below). SeenMesh auto-fills the Search Console property and GA4 property for your websites when
-     they can be matched. Choose the properties under **Connections** if needed.
-   * Recommended: `GOOGLE_API_KEY` in `.env` for PageSpeed Insights / CrUX (the keyless PageSpeed quota is shared and frequently exhausted → HTTP 429). Optional: Perplexity, OpenRouter, RSS feeds.
-   * Backlinks: connect **Apify → Semrush Backlinks**, paste an Apify API token (paid Apify plan), keep
-     `worldwide`, 80 links, 60 domains and the $1/run cap initially. The token can instead be supplied once as
-     `APIFY_API_TOKEN` in `.env`. Then use **SEO Performance → Backlinks → Sync backlinks**.
-   * Bundled with no key: SiteOne crawler, PageSpeed Insights (no-key quota), Hacker News, Bluesky.
+2. Set deployment keys in `core/.env` and run `docker compose up -d` from `core/`.
+   * Users with the database role `admin` can check **Integrations → Data provider status** for each variable. Account ownership alone does not grant access. A check beside a variable indicates presence. Use **Test connection** to check a key and see its diagnostics.
+   * Use **Integrations → Website data sources** for Google and Bing OAuth. Select properties in **Settings → Website data sources** for each brand.
+   * Use **Integrations → AI models** for model selection, sampling temperature and search grounding. Use **Integrations → Provider settings** for search surfaces, RSS article limits, crawl settings and other non-secret options.
+   * In each brand’s **Settings → Brand monitoring**, enter RSS or Atom URLs one per line. Account admins can import previous account feeds and review them before saving. Optionally enable Google News to search the current brand, competitors and aliases on each run. With no URLs and Google News off, monitoring skips RSS.
 3. **SEO Intelligence** → *Run crawl & audit*, *Run Lighthouse*; set the Search Console property and *Sync Search Console*.
 4. **AI Search Visibility** → add prompts (intent, topic, locale, samples per run) → *Run all active prompts*.
 5. **Competitors** → add competitors (names, aliases, website, pricing URLs to watch) → *Check watched pages now*.
@@ -165,9 +160,11 @@ cd frontend && npx playwright install chromium && E2E_TOKEN=$TOKEN npm run test:
 
 ## Configuration
 
-All runtime configuration is environment-based (see `.env.example`). Provider API keys are **not** environment variables:
-they are entered in the UI, encrypted with a fresh AES-256-GCM key per write, and stored in PostgreSQL. ML-KEM-768 encapsulates each key for a recipient derived from `APP_SECRET_KEY`. The database migration re-encrypts previously stored Fernet credentials.
-The API only ever returns masked previews. Rotating `APP_SECRET_KEY` invalidates stored credentials (re-enter them).
+Set API keys only in `core/.env` (see [example](.env.example)). They are shared by accounts on this installation. For example, `SERPAPI_API_KEY=first,second` rotates keys when adapters are created within each process. Spaces, empty entries and duplicate keys are ignored. Interchangeable API keys retry on HTTP 429. For paired credentials such as DataForSEO login and password, list the matching values in the same order. Incomplete pairs are skipped and requests never retry as a different user. Use one trusted endpoint for `OPENAI_COMPATIBLE_BASE_URL`.
+
+In **Data provider status**, key and pair numbers follow the original comma positions, including gaps. Incomplete and duplicate entries are marked. Each manual test checks only the selected credential and may use provider quota or incur charges. The result shows the service, time, duration and troubleshooting hints. Hover over or focus a saved status to review the result without calling the provider again. Results are shared across deployment admins and reset when credentials or endpoints change. Credential values and raw provider responses stay out of the report.
+
+Before upgrading, set deployment-owned keys for any integrations previously using saved keys. Old key records are ignored and retained for rollback. Keep `APP_SECRET_KEY` unchanged so encrypted account grants remain usable. After changes, run `docker compose up -d` to recreate affected services. Recheck status and run a small job to verify access.
 
 | Variable | Purpose |
 |---|---|

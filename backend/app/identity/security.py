@@ -80,7 +80,8 @@ def user_for(request, db):
     token = request.cookies.get(SESSION)
     if token:
         return db.execute(
-            f"""SELECT {USER_COLUMNS} FROM hosted_session s JOIN auth_user u ON u.id=s.user_id
+            f"""SELECT {USER_COLUMNS}, u.verified_email=lower(u.email) AS email_verified
+            FROM hosted_session s JOIN auth_user u ON u.id=s.user_id
             WHERE s.digest=%s AND s.expires_at>now() AND u.is_active
               AND (NOT %s OR u.verified_email=lower(u.email))""",
             (digest(token), get_settings().require_email_verification),

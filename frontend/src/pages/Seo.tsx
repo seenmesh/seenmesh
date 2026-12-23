@@ -1,3 +1,4 @@
+import { integrationPaths } from "@/lib/integrationPaths";
 import { RowSelection, SelectAllRows, SelectRow } from "@/components/ui/row-selection";
 import { SearchChanges } from "@/components/SearchChanges";
 import { useNumericSort } from "@/components/ui/numeric-sort";
@@ -348,7 +349,7 @@ function SearchTab({ pid, domain, days }: { pid: string; domain: Domain; days: n
   if (!data?.available) {
     return (
       <div className="space-y-4">
-        <EmptyState title="Search Console data not available">{data?.reason}. <Link className="text-primary underline" to="/connections">Manage the Search Console connection and website property in Connections</Link>, then use <b>Run</b> in the sidebar.</EmptyState>
+        <EmptyState title="Search Console data not available">{data?.reason}. <Link className="text-primary underline" to="/settings#website-sources">Choose the Search Console property in brand settings</Link>, then use <b>Run</b> in the sidebar.</EmptyState>
         <BingPanel pid={pid} domain={domain} days={days} />
       </div>
     );
@@ -423,7 +424,7 @@ function BingPanel({ pid, domain, days }: { pid: string; domain: Domain; days: n
       </div>
         {!data.available ? (
           <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">{data.reason}. <Link className="text-primary underline" to="/connections">Manage the Bing connection and verified site URL in Connections</Link>, then use <b>Run</b> in the sidebar.</p>
+            <p className="text-sm text-muted-foreground">{data.reason}. <Link className="text-primary underline" to="/settings#website-sources">Choose a verified Bing site in brand settings</Link>, then use <b>Run</b> in the sidebar.</p>
 
           </div>
         ) : (
@@ -631,7 +632,7 @@ function BacklinksTab({ pid, domain }: { pid: string; domain: Domain }) {
       <EmptyState title="No backlink data yet">
         {data?.connected_provider
           ? <>Connected to <b>{data.connected_provider}</b>. Use <b>Run</b> in the sidebar to fetch referring domains.</>
-          : <>Connect a provider under <Link className="text-primary underline" to="/providers">Providers</Link> (DataForSEO, Ahrefs or Semrush), then sync.</>}
+          : <>Connect a provider under <Link className="text-primary underline" to={integrationPaths.settings}>Integrations → Provider settings</Link> (DataForSEO, Ahrefs or Semrush), then sync.</>}
       </EmptyState>
     );
   }
@@ -853,7 +854,7 @@ function RankingsTab({ pid, domain, engine, onEngineChange }: { pid: string; dom
     return <EmptyState title="No rank checks yet">
       {data?.connected_provider
         ? <>Connected to <b>{data.connected_provider}</b>. Click “Check rankings” — one SERP call per keyword, capped at 50 per run.</>
-        : <>Connect a provider under <Link className="text-primary underline" to="/providers">Providers → Keyword & SERP data</Link>, then check rankings.</>}
+        : <>Connect a provider under <Link className="text-primary underline" to={integrationPaths.settings}>Integrations → Provider settings</Link>, then check rankings.</>}
     </EmptyState>;
   }
   const t = data?.available && !isPlaceholderData ? data.totals : null;

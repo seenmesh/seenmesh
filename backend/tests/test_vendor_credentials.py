@@ -1,222 +1,100 @@
-from uuid import uuid4
+"""Deployment keys are shared, but never forwarded to a tenant-selected URL."""
+import uuid
+from types import SimpleNamespace
 
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
+import pytest
+from fastapi import HTTPException
 
-from app.api.routes.integrations import VendorKeysIn, save_vendor_keys
-from app.models import ProviderConnection
-from app.models.provider import CredentialCheck, VendorCredentials
-from app.services.providers import build_adapter, build_connectionless_adapter, vendor_slots
+from app.api.routes import integrations
+from app.core.config import get_settings
+from app.services import providers
 from app.adapters.registry import get_adapter_class
 
 
-def test_parent_key_used_by_siblings_and_rotation_keeps_service_config():
-    engine = create_engine("sqlite://")
-    VendorCredentials.__table__.create(engine)
-    CredentialCheck.__table__.create(engine)
-    account = uuid4()
-    with Session(engine, autoflush=False) as db:
-        db.info["account_id"] = account
-        for value in ("original", "rotated"):
-            save_vendor_keys("SerpApi", VendorKeysIn(credentials={"api_key": value}), db)
-            for provider in ("serpapi_bing", "serpapi_ai"):
-                conn = ProviderConnection(provider_key=provider, account_id=account, config={"location": "Dubai"})
-                db.add(conn)
-                adapter = build_adapter(conn)
-                assert adapter.credentials["api_key"] == value
-                assert adapter.config["location"] == "Dubai"
-                db.expunge(conn)
-        save_vendor_keys("Google", VendorKeysIn(credentials={"api_key": "cloud", "gemini_api_key": "studio"}), db)
-        assert build_connectionless_adapter("crux", account_id=account, db=db).credentials == {"api_key": "cloud"}
-        assert build_connectionless_adapter("gemini", account_id=account, db=db).credentials == {"api_key": "studio"}
-        assert build_connectionless_adapter("crux", account_id=uuid4(), db=db).credentials == {}
-        for provider in ("openrouter", "openai", "openai_compatible", "perplexity"):
-            assert vendor_slots(get_adapter_class(provider)) == {}
-
-
-def test_removing_shared_override_also_clears_legacy_copies_in_this_account():
-    from unittest.mock import MagicMock
-    from app.api.routes.integrations import remove_vendor_override
-    from app.core.secrets import decrypt_credentials, encrypt_credentials
-
-    db = MagicMock()
-    account = uuid4()
-    db.info = {"account_id": account}
-    vendor = VendorCredentials(account_id=account, vendor="Google",
-                               encrypted=encrypt_credentials({"api_key": "cloud", "gemini_api_key": "studio"}))
-    db.get.return_value = vendor
-    legacy = ProviderConnection(provider_key="crux", account_id=account,
-                                credentials_encrypted=encrypt_credentials({"api_key": "older"}))
-    db.scalars.return_value = [legacy]
-    remove_vendor_override("Google", "api_key", db)
-    assert decrypt_credentials(vendor.encrypted) == {"gemini_api_key": "studio"}
-    assert decrypt_credentials(legacy.credentials_encrypted) == {}
-    db.get.assert_called_once_with(VendorCredentials, (account, "Google"), with_for_update=True)
-    db.commit.assert_called_once()
-
-
-def test_credential_list_rotation_isolation_and_environment_fallback(monkeypatch):
-    from app.api.routes import integrations
-    from app.services import providers
-    from app.models.account import INITIAL_ACCOUNT
-
-    engine = create_engine("sqlite://")
-    VendorCredentials.__table__.create(engine)
-    CredentialCheck.__table__.create(engine)
-    cls = get_adapter_class("gemini")
-    monkeypatch.setattr(integrations, "_credential_groups", lambda db: {
-        "Gemini": {"cls": cls, "name": "Gemini", "connections": []}})
-    monkeypatch.setattr(providers, "env_credentials", lambda key, account: {"api_key": "server"} if account == INITIAL_ACCOUNT else {})
-    with Session(engine) as db:
-        db.info["account_id"] = INITIAL_ACCOUNT
-        ids = [integrations.add_list_credential("Gemini", VendorKeysIn(credentials={"api_key": k}), db)["id"]
-               for k in ("first-key", "second-key")]
-        def next_key():
-            return build_connectionless_adapter("gemini", account_id=INITIAL_ACCOUNT, db=db).credentials["api_key"]
-
-        first, second, third = next_key(), next_key(), next_key()
-        assert {first, second} == {"first-key", "second-key"} and first == third
-        assert build_connectionless_adapter("gemini", account_id=uuid4(), db=db).credentials == {}
-        assert "first-key" not in str(integrations.credential_lists(db))
-        integrations.delete_list_credential("Gemini", ids[0], db)
-        assert next_key() == "second-key"
-        integrations.delete_list_credential("Gemini", ids[1], db)
-        assert next_key() == "server"
-
-
-def test_compatible_credential_keeps_endpoint_and_only_resolves_for_that_destination(monkeypatch):
-    from app.api.routes import integrations
-    from app.services.credential_lists import credential_group
-
-    cls = get_adapter_class("openai_compatible")
-    endpoint = "https://llm.example.org/v1"
-    base = credential_group(cls)
-    scoped = credential_group(cls, {"base_url": endpoint})
-    groups = {k: {"cls": cls, "name": base, "connections": []} for k in [base, scoped]}
-    monkeypatch.setattr(integrations, "_credential_groups", lambda db: groups)
-    engine = create_engine("sqlite://")
-    VendorCredentials.__table__.create(engine)
-    CredentialCheck.__table__.create(engine)
-    with Session(engine) as db:
-        account = db.info["account_id"] = uuid4()
-        body = integrations.ListCredentialIn(credentials={"api_key": "long-secret-value"}, endpoint=endpoint)
-        entry = integrations.add_list_credential(base, body, db)
-        listed, = integrations.credential_lists(db)
-        assert listed["entries"] == [{"id": entry["id"], "group": scoped, "preview": "lon............alue", "endpoint": endpoint}]
-        assert build_connectionless_adapter(cls.key, {"base_url": endpoint}, account_id=account, db=db).credentials == body.credentials
-        assert build_connectionless_adapter(cls.key, {"base_url": "https://other.example/v1"}, account_id=account, db=db).credentials == {}
-        integrations.delete_list_credential(scoped, entry["id"], db)
-        assert not integrations.credential_lists(db)[0]["entries"]
-
-
-def test_selected_key_check_never_rotates_or_falls_back(monkeypatch):
-    from types import SimpleNamespace
-    from unittest.mock import MagicMock
-    from fastapi import HTTPException
-    import pytest
-    from app.api.routes import integrations
-
-    cls = get_adapter_class("openai_compatible")
-    from app.services.credential_lists import credential_group
-    endpoint = "https://example.org/v1"
-    group = credential_group(cls, {"base_url": endpoint})
-    monkeypatch.setattr(integrations, "_credential_groups", lambda db: {group: {"cls": cls, "connections": []}})
-    monkeypatch.setattr(integrations, "pool_entries", lambda *args: {
-        "one": {"api_key": "first", "_endpoint": endpoint}, "two": {"api_key": "second", "_endpoint": endpoint}})
-    def check(adapter):
-        assert adapter.config["base_url"] == endpoint
-        return SimpleNamespace(ok=adapter.credentials == {"api_key": "second"})
-    monkeypatch.setattr(cls, "health_check", check)
-    db = MagicMock()
-    assert integrations.check_list_credential(group, "two", db) == {"ok": True}
-    assert integrations.check_list_credential(group, "one", db) == {"ok": False}
-    with pytest.raises(HTTPException) as error:
-        integrations.check_list_credential(group, "missing", db)
-    assert error.value.status_code == 404
-
-
-def test_check_survives_new_session_and_resets_when_vendor_key_changes(monkeypatch):
-    from types import SimpleNamespace
-    from app.api.routes import integrations
-    cls = get_adapter_class("gemini")
-    monkeypatch.setattr(integrations, "_credential_groups", lambda db: {
-        "Gemini": {"cls": cls, "name": "Gemini", "connections": []}})
-    healthy = True
-    monkeypatch.setattr(cls, "health_check", lambda self: SimpleNamespace(ok=healthy))
-    # This fixture has only credential tables. The reservation ledger runs on PostgreSQL.
-    from unittest.mock import Mock
-    debit = Mock()
-    monkeypatch.setattr(integrations, "reserve", debit)
-    engine = create_engine("sqlite://")
-    VendorCredentials.__table__.create(engine)
-    CredentialCheck.__table__.create(engine)
-    account = uuid4()
-    with Session(engine) as db:
-        db.info["account_id"] = account
-        save_vendor_keys("Google", VendorKeysIn(credentials={"gemini_api_key": "first"}), db)
-        integrations.check_list_credential("Gemini", "vendor", db)
-        debit.assert_called_once_with(db, "provider_requests", 1, operation="credential_check")
-        debit.return_value.settle.assert_called_once_with(1)
-    with Session(engine) as db:
-        db.info["account_id"] = account
-
-        def status():
-            return integrations.credential_lists(db)[0]["entries"][0].get("last_test")
-
-        assert status()["ok"] and status()["checked_at"]
-        healthy = False
-        integrations.check_list_credential("Gemini", "vendor", db)
-        assert status()["ok"] is False
-        save_vendor_keys("Google", VendorKeysIn(credentials={"gemini_api_key": "replacement"}), db)
-        assert status() is None
-        db.info["account_id"] = uuid4()
-        save_vendor_keys("Google", VendorKeysIn(credentials={"gemini_api_key": "first"}), db)
-        assert status() is None
-
-
-def test_every_listed_provider_has_scoped_environment_fallback(monkeypatch):
-    from app.adapters.registry import ADAPTERS
-    from app.core.config import get_settings
-    from app.models.account import INITIAL_ACCOUNT
-    from app.services.credential_lists import credential_group
-    from app.services.providers import ENV_CREDENTIALS
-
+@pytest.mark.parametrize("cloud", [False, True])
+def test_deployment_keys_rotate_across_accounts_and_ignore_database(monkeypatch, cloud):
     settings = get_settings()
-    endpoint = "https://llm.example.org/v1"
-    monkeypatch.setattr(settings, "openai_compatible_base_url", endpoint)
-    for cls in ADAPTERS.values():
-        if not credential_group(cls) or cls.key == "custom_source":
-            continue
-        variables = ENV_CREDENTIALS[cls.key]
-        assert variables.keys() == {field.key for field in cls.credential_fields}
-        for var in variables.values():
-            monkeypatch.setattr(settings, var.lower(), var + "-test")
-        config = {"base_url": endpoint} if cls.key == "openai_compatible" else {}
-        assert build_connectionless_adapter(cls.key, config, account_id=INITIAL_ACCOUNT).credentials == {
-            field: var + "-test" for field, var in variables.items()}
-        assert build_connectionless_adapter(cls.key, config, account_id=uuid4()).credentials == {}
-        for field in cls.config_fields:
-            if field.key in {"base_url", "pds"}:
-                assert build_connectionless_adapter(cls.key, {field.key: "https://other.example"},
-                                                    account_id=INITIAL_ACCOUNT).credentials == {}
+    monkeypatch.setattr(settings, "shared_cloud", cloud)
+    monkeypatch.setattr(settings, "serpapi_api_key", " one , , two ,one, ")
+    monkeypatch.setattr(providers, "_turns", {("SERPAPI_API_KEY",): iter(range(5))})
+    first = providers.build_connectionless_adapter("serpapi_serp", account_id=uuid.uuid4())
+    assert first.credentials == {"api_key": "one"}
+    rows = integrations.provider_status()
+    row, = [r for r in rows if r["id"] == "SerpApi"]
+    assert row["configured"] and "serpapi_ai" in row["provider_keys"]
+    assert row["environment"] == row["environment_variables"] == ["SERPAPI_API_KEY"]
+    assert "one" not in str(row) and "two" not in str(row)
+    conn = SimpleNamespace(provider_key="serpapi_ai", account_id=uuid.uuid4(),
+                           credentials_encrypted="invalid legacy key", config={"surface": "google_ai_mode"})
+    adapter = providers.build_adapter(conn)
+    assert adapter.credentials == {"api_key": "two"}
+    assert adapter.config["surface"] == "google_ai_mode"
+    assert providers.build_adapter(conn).credentials == first.credentials
+    monkeypatch.setattr(settings, "serpapi_api_key", " , ")
+    assert providers.resolved_credentials(None, get_adapter_class("serpapi_ai"), conn.account_id,
+                                          stored={"api_key": "old"}) == {}
 
 
-def test_imported_default_requires_matching_organization_and_endpoint():
-    from app.core.secrets import encrypt_credentials
-    from app.services.providers import resolved_credentials
+def test_destinations_and_account_grants(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "shared_cloud", True)
+    monkeypatch.setattr(settings, "bing_api_key", "private")
+    assert not providers.env_credentials("bing_webmaster")
+    for key, var, url in [("openai", "openai_api_key", "https://api.openai.com/v1"),
+                          ("openai_compatible", "openai_compatible_api_key", "https://operator.example/v1")]:
+        monkeypatch.setattr(settings, var, "secret")
+        monkeypatch.setattr(settings, "openai_compatible_base_url", "https://operator.example/v1/")
+        cls = get_adapter_class(key)
+        assert providers.resolved_credentials(None, cls, None, {"base_url": url}) == {"api_key": "secret"}
+        assert not providers.resolved_credentials(None, cls, None, {"base_url": "https://other.example"})
+    assert providers.resolved_credentials(None, get_adapter_class("google_search_console"), None,
+                                          stored={"refresh_token": "grant"}) == {"refresh_token": "grant"}
 
-    engine = create_engine("sqlite://")
-    VendorCredentials.__table__.create(engine)
-    org, other = uuid4(), uuid4()
-    cls = get_adapter_class("openai")
-    with Session(engine) as db:
-        db.add(VendorCredentials(account_id=org, vendor="fallback:OpenAI",
-                                 encrypted=encrypt_credentials({"api_key": "imported"})))
-        db.commit()
-        db.info.update(tenant_id=org, account_id=org)
-        assert resolved_credentials(db, cls, org) == {"api_key": "imported"}
-        assert resolved_credentials(db, cls, org, stored={"api_key": "saved"}) == {"api_key": "saved"}
-        assert not resolved_credentials(db, cls, org, {"base_url": "https://example.invalid/v1"})
-        db.info.update(tenant_id=other, account_id=other)
-        assert not resolved_credentials(db, cls, other)
-        assert not resolved_credentials(db, cls, org)
+
+def test_paired_credentials_keep_indices(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "dataforseo_login", "alice, ,bob")
+    monkeypatch.setattr(settings, "dataforseo_password", "1,2,3")
+    assert [providers.env_credentials("dataforseo_labs") for _ in range(2)] == [
+        {"login": "alice", "password": "1"}, {"login": "bob", "password": "3"}]
+
+
+def test_key_edit_routes_are_gone_and_connections_reject_keys():
+    assert not any("credential" in route.path for route in integrations.router.routes if hasattr(route, "path"))
+    with pytest.raises(HTTPException, match="deployment"):
+        integrations._create_connection(integrations.ConnectionIn(provider_key="openai", credentials={"api_key": "x"}), None)
+    with pytest.raises(HTTPException, match="deployment"):
+        integrations._update_connection(SimpleNamespace(provider_key="openai", config={}),
+                                        integrations.ConnectionUpdate(config={"api_key": "x"}), None)
+
+
+@pytest.mark.parametrize("query", [True, False])
+def test_failover_only_on_429_and_only_once_per_key(monkeypatch, query):
+    import httpx
+    from app.adapters.key_rotation import key_rotation
+    monkeypatch.setattr(get_settings(), "openai_api_key", "a,b,c,a")
+    attempts = []
+
+    def send(request):
+        attempts.append(request.url.params["key"] if query else request.headers["authorization"].split()[1])
+        assert request.content == b"body"
+        return httpx.Response(429 if len(attempts) < 3 else 200)
+
+    with httpx.Client(transport=httpx.MockTransport(send), **key_rotation("openai_api_key", "b")) as client:
+        kwargs = {"params": {"key": "b"}} if query else {"headers": {"Authorization": "Bearer b"}}
+        assert client.post("https://provider.example", content=b"body", **kwargs).status_code == 200
+    assert attempts == ["b", "c", "a"]
+
+
+def test_custom_key_requires_operator_endpoint_and_fixed_transport(monkeypatch):
+    settings = get_settings()
+    url = "https://operator.example/search?q={query}"
+    monkeypatch.setattr(settings, "custom_source_url", url)
+    monkeypatch.setattr(settings, "custom_source_api_key", "example")
+    cls = get_adapter_class("custom_source")
+    config = {"request_url": url}
+    creds = providers.resolved_credentials(None, cls, None, config)
+    assert cls(credentials=creds, config=config)._impl()._headers() == {"Authorization": "Bearer example"}
+    for change in [{"request_url": "https://untrusted.example"}, {"links_url": "https://untrusted.example"},
+                   {"headers_json": '{"Other": "test"}'}, {"method": "POST"}]:
+        assert not providers.resolved_credentials(None, cls, None, {**config, **change})

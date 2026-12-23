@@ -11,6 +11,8 @@ from typing import Any, ClassVar
 
 import httpx
 
+from app.adapters.key_rotation import key_rotation
+
 from app.adapters.base import (Capabilities, CollectResult, ConfigField, CredentialField, HealthResult,
                                ProviderAdapter, ProviderError, UsageEstimate)
 from app.adapters.search_data.common import best_per_keyword, dedupe_metrics, metric_row, ranked_row
@@ -60,7 +62,7 @@ class SemrushSearchDataAdapter(ProviderAdapter):
         return key
 
     def _get(self, params: dict[str, Any]) -> str:
-        resp = httpx.get(API, params={**params, "key": self._key()}, timeout=120)
+        resp = httpx.get(API, params={**params, "key": self._key()}, timeout=120, **key_rotation("semrush_api_key", self.credentials.get("api_key")))
         body = resp.text
         if resp.status_code != 200 or body.startswith("ERROR"):
             raise ProviderError(f"Semrush {params.get('type')} failed ({resp.status_code}): {body[:300]}")
@@ -68,7 +70,7 @@ class SemrushSearchDataAdapter(ProviderAdapter):
 
     def health_check(self) -> HealthResult:
         try:
-            resp = httpx.get("https://www.semrush.com/users/countapiunits.html", params={"key": self._key()}, timeout=30)
+            resp = httpx.get("https://www.semrush.com/users/countapiunits.html", params={"key": self._key()}, timeout=30, **key_rotation("semrush_api_key", self.credentials.get("api_key")))
             text = resp.text.strip()
             if resp.status_code != 200 or not text.isdigit():
                 return HealthResult(False, f"Semrush rejected that key: {text[:120] or resp.status_code}")

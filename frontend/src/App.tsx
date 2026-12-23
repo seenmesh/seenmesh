@@ -15,8 +15,8 @@ import { SeoPage } from "@/pages/Seo";
 import { AIVisibilityPage } from "@/pages/AIVisibility";
 import { BrandPage } from "@/pages/Brand";
 import { CompetitorsPage } from "@/pages/Competitors";
-import { ProvidersPage } from "@/pages/Providers";
-import { ConnectionsPage } from "@/pages/Connections";
+import { integrationPaths } from "@/lib/integrationPaths";
+import { IntegrationsPage } from "@/pages/Connections";
 import { SettingsPage } from "@/pages/Settings";
 import { JobsPage } from "@/pages/Jobs";
 import { accountPages, EditionAccountPage } from "@/edition";
@@ -97,9 +97,13 @@ function Gate() {
         <Route path="/team" element={<TeamPage />} />
         <Route element={<AccountAdminOnly />}>
           <Route path="/setup" element={<Setup />} />
-          <Route path="/providers" element={<ProvidersPage />} />
-          <Route path="/connections" element={<ConnectionsPage />} />
         </Route>
+        <Route path="/integrations" element={<IntegrationsPage />} />
+        {Object.entries(integrationPaths).map(([tab, path]) =>
+          <Route key={tab} path={path} element={<IntegrationsPage tab={tab} />} />)}
+        <Route path="/integrations/connections" element={<IntegrationsPage tab="accounts" />} />
+        <Route path="/connections" element={<IntegrationsPage />} />
+        <Route path="/providers" element={<IntegrationsPage tab="providers" />} />
         <Route path="/account/notifications" element={hostedDashboard ? <PersonalRedirect to="/notifications" /> : <NotificationsPage />} />
         <Route path="/account" element={<EditionAccountPage />} />
         {accountPages.map(({ to, Page }) => <Route key={to} path={to} element={<Page />} />)}

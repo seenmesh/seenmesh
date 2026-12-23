@@ -1,7 +1,7 @@
 """Text embeddings with a pluggable backend selected by EMBEDDING_PROVIDER.
 
 - local  (default): a small static model (model2vec) baked into the image. No API, no credits, no rate limits.
-- openai: text-embedding-3-small, key from OPENAI_API_KEY or an OpenAI provider connection.
+- openai: text-embedding-3-small, key from OPENAI_API_KEY.
 - gemini: gemini-embedding-001, key from GEMINI_API_KEY.
 
 Shared installations use local embeddings only. Callers degrade to lexical matching when embedding fails.
@@ -12,15 +12,13 @@ from __future__ import annotations
 import math
 
 import httpx
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
-from app.core.secrets import decrypt_credentials
 from app.models.account import INITIAL_ACCOUNT
-from app.models import ProviderConnection
 from app.adapters.registry import get_adapter_class
+from app.adapters.key_rotation import key_rotation
 from app.services.policy import reserve
 from app.services.providers import resolved_credentials
 
@@ -55,13 +53,6 @@ def _api_key(db: Session, provider: str, *, rotate=True) -> tuple[str | None, st
     if provider == "gemini":
         return resolved_credentials(db, cls, account, rotate=rotate).get("api_key"), "https://generativelanguage.googleapis.com/v1beta"
     default = "https://api.openai.com/v1"
-    conns = db.scalars(select(ProviderConnection).where(ProviderConnection.account_id == account,
-                       ProviderConnection.provider_key == "openai", ProviderConnection.is_enabled.is_(True))
-                       .order_by(ProviderConnection.created_at, ProviderConnection.id)).all()
-    for conn in conns:
-        creds = resolved_credentials(db, cls, account, conn.config, decrypt_credentials(conn.credentials_encrypted), rotate=rotate)
-        if creds.get("api_key"):
-            return creds["api_key"], (conn.config or {}).get("base_url") or default
     return resolved_credentials(db, cls, account, rotate=rotate).get("api_key"), default
 
 
@@ -92,7 +83,7 @@ def embed_texts(db: Session, texts: list[str]) -> list[list[float]] | None:
         if provider == "gemini":
             body = {"requests": [{"model": "models/gemini-embedding-001", "content": {"parts": [{"text": t}]}} for t in clipped]}
             with reserve(db, "ai_calls", 1, operation="embedding_batch"):
-                r = httpx.post(f"{base}/models/gemini-embedding-001:batchEmbedContents", params={"key": key}, json=body, timeout=60)
+                r = httpx.post(f"{base}/models/gemini-embedding-001:batchEmbedContents", params={"key": key}, json=body, timeout=60, **key_rotation(provider + "_api_key", key))
             r.raise_for_status()
             embs = r.json().get("embeddings") or []
             vals = [e.get("values") or [] for e in embs]
@@ -100,7 +91,7 @@ def embed_texts(db: Session, texts: list[str]) -> list[list[float]] | None:
         # openai
         with reserve(db, "ai_calls", 1, operation="embedding_batch"):
             r = httpx.post(f"{base.rstrip('/')}/embeddings", headers={"Authorization": f"Bearer {key}"},
-                           json={"model": "text-embedding-3-small", "input": clipped}, timeout=60)
+                           json={"model": "text-embedding-3-small", "input": clipped}, timeout=60, **key_rotation(provider + "_api_key", key))
         r.raise_for_status()
         data = sorted(r.json().get("data") or [], key=lambda d: d.get("index", 0))
         vals = [d.get("embedding") or [] for d in data]

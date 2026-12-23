@@ -62,7 +62,7 @@ def local_target(value):
     if "\\" in path or "//" in path or any(part in (".", "..") for part in path.split("/")):
         return "/"
     section = path.split("/", 2)[1]
-    if section not in ("", "account", "accounts", "billing", "brand", "connections", "notifications",
+    if section not in ("", "account", "accounts", "billing", "brand", "connections", "integrations", "notifications",
                        "profile", "providers", "setup", "staff", "team", "usage"):
         return "/"
     return value

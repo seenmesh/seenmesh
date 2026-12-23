@@ -1,3 +1,4 @@
+import { integrationPaths } from "@/lib/integrationPaths";
 import { useNumericSort } from "@/components/ui/numeric-sort";
 import { HeaderFilter, useColumnFilters } from "@/components/ui/header-filter";
 import { RowSelection, SelectAllRows, SelectRow } from "@/components/ui/row-selection";
@@ -145,7 +146,7 @@ function VisibilityTab({ pid }: { pid: string }) {
   }));
   const pagedPrompts = usePaged(promptRows);
   if (isLoading) return <Loading />;
-  if (!data?.summary.run_id) return <EmptyState title="No sampling run yet">Add prompts, configure an AI provider under <Link className="text-primary underline" to="/providers">Providers</Link>, then run them.</EmptyState>;
+  if (!data?.summary.run_id) return <EmptyState title="No sampling run yet">Add prompts, choose a model under <Link className="text-primary underline" to={integrationPaths.models}>Integrations → AI models</Link>, then run them.</EmptyState>;
   const s = data.summary, p = data.previous;
   const comps = Object.entries(s.competitors);
   const competitorSeries = [
@@ -268,7 +269,7 @@ function AITrafficTab({ pid, days }: { pid: string; days: number }) {
   const { data, isLoading } = useQuery({ queryKey: ["ai-traffic", pid, days], queryFn: () => api.get<AITraffic>(`/brands/${pid}/geo/ai-traffic?days=${days}`) });
   if (isLoading) return <Loading />;
   const d = data?.domains?.[0];
-  if (!d?.available) return <EmptyState title="No analytics data yet">{d?.reason ?? "Connect Google Analytics 4 under Connections, then sync it."}</EmptyState>;
+  if (!d?.available) return <EmptyState title="No analytics data yet">{d?.reason ?? "Connect Google Analytics 4 under Integrations, then sync it."}</EmptyState>;
   const vis = data?.visibility;
   const assistants = assistantSort.apply(assistantFilters.apply(d.by_assistant, {
     assistant: r => r.assistant, visits: r => fmtInt(r.sessions), conversions: r => fmtInt(r.conversions), referrer: r => r.sources,

@@ -91,7 +91,11 @@ class DataForSEOSearchDataAdapter(ProviderAdapter):
                 return HealthResult(False, "DataForSEO rejected those credentials (401)")
             if resp.status_code != 200:
                 return HealthResult(False, f"DataForSEO returned HTTP {resp.status_code}")
-            data = (resp.json().get("tasks") or [{}])[0].get("result") or [{}]
+            payload = resp.json()
+            task = (payload.get("tasks") or [{}])[0]
+            if any(item.get("status_code") not in (None, 20000) for item in (payload, task)) or not task.get("result"):
+                return HealthResult(False, "DataForSEO user data check failed")
+            data = task["result"]
             balance = (data[0] or {}).get("money", {}).get("balance")
             return HealthResult(True, f"DataForSEO Labs reachable (balance {balance})", {"balance": balance})
         except Exception as exc:  # noqa: BLE001

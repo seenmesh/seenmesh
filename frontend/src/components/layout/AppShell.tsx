@@ -8,7 +8,7 @@ import { api } from "@/lib/api";
 import { samePageUnder, useBrandId, useBrandPath, useBrands } from "@/hooks/useBrand";
 import { useAppStore } from "@/store/app";
 import { ADMIN_PAGES, useBrandAccess } from "@/hooks/useBrandAccess";
-import { AccountSwitcher } from "./AccountSwitcher";
+import { AccountSwitcher, useProviderStatusAccess } from "./AccountSwitcher";
 import { BrandChat } from "../BrandChat";
 import { RunJobsButton } from "@/components/run-jobs";
 import { cn } from "@/lib/utils";
@@ -86,8 +86,9 @@ export function AppShell({ entry = false, children }: { entry?: boolean; childre
   const { canEdit, canManage } = useBrandAccess();
   const user = useAppStore((s) => s.user);
   const accountAdmin = cloudPage ? !!cloudPage.dataset.owner : !user || user.role === "admin";
+  const { allowed: providerStatus } = useProviderStatusAccess();
   const menu = entry
-    ? [...ENTRY_NAV, ...accountPages].filter(item => accountAdmin || !item.adminOnly)
+    ? [...ENTRY_NAV, ...accountPages].filter(item => accountAdmin || !item.adminOnly || (item.to === "/integrations" && providerStatus))
     : NAV.filter(item => item.to === "/jobs" ? canEdit : canManage || !ADMIN_PAGES.has(item.to));
   const [navOpen, setNavOpen] = useState(false);
 

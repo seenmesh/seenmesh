@@ -1,3 +1,4 @@
+import { integrationPaths } from "@/lib/integrationPaths";
 import { CsvExportButton, type CsvColumn } from "@/components/ui/csv-export";
 import { RowSelection, SelectAllRows, SelectRow } from "@/components/ui/row-selection";
 import { BatchActions } from "@/components/ui/batch-actions";
@@ -162,9 +163,10 @@ const APP_PAGES: { label: string; route: (step: string) => string }[] = [
       : /lighthouse|page performance|core web vitals/i.test(s) ? "/seo/page-performance" : "/seo/audit-and-pages") },
   { label: "SEO Intelligence", route: (s) => (/search console|search performance|property|sync/i.test(s) ? "/seo/search-performance"
       : /lighthouse|page performance|core web vitals/i.test(s) ? "/seo/page-performance" : "/seo/audit-and-pages") },
-  { label: "Connections", route: () => "/connections" },
-  { label: "Providers", route: () => "/providers" },
-  { label: "Integrations", route: s => /analytics|search console|bing/i.test(s) ? "/connections" : "/providers" },
+  { label: "Connections", route: () => integrationPaths.accounts },
+  { label: "Providers", route: () => integrationPaths.settings },
+  { label: "Integrations", route: s => /AI models/i.test(s) ? integrationPaths.models : /Provider settings/i.test(s) ? integrationPaths.settings : integrationPaths.accounts },
+  { label: "Account", route: () => "/account" },
   { label: "Competitors", route: (s) => (/change/i.test(s) ? "/competitors/page-changes" : "/competitors/competitors") },
   { label: "Settings", route: () => "/settings" },
 ];
@@ -183,7 +185,8 @@ function StepText({ text }: { text: string }) {
   const pushWithAppLinks = (chunk: string) => {
     // Older saved plans reference the former page name.
     const oldResultsPage = /website analytics|import.*csv/i.test(text) ? "Overview" : "Growth Plan";
-    chunk = chunk.replace(/\bConfigurations\b/g, "Providers").replace(/\bActions & Results\b/g, oldResultsPage)
+    chunk = chunk.replace(/Integrations → Connected accounts/g, "Integrations → Website data sources")
+      .replace(/\bConfigurations\b/g, "Providers").replace(/\bActions & Results\b/g, oldResultsPage)
       .replace(/^(Results)\b|\bResults(?=\s*(?:→|->))/g, oldResultsPage)
       .replace(/\b(in|under|open|see) Results\b/g, `$1 ${oldResultsPage}`);
     // Accept a page name only where it is used as a destination: "Page → …", at the start of the step,
@@ -740,7 +743,7 @@ function ContentPanel({ pid, item }: { pid: string; item: PlanItem }) {
             </Select>
           )}
           <Textarea readOnly={!canEdit} rows={2} placeholder="Anything specific to include? (optional)" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
-          {writers && writers.writers.length === 0 && <p className="text-xs text-amber-700 dark:text-amber-300">No AI provider configured. Add one under Providers.</p>}
+          {writers && writers.writers.length === 0 && <p className="text-xs text-amber-700 dark:text-amber-300">No AI provider configured. Choose a model under Integrations → AI models.</p>}
           <Button size="sm" onClick={() => generate.mutate()} disabled={generate.isPending || !form.topic || insufficient}><SparkIcon className="h-3 w-3" /> {generate.isPending ? "Writing…" : "Generate draft"}
             {draftCost != null && <> · {creditAmount(draftCost)}</>}
           </Button>

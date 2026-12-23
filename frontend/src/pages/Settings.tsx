@@ -7,7 +7,9 @@ import { ErrorBox, Loading, PageHeader } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, Input, Textarea } from "@/components/ui/input";
+import { PropertyBindingsCard } from "@/components/PropertyBindings";
 import { RevenueModelCard } from "@/components/RevenueModel";
+import { BrandMonitoringCard } from "@/components/BrandMonitoring";
 import { BrandLogoEditor } from "@/components/BrandLogo";
 
 export function SettingsPage() {
@@ -18,7 +20,7 @@ export function SettingsPage() {
   const primary = domains?.find(d => d.role === "primary");
   const [form, setForm] = useState<Partial<Brand> & { aliases?: string; website?: string } | null>(null);
   const f = form ?? { ...brand, website: primary?.base_url ?? "", aliases: brand?.brand_aliases.join(", ") };
-  const save = useMutation({ mutationFn: () => api.patch<Brand>(`/brands/${pid}`, { website_url: f.website && f.website !== primary?.base_url ? f.website : undefined, name: f.brand_name, brand_name: f.brand_name, description: f.description, default_country: f.default_country, default_language: f.default_language, brand_aliases: (f.aliases ?? "").split(",").map((s) => s.trim()).filter(Boolean) }), onSuccess: async () => { await qc.invalidateQueries({ queryKey: ["domains", pid] }); setForm(null); qc.invalidateQueries({ queryKey: ["brand", pid] }); qc.invalidateQueries({ queryKey: ["brands"] }); } });
+  const save = useMutation({ mutationFn: () => api.patch<Brand>(`/brands/${pid}`, { website_url: f.website && f.website !== primary?.base_url ? f.website : undefined, name: f.brand_name, brand_name: f.brand_name, description: f.description, default_country: f.default_country, default_language: f.default_language, brand_aliases: (f.aliases ?? "").split(",").map((s) => s.trim()).filter(Boolean) }), onSuccess: async () => { await qc.invalidateQueries({ queryKey: ["domains", pid] }); setForm(null); qc.invalidateQueries({ queryKey: ["brand-rss", pid] }); qc.invalidateQueries({ queryKey: ["brand", pid] }); qc.invalidateQueries({ queryKey: ["brands"] }); } });
   const delBrand = useMutation({ mutationFn: () => api.delete(`/brands/${pid}`), onSuccess: () => { qc.invalidateQueries({ queryKey: ["brands"] }); window.location.href = "/"; } });
   if (domainsError) return <ErrorBox error={domainsError} />;
   if (isLoading || !brand || !domains) return <Loading />;
@@ -37,6 +39,8 @@ export function SettingsPage() {
             <ErrorBox error={save.error} /><Button type="submit" disabled={save.isPending}>Save</Button>
           </form>
         </CardContent></Card>
+        <PropertyBindingsCard key={primary?.id ?? pid} pid={pid} domain={primary} />
+        <BrandMonitoringCard key={`rss-${pid}`} pid={pid} />
         <RevenueModelCard pid={pid} />
         <UsageBudgetCard pid={pid} settings={brand.settings as Record<string, any>} />
         <Card>

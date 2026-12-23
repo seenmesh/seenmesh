@@ -1,4 +1,4 @@
-import { BarChart3, Bot, Building2, ClipboardCheck, LayoutDashboard, ListTodo, Megaphone, Plug, SlidersHorizontal, Settings, UserCog, UserRound, Users, type LucideIcon } from "lucide-react";
+import { BarChart3, Bot, Building2, ClipboardCheck, LayoutDashboard, ListTodo, Megaphone, Plug, Settings, UserCog, UserRound, Users, type LucideIcon } from "lucide-react";
 import { jobView } from "@/edition";
 
 export interface NavTab {
@@ -66,9 +66,7 @@ export const NAV: NavItem[] = [
 
 export const ENTRY_NAV: NavItem[] = [
   { to: "/", label: "Brands", icon: Building2, end: true },
-  // Provider keys are the account's, shared by every brand, so they are managed here rather than brand by brand.
-  { to: "/connections", label: "Connections", icon: Plug, adminOnly: true },
-  { to: "/providers", label: "Providers", icon: SlidersHorizontal, adminOnly: true },
+  { to: "/integrations", label: "Integrations", icon: Plug, adminOnly: true },
   { to: "/team", label: "Team", icon: UserCog, dividerBefore: true },
   { to: "/account", label: "Account", icon: UserRound },
 ];

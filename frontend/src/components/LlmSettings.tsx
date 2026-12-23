@@ -1,18 +1,19 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import CreatableSelect from "react-select/creatable";
-import { Plus, RefreshCw, Settings, X } from "lucide-react";
+import { Plus, RefreshCw, X } from "lucide-react";
 import { useAppStore } from "@/store/app";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
-import { Select } from "@/components/ui/input";
+import { ProviderLabel } from "@/components/ProviderLabel";
+import { Input, Select } from "@/components/ui/input";
 import { ErrorBox, Loading } from "@/components/ui/misc";
 
 interface Choice { source: string; model: string }
+interface Sampling { temperature: number; grounding?: boolean }
 interface Option {
   id: string; label: string; provider: string; available: boolean; can_analyze: boolean;
-  model: string; analysis_model: string;
+  model: string; analysis_model: string; sampling: Sampling;
 }
 interface SettingsData { options: Option[]; analyst: Choice | null; chat: Choice | null; visibility: Choice[] }
 
@@ -36,7 +37,7 @@ function ModelPicker({ purpose, choice, data, onChange }: {
     onSuccess: (models, source) => qc.setQueryData(["llm-models", account, source], models),
   });
   const refreshing = refresh.isPending && refresh.variables === selected?.id;
-  return <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start gap-2">
+  return <div className="grid min-w-0 flex-1 grid-cols-1 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start gap-2">
     <Select aria-label={`${purpose} provider`} required={visibility}
       value={choice?.source ?? ""} onChange={e => {
         const option = options.find(o => o.id === e.target.value);
@@ -44,7 +45,7 @@ function ModelPicker({ purpose, choice, data, onChange }: {
       }}>
       <option value="">{emptyLabel}</option>
       {options.map(o => <option key={o.id} value={o.id} disabled={!o.available}>
-        {o.label}{o.available ? "" : " (add credentials)"}
+        {o.label}{o.available ? "" : " (unavailable)"}
       </option>)}
     </Select>
     {selected && choice && <div className="min-w-0 space-y-2">
@@ -74,23 +75,35 @@ function ModelPicker({ purpose, choice, data, onChange }: {
   </div>;
 }
 
-function SettingsForm({ data, close }: { data: SettingsData; close: () => void }) {
+function SettingsForm({ data, reset, saved }: { data: SettingsData; reset: (saved: boolean) => void; saved: boolean }) {
+  const [showSaved, setShowSaved] = useState(saved);
   const qc = useQueryClient();
   const [analyst, setAnalyst] = useState(data.analyst);
   const [chat, setChat] = useState(data.chat ?? null);
   const nextRow = useRef(data.visibility.length);
   const [visibility, setVisibility] = useState<{ id: number; choice: Choice | null }[]>(
     () => data.visibility.map((choice, id) => ({ id, choice })));
+  const available = data.options.filter(option => option.available && option.sampling);
   const save = useMutation({
-    mutationFn: () => api.put("/integrations/llm-settings", { analyst, chat, visibility: visibility.map(row => row.choice) }),
+    mutationFn: (form: FormData) => {
+      const sampling: Record<string, Sampling> = {};
+      for (const { id, sampling: original } of available) {
+        const temperature = Number(form.get(`temperature-${id}`));
+        const grounding = original.grounding === undefined ? undefined : form.has(`grounding-${id}`);
+        if (temperature !== original.temperature || grounding !== original.grounding) {
+          sampling[id] = { temperature, grounding };
+        }
+      }
+      return api.put("/integrations/llm-settings", { analyst, chat, visibility: visibility.map(row => row.choice), sampling });
+    },
     onSuccess: async () => {
-      await Promise.all(["llm-settings", "credential-lists", "connections", "analyst-options", "job-catalog"].map(key =>
+      await Promise.all(["llm-settings", "connections", "analyst-options", "job-catalog"].map(key =>
         qc.invalidateQueries({ queryKey: [key] })));
-      close();
+      reset(true);
     },
   });
-  return <form onSubmit={e => { e.preventDefault(); save.mutate(); }}>
-    <fieldset disabled={save.isPending} className="space-y-6">
+  return <form aria-label="AI models" onChange={() => setShowSaved(false)} onClick={() => setShowSaved(false)} onSubmit={e => { e.preventDefault(); save.mutate(new FormData(e.currentTarget)); }}>
+    <fieldset disabled={save.isPending} className="min-w-0 space-y-6">
       <section className="space-y-2">
         <h3 className="text-sm font-medium">Model for analysis (tool calling)</h3>
         <ModelPicker purpose="Analysis" data={data} choice={analyst} onChange={setAnalyst} />
@@ -114,25 +127,42 @@ function SettingsForm({ data, close }: { data: SettingsData; close: () => void }
           <Plus className="h-4 w-4" />Add model
         </Button>
       </section>
+      {available.length > 0 && <section className="space-y-3 border-t pt-4">
+        <h3 className="text-sm font-medium">AI visibility sampling</h3>
+        <p className="text-sm text-muted-foreground">These settings apply to all visibility models from each provider.</p>
+        <div className="divide-y rounded-md border px-4">
+          {available.map(({ id, provider, label, sampling }) => <div key={id}
+            className="grid items-center gap-3 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+            <ProviderLabel id={provider} name={label} fullName />
+            <label className="flex items-center gap-2">Temperature
+              <Input type="number" className="w-20" aria-label={`${label} temperature`} name={`temperature-${id}`}
+                min={0} max={2} step="any" required defaultValue={sampling.temperature} />
+            </label>
+            {sampling.grounding !== undefined && <label className="flex items-center gap-2">
+              <input type="checkbox" name={`grounding-${id}`} defaultChecked={sampling.grounding} />
+              {provider === "gemini" ? "Google Search grounding" : "Web search grounding"}
+            </label>}
+          </div>)}
+        </div>
+      </section>}
       <ErrorBox error={save.error} />
-      <div className="flex justify-end gap-2 border-t pt-4">
-        <Button type="button" variant="ghost" onClick={close}>Cancel</Button><Button type="submit">Save</Button>
+      <div className="flex items-center justify-end gap-2 border-t pt-4">
+        {showSaved && <span role="status" className="text-sm text-muted-foreground">Saved</span>}
+        <Button type="button" variant="ghost" onClick={() => reset(false)}>Reset</Button>
+        <Button type="submit">{save.isPending ? "Saving…" : "Save"}</Button>
       </div>
     </fieldset>
   </form>;
 }
 
-export function LlmSettings() {
-  const [open, setOpen] = useState(false);
-  const query = useQuery({ queryKey: ["llm-settings"], queryFn: () => api.get<SettingsData>("/integrations/llm-settings"), enabled: open });
-  return <Dialog open={open} onOpenChange={setOpen}>
-    <DialogTrigger asChild><Button variant="ghost" size="icon" aria-label="LLM settings" data-tooltip="LLM settings">
-      <Settings className="h-4 w-4" />
-    </Button></DialogTrigger>
-    <DialogContent title="LLM settings" drawer>
-      {query.isLoading && <Loading />}
-      <ErrorBox error={query.error} />
-      {query.data && <SettingsForm data={query.data} close={() => setOpen(false)} />}
-    </DialogContent>
-  </Dialog>;
+export function AiModels() {
+  const account = useAppStore(s => s.accountId);
+  const [form, setForm] = useState({ revision: 0, saved: false });
+  const query = useQuery({ queryKey: ["llm-settings", account], queryFn: () => api.get<SettingsData>("/integrations/llm-settings") });
+  if (query.error) return <ErrorBox error={query.error} />;
+  if (!query.data) return <Loading />;
+  return <div className="w-full rounded-lg border bg-card p-5">
+    <SettingsForm key={`${account}-${form.revision}`} data={query.data} saved={form.saved}
+      reset={saved => setForm(previous => ({ revision: previous.revision + 1, saved }))} />
+  </div>;
 }
