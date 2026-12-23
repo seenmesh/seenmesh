@@ -82,7 +82,8 @@ def run_analysis(db: Session, brand: Brand, *, focus: str | None = None, max_tur
         if on_progress:
             on_progress(int(90 * turn / max_turns), f"Analyst turn {turn + 1}")
         check_budget(db, brand)
-        with reserve(db, "ai_calls", 1, brand_id=brand.id, job_id=job_id, operation="ai_analysis"):
+        with reserve(db, "ai_calls", 1, brand_id=brand.id, job_id=job_id,
+                     operation="ai_analysis" if turn == 0 else "analysis_followup"):
             result: ChatTurn = adapter.chat(messages, tools=TOOL_SPECS)  # type: ignore[attr-defined]
         tin, tout = usage_tokens(result.usage)
         total_in, total_out = total_in + tin, total_out + tout

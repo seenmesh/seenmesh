@@ -95,7 +95,7 @@ def _claim_and_execute(worker_name: str) -> bool:
             retry = not isinstance(exc, NON_RETRYABLE)
             queue.fail(db, job.id, f"{type(exc).__name__}: {exc}", retry=retry)
             log.error("job.failed", job_id=str(job.id), task_type=job.task_type, error=str(exc), tb=traceback.format_exc()[-2000:])
-            if not retry or job.attempts >= job.max_attempts:
+            if job.status == "failed":
                 _notify_job_failure(db, job, exc)
         return True
     finally:

@@ -4,6 +4,8 @@ import { BatchActions } from "@/components/ui/batch-actions";
 import { AddPlanTask } from "@/components/AddPlanTask";
 import { completionEvidence, PlanItemResults } from "@/components/PlanItemResults";
 import { useBrandAccess } from "@/hooks/useBrandAccess";
+import { creditAmount, remaining, useAccountUsage } from "@/hooks/useAccountUsage";
+import { hostedDashboard } from "@/lib/workspace";
 import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -697,6 +699,9 @@ function ContentPanel({ pid, item }: { pid: string; item: PlanItem }) {
   const { canEdit } = useBrandAccess();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const { data: usage } = useAccountUsage(open && hostedDashboard);
+  const draftCost = usage?.credit_rates?.content;
+  const insufficient = usage && draftCost != null && remaining(usage, "credits") < draftCost;
   const topics: string[] = (item.suggestions?.topics ?? []).map((t: any) => t.topic)
     .concat((item.suggestions?.prompts ?? []).map((p: any) => (typeof p === "string" ? p : p.prompt)))
     .filter(Boolean);
@@ -734,7 +739,10 @@ function ContentPanel({ pid, item }: { pid: string; item: PlanItem }) {
           )}
           <Textarea readOnly={!canEdit} rows={2} placeholder="Anything specific to include? (optional)" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
           {writers && writers.writers.length === 0 && <p className="text-xs text-amber-700 dark:text-amber-300">No AI provider configured. Add one under Providers.</p>}
-          <Button size="sm" onClick={() => generate.mutate()} disabled={generate.isPending || !form.topic}><SparkIcon className="h-3 w-3" /> {generate.isPending ? "Writing…" : "Generate draft"}</Button>
+          <Button size="sm" onClick={() => generate.mutate()} disabled={generate.isPending || !form.topic || insufficient}><SparkIcon className="h-3 w-3" /> {generate.isPending ? "Writing…" : "Generate draft"}
+            {draftCost != null && <> · {creditAmount(draftCost)}</>}
+          </Button>
+          {insufficient && <p role="status" className="text-xs text-destructive">You don’t have enough credits for this draft.</p>}
           {generate.isSuccess && <span className="ml-2 text-xs text-muted-foreground">Writing…</span>}
           <ErrorBox error={generate.error} />
         </div>

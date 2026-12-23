@@ -5,6 +5,8 @@ import { Link } from "react-router-dom";
 import { api, ApiError, type Brand } from "@/lib/api";
 import { useAppStore } from "@/store/app";
 import { brandPath } from "@/hooks/useBrand";
+import { creditAmount, useAccountUsage } from "@/hooks/useAccountUsage";
+import { hostedDashboard } from "@/lib/workspace";
 import { Button } from "@/components/ui/button";
 import { PanelResizeHandle, type PanelWidth } from "@/components/ui/panel-resize";
 import { ChatReply } from "@/components/ChatReply";
@@ -51,6 +53,7 @@ export function BrandChat({ brand, trigger, pageContent, size, compact }: {
   size: PanelWidth; compact: boolean;
 }) {
   const open = useAppStore(s => s.chatOpen);
+  const { data: usage } = useAccountUsage(open && hostedDashboard);
   const setOpen = useAppStore(s => s.setChatOpen);
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const base = `/brands/${brand.id}/chat`;
@@ -236,6 +239,7 @@ export function BrandChat({ brand, trigger, pageContent, size, compact }: {
       <div ref={end} />
     </div>
     <form className="shrink-0 space-y-2 p-3" onSubmit={e => { e.preventDefault(); send(draft); }}>
+      {usage?.credit_rates && <p className="text-xs text-muted-foreground">{creditAmount(usage.credit_rates.ai_calls)} per question</p>}
       <div className="flex items-end gap-2 rounded-lg border bg-background p-2 focus-within:ring-1 focus-within:ring-ring">
         <textarea ref={input} aria-label="Question about this brand" placeholder="Ask about this brand…" rows={2} maxLength={2000}
           className="min-w-0 flex-1 resize-none bg-transparent p-1 text-sm outline-none" value={draft} readOnly={!!pending || restore !== "ready"}

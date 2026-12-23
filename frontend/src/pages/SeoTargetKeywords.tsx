@@ -41,7 +41,7 @@ export function TargetKeywordsTab({ pid }: { pid: string }) {
   const promote = useMutation({ mutationFn: (id: string) => api.patch(`/brands/${pid}/keywords/${id}`, { is_target: true, importance: 3 }), onSuccess: () => qc.invalidateQueries({ queryKey: ["keywords", pid] }) });
   const enqueue = useEnqueue();
   const usage = useAccountUsage(canEdit && hostedDashboard);
-  const blocked = canEdit && hostedDashboard && (!usage.data?.enabled || !remaining(usage.data, "jobs"));
+  const blocked = canEdit && hostedDashboard && (!usage.data?.enabled || remaining(usage.data, "credits") < 1);
   const disabled = blocked || enqueue.isPending;
   const suggest = () => enqueue.mutate({ task_type: "suggest_keywords", params: {} });
   const targets = (keywords ?? []).filter((keyword) => keyword.is_target);

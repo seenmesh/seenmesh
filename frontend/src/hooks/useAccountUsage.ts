@@ -14,7 +14,8 @@ export const usageLabels = {
 };
 
 export type Meter = keyof typeof usageLabels;
-type Counters = Partial<Record<Meter, number>>;
+type Counters = Partial<Record<Meter | "credits", number>>;
+export type CreditActivity = "crawl_urls" | "checks" | "ai_calls" | "content" | "provider_requests";
 export interface AccountUsage {
   managed: boolean;
   enabled: boolean;
@@ -26,12 +27,37 @@ export interface AccountUsage {
   };
   used: Counters;
   reserved: Counters;
+  credit_rates?: Record<CreditActivity, number>;
+  credit_breakdown?: Partial<Record<CreditActivity, number>>;
   schedules: Record<string, number[]>;
 }
 
-export function remaining(usage: AccountUsage, key: Meter) {
+export function remaining(usage: AccountUsage, key: keyof Counters) {
   const limit = usage.limits[key];
-  return limit == null ? Infinity : Math.max(0, limit - (usage.used[key] ?? 0) - (usage.reserved[key] ?? 0));
+  if (limit == null) return Infinity;
+  const balance = limit - (usage.used[key] ?? 0) - (usage.reserved[key] ?? 0);
+  // Avoid rejecting an affordable action after subtracting fractional credits.
+  return Math.max(0, key === "credits" ? Number(balance.toFixed(6)) : balance);
+}
+
+export function creditAmount(amount: number) {
+  return `${amount.toLocaleString()} ${amount === 1 ? "credit" : "credits"}`;
+}
+
+export function creditWarning(usage: AccountUsage) {
+  const limit = usage.limits.credits;
+  if (limit == null || !usage.enabled) return null;
+  const used = usage.used.credits ?? 0;
+  if (used >= limit) return "100% used. Tasks that need credits are paused. Existing reports are still available.";
+  if (!remaining(usage, "credits")) return "Work in progress has reserved all remaining credits.";
+  if (used * 100 >= limit * 95) return "95% or more used. Check your schedules to avoid interruptions.";
+  if (used * 100 >= limit * 85) return "85% or more used. Review upcoming tasks and their credit costs.";
+  return null;
+}
+
+export function estimatedCheckCredits(usage: AccountUsage | undefined, checks: number | null | undefined) {
+  const rate = usage?.credit_rates?.checks;
+  return rate != null && checks != null ? rate * checks : null;
 }
 
 export function useAccountUsage(enabled = hostedDashboard) {

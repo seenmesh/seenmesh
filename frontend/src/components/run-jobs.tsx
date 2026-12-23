@@ -5,12 +5,12 @@ import { api } from "@/lib/api";
 import { useBrandId } from "@/hooks/useBrand";
 import { useWorkerActivity } from "@/hooks/useJobs";
 import { useBrandAccess } from "@/hooks/useBrandAccess";
-import { remaining, useAccountUsage } from "@/hooks/useAccountUsage";
+import { creditAmount, estimatedCheckCredits, remaining, useAccountUsage } from "@/hooks/useAccountUsage";
 import { hostedDashboard } from "@/lib/workspace";
 import { AccountUsageNotice } from "@/edition";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
-import { JobWorkflow, type CatalogItem } from "@/components/job-workflow";
+import { isFreeJob, JobWorkflow, type CatalogItem } from "@/components/job-workflow";
 
 function JobPicker({ pid, runDisabled, jobsRunning, onDone }: { pid: string; runDisabled: boolean; jobsRunning: boolean; onDone: () => void }) {
   const qc = useQueryClient();
@@ -34,24 +34,32 @@ function JobPicker({ pid, runDisabled, jobsRunning, onDone }: { pid: string; run
     },
   });
   const items = catalog ?? [];
-  const checked = (job: CatalogItem) => choices[job.task_type] ?? (job.default && job.cost === "free");
+  const checked = (job: CatalogItem) => choices[job.task_type] ?? (job.default && isFreeJob(job));
   const selected = items.filter(checked);
-  const paidCount = selected.filter((job) => job.cost === "paid").length;
+  const paidCount = selected.filter((job) => !isFreeJob(job)).length;
   const expectedChecks = selected.find(job => job.task_type === "run_ai_visibility")?.estimated_checks;
+  const checkCredits = estimatedCheckCredits(usage, expectedChecks);
+  const crawl = selected.some(job => job.task_type === "crawl_domain");
+  const pageSpeed = selected.some(job => job.task_type === "measure_performance");
+  const available = usage ? remaining(usage, "credits") : 0;
+  const minimum = (checkCredits ?? 0) + (crawl ? 1 : 0) + (pageSpeed ? usage?.credit_rates?.provider_requests ?? 1 : 0);
   const blocked = usage?.enabled && (
-    remaining(usage, "jobs") < selected.length ? "There aren’t enough task attempts left for this selection." :
-    selected.some(job => job.task_type === "crawl_domain") && !remaining(usage, "crawl_urls") ? "No crawl URLs remain. Deselect the website crawl to run other tasks." :
-    expectedChecks != null && expectedChecks > remaining(usage, "checks") ? "This run exceeds the remaining AI visibility checks. Reduce active prompts or samples per run." : null
+    checkCredits != null && checkCredits > available ? "AI visibility checks exceed your available credits. Reduce active prompts or samples per run." :
+    minimum > available || (paidCount > 0 && available < 1) ? "There aren’t enough credits for this selection. Choose Free only to run included tasks." : null
   );
   const select = (mode: "all" | "free" | "none") => setChoices(Object.fromEntries(
-    items.map((job) => [job.task_type, mode === "all" || (mode === "free" && job.cost === "free")]),
+    items.map((job) => [job.task_type, mode === "all" || (mode === "free" && isFreeJob(job))]),
   ));
 
   return <>
     <hr className="my-4 shrink-0 border-t" />
     <div className="min-h-0 max-h-[55vh] overflow-y-auto">
       <AccountUsageNotice scope="manual" />
-      {expectedChecks != null && <p className="mb-3 text-sm">Estimated AI visibility checks for this run · {expectedChecks.toLocaleString()}</p>}
+      {expectedChecks != null && <p className="mb-3 text-sm">Estimated AI visibility checks for this run · {expectedChecks.toLocaleString()}
+        {checkCredits != null && <> · {creditAmount(checkCredits)}</>}
+      </p>}
+      {crawl && usage?.credit_rates && <p className="mb-3 text-sm">Website crawl · {creditAmount(usage.credit_rates.crawl_urls)} per URL · 1 credit minimum per website</p>}
+      {pageSpeed && usage?.credit_rates && <p className="mb-3 text-sm">Page speed · {creditAmount(usage.credit_rates.provider_requests)} per page · Up to 5 pages per website</p>}
       {isPending ? <p role="status" className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading available jobs…</p>
         : isError ? <div role="alert" className="py-8 text-center text-sm"><p>Could not load available jobs.</p><Button className="mt-3" variant="outline" onClick={() => refetch()}>Try again</Button></div>
         : items.length ? <JobWorkflow items={items} checked={checked} disabled={run.isPending}
@@ -70,7 +78,7 @@ function JobPicker({ pid, runDisabled, jobsRunning, onDone }: { pid: string; run
         </div>
         <div aria-live="polite" className="text-sm">
           <span className="font-medium">{selected.length} selected</span>
-          <span className="text-muted-foreground"> · {paidCount} paid</span>
+          <span className="text-muted-foreground"> · {paidCount} {hostedDashboard ? "may use credits" : "paid"}</span>
         </div>
       </div>
       <div className="flex gap-2">

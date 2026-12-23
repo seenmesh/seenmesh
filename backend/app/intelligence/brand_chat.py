@@ -202,7 +202,7 @@ def question_events(db: Session, brand: Brand, question: str, history: list[dict
         check_budget(db, brand)
         db.commit()  # Release the database connection while the model is responding.
         tools = available_tools if turn < 4 else None
-        with reserve(db, "ai_calls", 1, brand_id=brand.id, operation="brand_chat"):
+        with reserve(db, "ai_calls", 1, brand_id=brand.id, operation="brand_chat" if turn == 0 else "chat_followup"):
             if streaming and sources:
                 result = None
                 for chunk in adapter.stream_chat(messages, tools=tools):

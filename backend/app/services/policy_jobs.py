@@ -94,9 +94,15 @@ def check_job(db, brand_id, task, params, *, dispatch=False):
         # The worker reserves the exact batch again immediately before dispatch.
         check_capacity(db, policy, "checks", max(1, estimated_checks(db, brand_id, params)))
     if task == "crawl_domain":
-        check_capacity(db, policy, "crawl_urls", 1)
+        check_capacity(db, policy, "crawl_urls", 1, operation="crawl")
     if task in ("generate_content", "ai_analysis"):
-        check_capacity(db, policy, "ai_calls", 1)
+        operation = "content:draft" if task == "generate_content" else "ai_analysis"
+        check_capacity(db, policy, "ai_calls", 1, operation=operation)
+    if "credits" in policy.limits and task in {
+        "watch_competitor_pages", "measure_performance", "sync_backlinks", "sync_keyword_metrics",
+        "sync_ranked_keywords", "sync_rankings", "sync_keyword_seasonality", "discover_keywords",
+    }:
+        check_capacity(db, policy, "provider_requests", 1)
     if not dispatch:
         lock_account(db, "backlog")
         queued = db.scalar(select(func.count()).select_from(CollectionJob).where(CollectionJob.status == "queued"))

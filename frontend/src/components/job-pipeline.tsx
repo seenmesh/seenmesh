@@ -4,7 +4,7 @@ import type { Job } from "@/lib/api";
 import { fmtDuration } from "@/lib/time";
 import { jobDetails, jobStages, stageOf } from "@/lib/job-stages";
 import { useJobActions } from "@/hooks/useJobs";
-import { remaining, useAccountUsage } from "@/hooks/useAccountUsage";
+import { useAccountUsage } from "@/hooks/useAccountUsage";
 import { jobView } from "@/edition";
 import { hostedDashboard } from "@/lib/workspace";
 import { ErrorBox } from "@/components/ui/misc";
@@ -106,7 +106,8 @@ export function JobPipeline({ jobs }: { jobs: Job[] }) {
   const [open, setOpen] = useState<Job | null>(null);
   const { cancel, retry } = useJobActions();
   const { data: usage } = useAccountUsage();
-  const canRetry = !hostedDashboard || (usage?.enabled && remaining(usage, "jobs") > 0);
+  // Some tasks are free. The API checks the cost of the selected retry.
+  const canRetry = !hostedDashboard || usage?.enabled;
   const columns = jobStages
     .map((stage) => ({ stage, jobs: jobs.filter((job) => stageOf(job.task_type) === stage.key) }))
     .filter((column) => column.jobs.length > 0);

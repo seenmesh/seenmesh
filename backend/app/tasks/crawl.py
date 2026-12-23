@@ -55,6 +55,8 @@ def crawl_domain(ctx: TaskContext) -> dict[str, Any]:
                  operation="crawl", up_to=True) as urls:
         if urls.amount < max_urls:
             request["max_urls"] = urls.amount
+        if "max_runtime_seconds" in request:
+            request["max_runtime_seconds"] = min(request["max_runtime_seconds"], max(30, 3 * urls.amount))
         try:
             run = CrawlRun(brand_id=domain.brand_id, domain_id=domain.id, job_id=ctx.job.id, provider_key="siteone",
                            config=dict(request), started_at=datetime.now(UTC))

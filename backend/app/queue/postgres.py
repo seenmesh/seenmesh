@@ -8,7 +8,8 @@ from typing import Any
 from sqlalchemy import func, select, update, text
 from sqlalchemy.orm import Session
 
-from app.models import Brand, CollectionJob, JobLog
+from app.models import Brand, CollectionJob, JobLog, UsageEntry
+from app.services.credits import CREDIT_METRIC
 from app.services.policy import charge_job, lock_account
 from app.services.policy_jobs import check_job, check_scheduled_dispatch
 from app.services.usage import BudgetExceeded
@@ -123,6 +124,12 @@ class PostgresTaskQueue(TaskQueue):
         if job is None:
             return
         can_retry = retry and job.attempts < job.max_attempts and not job.cancel_requested
+        # Never automatically replay paid work after a partial failure or worker crash.
+        # A manual retry is a new user decision and still goes through admission.
+        if can_retry and db.scalar(select(UsageEntry.id).where(
+                UsageEntry.job_id == job.id, UsageEntry.metric == CREDIT_METRIC,
+                func.coalesce(UsageEntry.actual, UsageEntry.reserved) > 0).limit(1)):
+            can_retry = False
         job.error = error[:4000]
         job.finished_at = datetime.now(UTC)
         if can_retry:

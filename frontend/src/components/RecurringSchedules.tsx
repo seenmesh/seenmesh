@@ -4,7 +4,7 @@ import { RowSelection, SelectAllRows, SelectRow } from "@/components/ui/row-sele
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Domain } from "@/lib/api";
 import { useBrandId, useDomains } from "@/hooks/useBrand";
-import { useAccountUsage } from "@/hooks/useAccountUsage";
+import { creditAmount, estimatedCheckCredits, useAccountUsage, type AccountUsage } from "@/hooks/useAccountUsage";
 import { hostedDashboard } from "@/lib/workspace";
 import { jobView } from "@/edition";
 import { jobDetails } from "@/lib/job-stages";
@@ -35,10 +35,12 @@ const scheduleKey = (taskType: string, domainId?: string) => `${taskType}:${doma
 const taskLabel = (taskType: string) => (hostedDashboard && jobDetails[taskType]?.title)
   || taskType.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase());
 
-function estimate(row: ScheduleRow, minutes: number) {
+function estimate(row: ScheduleRow, minutes: number, usage?: AccountUsage) {
   if (!minutes) return "";
   const runs = Math.ceil(43200 / minutes);
   const checks = row.schedule?.estimated_checks;
+  const credits = estimatedCheckCredits(usage, checks);
+  if (credits != null) return creditAmount(runs * credits);
   return checks != null
     ? `${(runs * checks).toLocaleString()} checks`
     : `${runs} ${runs === 1 ? "run" : "runs"}`;
@@ -124,7 +126,7 @@ export function RecurringSchedules() {
             {row.schedule?.is_enabled && !FREQUENCIES.some(f => f.value === row.schedule?.interval_minutes && allowed(row, f.value)) &&
               <option disabled value={row.schedule.interval_minutes}>Unavailable · {row.schedule.interval_minutes} min</option>}
             {FREQUENCIES.filter(f => allowed(row, f.value)).map(f => <option key={f.value} value={f.value}>
-              {f.label}{hostedDashboard && f.value > 0 && ` · ${estimate(row, f.value)}`}
+              {f.label}{hostedDashboard && f.value > 0 && ` · ${estimate(row, f.value, usage)}`}
             </option>)}
           </Select></TD>
           <TD className="text-xs" data-label="Next run"><TimeAgo value={row.schedule?.is_enabled && allowed(row, row.schedule.interval_minutes) ? row.schedule.next_run_at : null} fallback="—" /></TD>

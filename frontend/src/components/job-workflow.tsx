@@ -2,8 +2,18 @@ import { ArrowDown, ArrowRight } from "lucide-react";
 import { InfoHint } from "@/components/ui/info-hint";
 import { jobDetails as details, jobStages as stages, stageOf } from "@/lib/job-stages";
 import { cn } from "@/lib/utils";
+import { hostedDashboard } from "@/lib/workspace";
 
 export interface CatalogItem { task_type: string; label: string; cost: "free" | "paid"; scope: string; default: boolean; estimated_checks?: number | null }
+
+// The catalog's cost flag describes provider fees only. In Cloud, opt in to
+// anything that may also use platform credits, including newly added jobs.
+const includedJobs = new Set([
+  "sync_search_console", "sync_bing_webmaster", "sync_analytics",
+  "build_growth_plan", "measure_outcomes", "snapshot_scorecard",
+]);
+export const isFreeJob = (job: CatalogItem) =>
+  job.cost === "free" && (!hostedDashboard || includedJobs.has(job.task_type));
 
 interface WorkflowStageProps {
   stage: typeof stages[number]; index: number; jobs: CatalogItem[];
@@ -40,14 +50,17 @@ function WorkflowStage({ stage, index, jobs, checked, disabled, onChange }: Work
                 <span className="text-sm font-medium leading-5">{title}</span>
               </span>
               <span id={`${id}-description`} className="sr-only">{description}</span>
-              <span className="sr-only">{job.cost === "paid" ? " (Paid)" : " (Free)"}</span>
+              <span className="sr-only">{isFreeJob(job) ? " (Free)" : hostedDashboard ? " (May use credits)" : " (Paid)"}</span>
             </label>
-              {job.cost === "paid" && <InfoHint hover className="mr-3 shrink-0" label={`Cost details for ${title}`} width="w-72"
+              {!isFreeJob(job) && <InfoHint hover className="mr-3 shrink-0" label={`Cost details for ${title}`} width="w-72"
                 tone="rounded-full text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                icon={<span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium dark:bg-slate-800">Paid <span aria-hidden="true">ⓘ</span></span>}>
-                <span className="mb-1 block font-semibold text-foreground">What this job pays for</span>
-                {info?.payment ?? "May consume credits, API quota or AI tokens from the connected provider."}
-                <span className="mt-2 block">Actual charges depend on your provider and plan.</span>
+                icon={<span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium dark:bg-slate-800">{hostedDashboard ? "Credits" : "Paid"} <span aria-hidden="true">ⓘ</span></span>}>
+                <span className="mb-1 block font-semibold text-foreground">{hostedDashboard ? "May use Seenmesh credits" : "What this job pays for"}</span>
+                {job.cost === "paid" ? <>
+                  {info?.payment ?? "May consume credits, API quota or AI tokens from the connected provider."}
+                  <span className="mt-2 block">Actual charges depend on your provider and plan.</span>
+                </> : job.task_type === "crawl_domain" ? "Each site audit uses credits based on the number of URLs crawled." :
+                  "Each page speed check uses credits for a data lookup."}
               </InfoHint>}
           </div>
         </li>;

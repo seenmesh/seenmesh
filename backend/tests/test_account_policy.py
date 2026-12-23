@@ -181,3 +181,110 @@ def test_recheck_paused_schedule_and_expiry_before_dispatch(account):
     assert queue.claim(db, "worker", [task]) is None
     assert queued.status == "failed"
     assert not db.scalar(select(UsageEntry.id).where(UsageEntry.account_id == policy.account_id))
+
+
+def credit_policy(db, policy, credits=10):
+    policy.limits = {
+        "credits": credits, "brands": 2, "jobs": 750, "storage_bytes": 1024**2, "concurrent_jobs": 1,
+        "credit_rates_tenths": {"checks": 10, "provider_requests": 10, "ai_calls": 20, "content": 50, "crawl_urls": 1},
+    }
+    db.commit()
+
+
+def test_cross_metric_credit_reservations_are_atomic(account):
+    db, key, brand, policy = account
+    credit_policy(db, policy, 4)
+    other = Brand(name="Other", slug="other-credit", brand_name="Other")
+    db.add(other)
+    db.commit()
+    barrier = Barrier(8)
+
+    def dispatch(i):
+        with Session(get_engine(), info={"account_id": key}) as request:
+            barrier.wait(timeout=10)
+            try:
+                metric, count = [("checks", 1), ("crawl_urls", 10), ("provider_requests", 1)][i % 3]
+                with reserve(request, metric, count, brand_id=brand.id if i % 2 else other.id):
+                    return True
+            except BudgetExceeded:
+                return False
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        assert sum(pool.map(dispatch, range(8))) == 4
+    result = account_usage(db)
+    assert result["used"]["credits"] == sum(result["credit_breakdown"].values()) == 4
+    assert result["reserved"]["credits"] == 0
+    with pytest.raises(BudgetExceeded, match="Not enough credits"):
+        reserve(db, "ai_calls", 1)
+    with Session(get_engine(), info={"account_id": uuid4()}) as outside:
+        assert not account_usage(outside)["used"].get("credits")
+
+
+def test_shared_credit_holds_settlements_and_included_work(account):
+    db, _, brand, policy = account
+    credit_policy(db, policy)
+    reserve(db, "ai_calls", 1, operation="content:article").settle(1)
+    reserve(db, "ai_calls", 1, operation="brand_chat").settle(1)
+    for metric, operation in (("provider_requests", "credential_check"), ("provider_requests", "render"),
+                              ("ai_calls", "embedding_batch"), ("ai_calls", "chat_followup"),
+                              ("ai_calls", "analysis_followup"), ("storage_bytes", "audit")):
+        reserve(db, metric, 1, operation=operation).settle(1)
+    hold = reserve(db, "crawl_urls", 200, operation="crawl", up_to=True)
+    assert hold.amount == 30
+    assert account_usage(db)["reserved"]["credits"] == 3
+    with pytest.raises(BudgetExceeded):
+        reserve(db, "checks", 1)
+    hold.settle(11)
+    hold.settle(18)
+    reserve(db, "crawl_urls", 1, operation="watched_page").settle(1)
+    assert account_usage(db)["used"]["credits"] == 9.1
+    with pytest.raises(BudgetExceeded):
+        reserve(db, "crawl_urls", 1, operation="crawl", up_to=True)
+    with pytest.raises(BudgetExceeded):
+        check_job(db, brand.id, "generate_content", {})
+    reserve(db, "crawl_urls", 9, operation="page_inspect").settle(11)
+    summary = account_usage(db)
+    assert summary["used"]["credits"] == 10
+    assert summary["used"]["crawl_urls"] == 23
+    assert summary["credit_breakdown"] == {"content": 5, "ai_calls": 2, "crawl_urls": 2, "provider_requests": 1}
+    assert summary["credit_rates"]["crawl_urls"] == 0.1
+    assert not summary["reserved"]["credits"]
+    assert check_job(db, brand.id, "snapshot_scorecard", {})
+    reserve(db, "provider_requests", 1, operation="oauth_connect").settle(1)
+    policy.starts_at = datetime.now(UTC)
+    db.commit()
+    assert account_usage(db)["used"]["credits"] == 0
+    reserve(db, "crawl_urls", 1, operation="crawl").settle(1)
+    assert account_usage(db)["used"]["credits"] == 1
+
+
+def test_credits_charge_the_reserved_rate_and_do_not_auto_replay(account):
+    db, key, brand, policy = account
+    credit_policy(db, policy)
+    queue = PostgresTaskQueue()
+    job = queue.enqueue(db, brand_id=brand.id, task_type="generate_content", params={})
+    db.commit()
+    assert queue.claim(db, "worker", [job.task_type]).id == job.id
+    hold = reserve(db, "ai_calls", 1, job_id=job.id, operation="content:article")
+    policy.limits = {**policy.limits, "credit_rates_tenths": {**policy.limits["credit_rates_tenths"], "content": 80}}
+    db.commit()
+    hold.settle(1)
+    assert account_usage(db)["used"]["credits"] == 5
+    queue.fail(db, job.id, "post-processing error", retry=True)
+    assert job.status == "failed"
+    with pytest.raises(BudgetExceeded):
+        queue.retry(db, job.id)
+
+
+def test_failed_crawl_releases_credit_estimate_and_keeps_raw_attempt(account):
+    db, _, _, policy = account
+    credit_policy(db, policy)
+    with pytest.raises(TimeoutError), reserve(db, "crawl_urls", 100, operation="crawl"):
+        raise TimeoutError("crawler timed out before a result")
+    usage = account_usage(db)
+    assert usage["used"]["crawl_urls"] == 100
+    assert usage["reserved"]["credits"] == usage["used"]["credits"] == 0
+    with pytest.raises(TimeoutError), reserve(db, "checks", 10) as checks:
+        checks.settle(4)
+        raise TimeoutError("remaining batches not started")
+    assert account_usage(db)["used"]["credits"] == 4
