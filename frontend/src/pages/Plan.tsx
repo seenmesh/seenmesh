@@ -2,6 +2,7 @@ import { CsvExportButton, type CsvColumn } from "@/components/ui/csv-export";
 import { RowSelection, SelectAllRows, SelectRow } from "@/components/ui/row-selection";
 import { BatchActions } from "@/components/ui/batch-actions";
 import { AddPlanTask } from "@/components/AddPlanTask";
+import { PaidTrafficPlatforms } from "@/components/PaidTrafficPlatforms";
 import { completionEvidence, PlanItemResults } from "@/components/PlanItemResults";
 import { useBrandAccess } from "@/hooks/useBrandAccess";
 import { creditAmount, remaining, useAccountUsage } from "@/hooks/useAccountUsage";
@@ -322,6 +323,7 @@ export function PlanPage() {
         {cards.map((c) => <Stat key={c.label} label={c.label} value={c.value} hint={c.hint} onSelect={c.onSelect} />)}
       </div>
 
+      <PaidTrafficPlatforms />
       {!empty && <div className="mb-3 flex flex-wrap items-center gap-2">
         {me && <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={mineOnly} onChange={e => setMineOnly(e.target.checked)} /> Only mine

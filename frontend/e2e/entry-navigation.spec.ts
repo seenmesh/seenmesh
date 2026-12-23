@@ -132,6 +132,44 @@ test("old results bookmarks open the same brand’s Growth Plan", async ({ page 
   }
 });
 
+test("paid traffic platforms are optional, searchable and open externally", async ({ page, context }) => {
+  await mockApp(page, { viewer: true });
+  await page.goto("/brand/mockreal/plan");
+  await expect(page.getByText("No plan yet")).toBeVisible();
+  const trigger = page.getByRole("button", { name: /Paid traffic platforms/ });
+  await expect(trigger).toContainText("Optional");
+  await expect(trigger).toContainText("pay the platform directly");
+  await trigger.click();
+  const drawer = page.getByRole("dialog", { name: "Paid traffic platforms" });
+  const links = drawer.getByRole("link");
+  await expect(links).toHaveCount(23);
+  await expect(links.locator("svg.lucide-external-link")).toHaveCount(23);
+  const destinations = await links.evaluateAll(anchors => anchors.map(a => (a as HTMLAnchorElement).href));
+  expect(new Set(destinations).size).toBe(23);
+  for (const href of destinations) {
+    const url = new URL(href);
+    expect(url.protocol).toBe("https:");
+    expect(url.search).toBe("?utm_source=seenmesh");
+  }
+  const search = drawer.getByRole("searchbox");
+  await search.fill("no match here");
+  await expect(drawer.getByRole("status")).toContainText("No matching platforms");
+  await search.fill("INSTAGRAM");
+  await expect(links).toHaveCount(1);
+  const meta = drawer.getByRole("link", { name: /Meta Ads/ });
+  await expect(meta).toHaveAttribute("rel", "noopener noreferrer");
+  const destination = "https://www.facebook.com/adsmanager/?utm_source=seenmesh";
+  await context.route(destination, route => route.fulfill({ contentType: "text/html", body: "Ad platform" }));
+  const opened = context.waitForEvent("page");
+  await meta.click();
+  const tab = await opened;
+  await expect(tab).toHaveURL(destination);
+  await tab.close();
+  await drawer.getByRole("button", { name: "Close" }).click();
+  await expect(trigger).toBeFocused();
+  await expect(page.getByText("No plan yet")).toBeVisible();
+});
+
 test("Only mine combines with task filters and individual fixes export as plan tasks", async ({ page }) => {
   await mockApp(page, { viewer: true });
   const template = {
