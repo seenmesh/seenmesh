@@ -93,6 +93,13 @@ def drafts_from_context(context):
               impact=70, effort=3, suggestions={
               "success_criteria": ["Sitemap processing succeeds, intended canonical pages are included, and important pages have internal links."],
               "measurement": "Record sitemap processing and URL inspection results, then monitor discovery and impressions. A crawl sample alone cannot prove Google indexing."}, **common),
+        Draft("strategy:paid_traffic", "strategy", "general", "Paid traffic platforms (optional)",
+              "Explore ways to reach your audience with ads. Browsing is free. If you run ads, you set a budget and pay the platform directly.",
+              ["Choose a platform that fits your audience and campaign goal.",
+               "Note your choice, or select “Not relevant” if you don’t plan to run ads."],
+              impact=40, effort=1, confidence=.35, source="strategy", suggestions={
+              "success_criteria": ["You’ve decided whether to try paid traffic. No purchase is required."],
+              "measurement": "If you run a test, compare the cost per signup or sale with your target."}),
     ]
 
 

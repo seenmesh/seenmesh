@@ -323,7 +323,6 @@ export function PlanPage() {
         {cards.map((c) => <Stat key={c.label} label={c.label} value={c.value} hint={c.hint} onSelect={c.onSelect} />)}
       </div>
 
-      <PaidTrafficPlatforms />
       {!empty && <div className="mb-3 flex flex-wrap items-center gap-2">
         {me && <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={mineOnly} onChange={e => setMineOnly(e.target.checked)} /> Only mine
@@ -514,6 +513,7 @@ function ItemWorking({ item, pid, members, schedules, onDeleted }: ItemDetailPro
   return (
     <div className="space-y-4 text-sm">
       {item.why && <p className="whitespace-pre-line text-muted-foreground">{item.why}</p>}
+      {item.key === "strategy:paid_traffic" && <PaidTrafficPlatforms />}
       <PlanItemResults item={item} pid={pid} canEdit={canEdit} schedules={schedules} />
       {canEdit && done && manualResult && (
         resultDraft === null ? <Button variant="outline" size="sm" onClick={() => setResultDraft(item.note ?? "")}>{item.note ? "Edit result" : "Add result"}</Button> :

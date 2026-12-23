@@ -14,7 +14,7 @@ def context():
 
 def test_sparse_data_produces_proposals_without_inventing_topics():
     drafts = drafts_from_context(context())
-    assert [d.key for d in drafts] == ['strategy:content_hub', 'strategy:qa_library', 'strategy:discovery']
+    assert [d.key for d in drafts] == ['strategy:content_hub', 'strategy:qa_library', 'strategy:discovery', 'strategy:paid_traffic']
     assert all(d.section == 'strategy' and d.confidence < .5 for d in drafts)
     assert all(d.suggestions['success_criteria'] and d.suggestions['measurement'] for d in drafts)
     assert drafts[0].suggestions['topics'] == []
@@ -32,6 +32,15 @@ def test_topics_are_deduplicated_and_keep_search_evidence():
     assert draft.target_keywords == ['Python interview']
     assert draft.evidence[1]['record_ids'] == [rid]
     assert draft.confidence == .7
+
+
+def test_paid_traffic_is_one_optional_task_without_organic_search_targets():
+    c = context()
+    c["target_keywords"] = [{"id": str(uuid.uuid4()), "text": "python interview"}]
+    task, = [d for d in drafts_from_context(c) if d.key == "strategy:paid_traffic"]
+    assert task.cadence == "once" and "optional" in task.title.lower()
+    assert "pay the platform directly" in task.why
+    assert not task.target_keywords and not task.target_urls
 
 
 def test_no_website_waits_for_setup():

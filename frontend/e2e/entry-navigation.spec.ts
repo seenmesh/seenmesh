@@ -132,20 +132,28 @@ test("old results bookmarks open the same brand’s Growth Plan", async ({ page 
   }
 });
 
-test("paid traffic platforms are optional, searchable and open externally", async ({ page, context }) => {
-  await mockApp(page, { viewer: true });
+test("paid traffic platforms are one optional plan task with searchable external links", async ({ page, context }) => {
+  await mockApp(page);
+  const title = "Paid traffic platforms (optional)";
+  await page.route("**/api/brands/mockreal-id/plan", route => route.fulfill({ json: {
+    summary: {}, setup: [], business: [], fix: [], routine: [], manual: [], members: [admin],
+    strategy: [{ id: "ads", seq: 1, key: "strategy:paid_traffic", section: "strategy", category: "general",
+      title, why: "You pay the platform directly.", cadence: "once", status: "todo", impact: 40,
+      target_urls: [], target_keywords: [], steps: [], suggestions: {}, evidence: [], result_mode: "manual" }],
+  } }));
   await page.goto("/brand/mockreal/plan");
-  await expect(page.getByText("No plan yet")).toBeVisible();
-  const trigger = page.getByRole("button", { name: /Paid traffic platforms/ });
-  await expect(trigger).toContainText("Optional");
-  await expect(trigger).toContainText("pay the platform directly");
+  const trigger = page.getByRole("table").getByRole("button", { name: title });
+  await expect(page.getByRole("button", { name: /Paid traffic platforms/ })).toHaveCount(1);
   await trigger.click();
-  const drawer = page.getByRole("dialog", { name: "Paid traffic platforms" });
-  const links = drawer.getByRole("link");
-  await expect(links).toHaveCount(23);
-  await expect(links.locator("svg.lucide-external-link")).toHaveCount(23);
+  await expect(page).toHaveURL(/item=ads/);
+  const drawer = page.getByRole("dialog", { name: title });
+  await expect(drawer.getByRole("button", { name: "Not relevant" })).toBeVisible();
+  await expect(drawer.getByRole("combobox")).toBeEnabled();
+  const links = drawer.getByRole("region", { name: "Ad platforms" }).getByRole("link");
+  await expect(links).toHaveCount(24);
+  await expect(links.locator("svg.lucide-external-link")).toHaveCount(24);
   const destinations = await links.evaluateAll(anchors => anchors.map(a => (a as HTMLAnchorElement).href));
-  expect(new Set(destinations).size).toBe(23);
+  expect(new Set(destinations).size).toBe(24);
   for (const href of destinations) {
     const url = new URL(href);
     expect(url.protocol).toBe("https:");
@@ -154,6 +162,9 @@ test("paid traffic platforms are optional, searchable and open externally", asyn
   const search = drawer.getByRole("searchbox");
   await search.fill("no match here");
   await expect(drawer.getByRole("status")).toContainText("No matching platforms");
+  await search.fill("ChatGPT");
+  await expect(links).toHaveCount(1);
+  await expect(links).toHaveAttribute("href", "https://ads.openai.com/?utm_source=seenmesh");
   await search.fill("INSTAGRAM");
   await expect(links).toHaveCount(1);
   const meta = drawer.getByRole("link", { name: /Meta Ads/ });
@@ -165,9 +176,15 @@ test("paid traffic platforms are optional, searchable and open externally", asyn
   const tab = await opened;
   await expect(tab).toHaveURL(destination);
   await tab.close();
+  await drawer.getByText("24 ad platforms", { exact: true }).click();
+  await expect(search).toBeHidden();
+  await expect(drawer.getByRole("button", { name: "Mark done" })).toBeVisible();
   await drawer.getByRole("button", { name: "Close" }).click();
   await expect(trigger).toBeFocused();
-  await expect(page.getByText("No plan yet")).toBeVisible();
+  await trigger.click();
+  await drawer.getByRole("button", { name: "Expand" }).click();
+  await expect(page).toHaveURL(/\/plan\/ads$/);
+  await expect(page.getByRole("region", { name: "Ad platforms" }).getByRole("link")).toHaveCount(24);
 });
 
 test("Only mine combines with task filters and individual fixes export as plan tasks", async ({ page }) => {
