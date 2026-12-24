@@ -19,7 +19,7 @@ from psycopg.errors import UniqueViolation
 from sqlalchemy.orm import Session
 
 from app.api.deps import resolve_cloud_user
-from app.core.cloud_auth import workspace_account
+from app.core.cloud_auth import workspace_account, workspace_user_id
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.ratelimit import RateLimiter
@@ -106,11 +106,11 @@ def directory_principal(request, db, row, user):
         db,
         row["id"],
         {
-            "sub": str(user["id"]),
             "name": user["full_name"],
             "email": user["email"].lower(),
             "owner": row["owner_id"] == user["id"],
         },
+        user_id=workspace_user_id(row["id"], user["id"]),
     )
 
 

@@ -95,8 +95,8 @@ def create_app(identity_router: APIRouter = standalone_identity, principal=None)
     app = FastAPI(title="SeenMesh API", version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json",
                   redoc_url=None, lifespan=lifespan)
     if settings.identity_mode == "directory" and principal is None:
-        if not settings.shared_cloud or not (settings.cloud_identity_namespace or settings.cloud_issuer):
-            raise RuntimeError("Directory identity requires a shared database and an identity namespace")
+        if not settings.shared_cloud or not settings.cloud_issuer:
+            raise RuntimeError("Directory identity requires a shared database and CLOUD_ISSUER")
         from app.identity import http, routes
         from app.identity.security import hosted_principal
 

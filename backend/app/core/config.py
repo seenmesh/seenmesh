@@ -28,7 +28,6 @@ class Settings(BaseSettings):
     require_account_policy: bool = Field(default=False, alias="REQUIRE_ACCOUNT_POLICY")
     shared_cloud: bool = Field(default=False, alias="SHARED_CLOUD")
     cloud_issuer: str = Field(default="", alias="CLOUD_ISSUER")
-    cloud_identity_namespace: str = Field(default="", alias="CLOUD_IDENTITY_NAMESPACE")
     cloud_backchannel_url: str = Field(default="", alias="CLOUD_BACKCHANNEL_URL")
     cloud_client_id: str = Field(default="", alias="CLOUD_CLIENT_ID")
     cloud_client_secret: str = Field(default="", alias="CLOUD_CLIENT_SECRET")

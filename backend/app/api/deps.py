@@ -88,17 +88,17 @@ def _cloud_principal(request: Request, db: Session, marker: str) -> Principal:
     if origin and origin != settings.public_base_url.rstrip("/"):
         raise HTTPException(403, "Invalid workspace origin")
     data = cloud_auth.identity(token, account if settings.shared_cloud else None)
-    return resolve_cloud_user(request, db, account, data)
+    namespace = account if settings.shared_cloud else uuid.NAMESPACE_URL
+    user_id = cloud_auth.federated_user_id(namespace, data["sub"])
+    return resolve_cloud_user(request, db, account, data, user_id=user_id)
 
 
-def resolve_cloud_user(request: Request, db: Session, account: uuid.UUID, data: dict) -> Principal:
+def resolve_cloud_user(request: Request, db: Session, account: uuid.UUID, data: dict, *, user_id: uuid.UUID) -> Principal:
     """Resolve a verified cloud identity to its existing tenant-scoped core user."""
     from sqlalchemy.dialects.postgresql import insert
     settings = get_settings()
     if settings.shared_cloud:
         tenancy.bind_workspace(db, account)
-    namespace = account if settings.shared_cloud else uuid.NAMESPACE_URL
-    user_id = cloud_auth.workspace_user_id(namespace, data["sub"])
     user = db.get(User, user_id)
     if user is None:
         # Never merge with an existing workspace login by email.

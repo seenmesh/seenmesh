@@ -28,9 +28,14 @@ def workspace_account(marker: str) -> UUID:
     return selected
 
 
-def workspace_user_id(namespace: UUID, subject: int | str) -> UUID:
-    settings = get_settings()
-    issuer = (settings.cloud_identity_namespace or settings.cloud_issuer).rstrip("/")
+def workspace_user_id(account: UUID, subject: int | str) -> UUID:
+    """The local directory owns the subject, independent of the public hostname."""
+    return uuid5(account, f"users/{subject}")
+
+
+def federated_user_id(namespace: UUID, subject: int | str) -> UUID:
+    """External providers may issue the same subject to different people."""
+    issuer = get_settings().cloud_issuer.rstrip("/")
     return uuid5(namespace, f"{issuer}/users/{subject}")
 
 

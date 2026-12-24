@@ -2,10 +2,39 @@
 
 import os
 from urllib.parse import parse_qs, urlencode, urlsplit
-from uuid import uuid4
+from uuid import uuid4, uuid5
 
 import pytest
 from fastapi.testclient import TestClient
+
+
+def test_workspace_user_id_is_stable_and_scoped_to_the_account(monkeypatch):
+    from app.core.cloud_auth import workspace_user_id
+    from app.core.config import get_settings
+
+    account = uuid4()
+    settings = get_settings()
+    monkeypatch.setattr(settings, "cloud_issuer", "https://cloud.example.com/")
+    expected = uuid5(account, "users/42")
+    assert workspace_user_id(account, 42) == expected
+    assert workspace_user_id(account, 43) != expected
+    assert workspace_user_id(uuid4(), 42) != expected
+    monkeypatch.setattr(settings, "cloud_issuer", "https://other.example.com")
+    assert workspace_user_id(account, "42") == expected
+
+
+def test_federated_subjects_remain_scoped_to_the_external_issuer(monkeypatch):
+    from app.core.cloud_auth import federated_user_id
+    from app.core.config import get_settings
+
+    namespace = uuid4()
+    settings = get_settings()
+    monkeypatch.setattr(settings, "cloud_issuer", "https://external.example.com/")
+    expected = uuid5(namespace, "https://external.example.com/users/42")
+    assert federated_user_id(namespace, "42") == expected
+    monkeypatch.setattr(settings, "cloud_issuer", "https://other.example.com")
+    assert federated_user_id(namespace, "42") != expected
+
 
 @pytest.mark.skipif(
     os.getenv("HOSTED_TEST_DATABASE") != "disposable"
@@ -51,8 +80,11 @@ def test_directory_account_switch_survives_new_clients(monkeypatch):
     assert (
         submit(owner, f"/console/{shared}/members/", email=name + "@example.com").status_code == 303
     )
-    assert guest.post("/api/auth/cloud/select", headers=marker).status_code == 200
+    selected = guest.post("/api/auth/cloud/select", headers=marker)
+    assert selected.status_code == 200
+    monkeypatch.setattr(get_settings(), "cloud_issuer", "https://moved.example.com")
     returning = browser(guest.cookies)
+    assert returning.get("/api/auth/cloud/context").json()["user"]["id"] == selected.json()["id"]
     assert returning.get("/api/auth/cloud/context", headers={"Origin": "https://example.invalid"}).status_code == 403
     assert returning.get("/api/auth/cloud/context").json()["account_id"] == shared
     assert returning.get("/dashboard").headers["location"] == "/"
