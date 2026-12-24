@@ -1,6 +1,5 @@
 import { organizationId } from "@/lib/workspace";
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Field, PasswordInput } from "@/components/ui/input";
@@ -9,8 +8,17 @@ import { useAppStore, type CurrentUser } from "@/store/app";
 import { ErrorBox } from "@/components/ui/misc";
 
 import { LoginForm } from "@/components/login-form";
+import type { TurnstileConfig } from "@/components/turnstile";
 
-interface Meta { auth_mode: "users" | "token"; users_exist: boolean; cloud_login_enabled?: boolean; google_login_enabled?: boolean; public_signup_enabled?: boolean }
+export interface LoginMeta {
+  auth_required: boolean;
+  auth_mode: "users" | "token";
+  users_exist: boolean;
+  cloud_login_enabled?: boolean;
+  google_login_enabled?: boolean;
+  public_signup_enabled?: boolean;
+  turnstile?: TurnstileConfig | null;
+}
 
 const GOOGLE_ERRORS: Record<string, string> = {
   disabled: "This SeenMesh login has been disabled.",
@@ -22,33 +30,39 @@ const GOOGLE_ERRORS: Record<string, string> = {
   google: "Could not complete sign-in with Google. Please try again.",
 };
 
-export function Login({ googleError }: { googleError?: string | null } = {}) {
-  const { data: meta } = useQuery({ queryKey: ["meta"], queryFn: async () => (await fetch("/api/meta")).json() as Promise<Meta> });
+export function Login({ meta, googleError }: { meta: LoginMeta; googleError?: string | null }) {
   const setToken = useAppStore((s) => s.setToken);
   const setUser = useAppStore((s) => s.setUser);
   const [error, setError] = useState<string | null>(googleError ? (GOOGLE_ERRORS[googleError] || "Google sign-in failed.") : null);
   const [busy, setBusy] = useState(false);
-  const signup = !!meta?.public_signup_enabled && window.location.pathname === "/signup";
-  const tokenMode = !signup && meta?.auth_mode === "token";
-  const googleEnabled = meta?.google_login_enabled;
+  const signup = !!meta.public_signup_enabled && window.location.pathname === "/signup";
+  const tokenMode = !signup && meta.auth_mode === "token";
+  const googleEnabled = meta.google_login_enabled;
 
-  const submit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget);
+  const submit = async (form: FormData, resetChallenge: () => void) => {
     setError(null);
     setBusy(true);
     try {
+      const turnstile_token = form.get("cf-turnstile-response") ?? undefined;
       if (tokenMode) {
         const token = String(form.get("token") ?? "");
-        const res = await fetch("/api/brands", { headers: { "X-Auth-Token": token } });
-        if (!res.ok) throw new Error("That access token was not accepted");
+        const headers = { "X-Auth-Token": token };
+        const res = meta.turnstile
+          ? await fetch("/api/auth/token", {
+            method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ turnstile_token }),
+          })
+          : await fetch("/api/brands", { headers });
+        if (!res.ok) {
+          const data = meta.turnstile ? await res.json().catch(() => ({})) : {};
+          throw new Error(typeof data.detail === "string" ? data.detail : "That access token was not accepted");
+        }
         setToken(token);
       } else {
         const body = signup
           ? { full_name: form.get("full_name"), email: form.get("email"), password: form.get("password1"), password_confirmation: form.get("password2") }
           : { email: form.get("email"), password: form.get("password") };
         const res = await fetch(signup ? "/api/auth/signup" : "/api/auth/login", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, turnstile_token }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(typeof data?.detail === "string" ? data.detail : "Check your email and password.");
@@ -57,20 +71,21 @@ export function Login({ googleError }: { googleError?: string | null } = {}) {
         if (signup) window.location.replace("/");
       }
     } catch (err) {
+      if (meta.turnstile) resetChallenge();
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
   };
 
-  if (meta?.cloud_login_enabled) return <div className="min-h-screen grid place-items-center">
+  if (meta.cloud_login_enabled) return <div className="min-h-screen grid place-items-center">
     <a className="underline" href={organizationId ? window.location.href : "/api/auth/cloud/login"}>Continue with SeenMesh Cloud</a>
   </div>;
 
   return <LoginForm mode={signup ? "signup" : (tokenMode ? "token" : "email")} google={googleEnabled ? {url: "/api/auth/google/login"} : undefined}
     description={googleEnabled ? "Your first Google sign-in creates your account." : tokenMode ? "Use the installation access token." : undefined}
-    alternate={meta?.public_signup_enabled ? (signup ? { url: "/", label: "Sign in" } : { url: "/signup", label: "Create account" }) : undefined}
-    onSubmit={submit} error={error} busy={busy} />;
+    alternate={meta.public_signup_enabled ? (signup ? { url: "/", label: "Sign in" } : { url: "/signup", label: "Create account" }) : undefined}
+    turnstile={meta.turnstile} onSubmit={submit} error={error} busy={busy} />;
 }
 
 /** Forced password change after an admin sets a temporary one. */

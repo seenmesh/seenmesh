@@ -8,7 +8,11 @@ from pydantic import BaseModel, EmailStr, Field
 from app.schemas.common import ORMModel
 
 
-class LoginIn(BaseModel):
+class LoginChallenge(BaseModel):
+    turnstile_token: str = Field(default="", repr=False, exclude=True)
+
+
+class LoginIn(LoginChallenge):
     email: EmailStr
     password: str
 

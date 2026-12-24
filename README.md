@@ -187,6 +187,7 @@ Before upgrading, set deployment-owned keys for any integrations previously usin
 | Variable | Purpose |
 |---|---|
 | `APP_SECRET_KEY` | Master key for credential encryption (≥ 32 random chars) |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Optional Cloudflare Turnstile keys for browser sign-in and registration. Configure both keys for the hostname in `PUBLIC_BASE_URL` or leave both blank. API clients can continue to use their access tokens directly. |
 | `APP_AUTH_TOKEN` | Shared access token for UI/API (empty = no auth; only for isolated LAN use) |
 | `PUBLIC_BASE_URL` | Public URL, used for the Google OAuth redirect URI `…/api/integrations/google/oauth/callback` (register it on the OAuth client) |
 | `WEB_PORT` | Host port for the UI (default 8888) |

@@ -15,6 +15,7 @@ from app.adapters.google_auth import (
     exchange_login_code,
 )
 from app.api.routes.auth import _user_out
+from app.core import turnstile
 from app.core.config import get_settings
 from app.core.db import get_db
 
@@ -167,21 +168,31 @@ def signin_page(request: Request, account: UUID | None = None, next: str = "/", 
     )
 
 
-@router.post("/signup")
+def auth_form(action: str = turnstile.AUTH_ACTION):
+    # Apply the browser checks before acquiring a directory database connection.
+    def check(
+        request: Request,
+        csrfmiddlewaretoken: str = Form(),
+        token: str = Form("", alias="cf-turnstile-response"),
+    ):
+        check_form(request, csrfmiddlewaretoken)
+        limited(request)
+        turnstile.verify(token, action)
+
+    return Depends(check)
+
+
+@router.post("/signup", dependencies=[auth_form()])
 def signup(
     request: Request,
     name: str = Form(alias="full_name"),
     email: EmailStr = Form(),
     password1: str = Form(),
     password2: str = Form(),
-    csrfmiddlewaretoken: str = Form(),
     account: UUID | None = None,
     next: str = "/",
     db=Depends(database),
 ):
-    check_form(request, csrfmiddlewaretoken)
-    limited(request)
-
     target = target_for(account, next)
 
     def create_account(name, email, password_hash):
@@ -204,26 +215,20 @@ def signup(
     )
 
 
-@router.post("/login/verify")
-def verify_email(request: Request, code: str = Form(max_length=12), csrfmiddlewaretoken: str = Form(),
-                 db=Depends(database)):
-    check_form(request, csrfmiddlewaretoken)
-    limited(request)
+@router.post("/login/verify", dependencies=[auth_form(turnstile.VERIFY_ACTION)])
+def verify_email(request: Request, code: str = Form(max_length=12), db=Depends(database)):
     return verification.confirm(request, db, code)
 
 
-@router.post("/login")
+@router.post("/login", dependencies=[auth_form()])
 def login(
     request: Request,
     email: EmailStr = Form(),
     password: str = Form(),
-    csrfmiddlewaretoken: str = Form(),
     account: UUID | None = None,
     next: str = "/",
     db=Depends(database),
 ):
-    check_form(request, csrfmiddlewaretoken)
-    limited(request)
     user = db.execute(
         "SELECT * FROM auth_user WHERE lower(email)=%s FOR UPDATE", (email.lower(),)
     ).fetchone()
@@ -261,15 +266,19 @@ def google_target(target):
     return local_target(target)
 
 
-@router.post("/login/google/")
+@router.get("/login/google/", dependencies=[Depends(signed_in)])
+def google_link(request: Request):
+    if not get_settings().google_login_enabled:
+        raise HTTPException(503, "Google login is unavailable")
+    return page(request, "verify.html", title="Link Google account", google_link=True)
+
+
+@router.post("/login/google/", dependencies=[auth_form()])
 def google_start(
     request: Request,
-    csrfmiddlewaretoken: str = Form(),
     next: str = Form("/"),
     db=Depends(database),
 ):
-    check_form(request, csrfmiddlewaretoken)
-    limited(request)
     cfg = get_settings()
     if not cfg.google_login_enabled:
         raise HTTPException(503, "Google login is unavailable")

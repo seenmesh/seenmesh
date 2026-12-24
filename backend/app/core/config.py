@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     app_auth_token: str = Field(default="", alias="APP_AUTH_TOKEN")
     # Public base URL (used for OAuth redirect URIs, e.g. https://seenmesh.example.com).
     public_base_url: str = Field(default="http://localhost:8888", alias="PUBLIC_BASE_URL")
+    turnstile_site_key: str = Field(default="", alias="TURNSTILE_SITE_KEY")
+    turnstile_secret_key: str = Field(default="", alias="TURNSTILE_SECRET_KEY", repr=False, exclude=True)
     notification_item_base_url: str = Field(default="", alias="NOTIFICATION_ITEM_BASE_URL")
 
     identity_mode: Literal["local", "directory"] = Field(default="local", alias="IDENTITY_MODE")

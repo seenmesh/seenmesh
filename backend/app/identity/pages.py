@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi.responses import HTMLResponse, RedirectResponse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from app.core import turnstile
 from app.core.config import get_settings
 
 from .security import BROWSER, BROWSER_SESSION_SECONDS, browser_token, cookie, csrf
@@ -48,6 +49,11 @@ def build_assets(entry_key, manifest_path):
 def page(request, template, *, environment=templates, **context):
     token = browser_token(request) or secrets.token_urlsafe(32)
     settings = get_settings()
+    if template == "auth.html" or (template == "personal.html" and settings.google_login_enabled):
+        context["turnstile"] = turnstile.public_config()
+    elif template == "verify.html":
+        action = turnstile.AUTH_ACTION if context.get("google_link") else turnstile.VERIFY_ACTION
+        context["turnstile"] = turnstile.public_config(action)
     entry_key = "src/login.tsx" if template == "auth.html" else "index.html"
     html = environment.get_template(template).render(
         **context,

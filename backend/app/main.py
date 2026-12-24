@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from app.api.deps import client_ip, get_principal
 from app.api.routes.auth import identity_router as standalone_identity
 from app.api.router import build_router
+from app.core import turnstile
 from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
 from app.core.ratelimit import RateLimiter
@@ -88,7 +89,7 @@ def meta():
     return {"name": "SeenMesh", "version": "0.1.0", "auth_required": True,
             "auth_mode": "users" if users_exist else "token", "users_exist": users_exist,
             "public_signup_enabled": settings.public_signup_enabled, "cloud_login_enabled": settings.identity_mode == "directory" or bool(settings.cloud_client_id),
-            "google_login_enabled": settings.google_login_enabled}
+            "google_login_enabled": settings.google_login_enabled, "turnstile": turnstile.public_config()}
 
 
 def create_app(identity_router: APIRouter = standalone_identity, principal=None) -> FastAPI:

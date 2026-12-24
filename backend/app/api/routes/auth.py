@@ -4,7 +4,7 @@ import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
@@ -16,7 +16,7 @@ from app.adapters.google_auth import LOGIN_SCOPE, UnverifiedGoogleEmail, build_a
 from app.api.deps import Principal, can_view_provider_status, get_principal, get_brand, require_admin
 from app.identity.accounts import preferred_account
 from app.identity.registration import register_password_account
-from app.core import cloud_auth
+from app.core import cloud_auth, turnstile
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.ratelimit import RateLimiter
@@ -24,7 +24,7 @@ from app.core.security import hash_password, hash_token, needs_rehash, new_sessi
 from app.models import Organization, GoogleLoginState, Brand, BrandMember, User, UserSession
 from app.models.account import AccountMembership, INITIAL_ACCOUNT
 from app.models.user import MEMBER_ROLES, ROLES, USER_ROLES, split_role, unified_role
-from app.schemas.auth import (AccountSettings, LoginIn, MemberIn, MemberOut, PasswordChange, ProfileUpdate, RoleIn, SessionOut, SignupIn,
+from app.schemas.auth import (AccountSettings, LoginChallenge, LoginIn, MemberIn, MemberOut, PasswordChange, ProfileUpdate, RoleIn, SessionOut, SignupIn,
                               UserCreate, UserOut, UserUpdate)
 
 router = APIRouter(tags=["auth"])
@@ -47,13 +47,32 @@ def _issue_session(db: Session, user: User, request: Request) -> SessionOut:
     return SessionOut(token=token, expires_at=expires, user=_user_out(user, "admin", owner=True))
 
 
+def _check_login(request: Request, token: str):
+    from app.api.deps import client_ip
+    if not _login_limiter.allow(client_ip(request)):
+        raise HTTPException(429, "Too many sign-in attempts. Wait a minute and try again.")
+    turnstile.verify(token)
+
+
+@identity_router.post("/auth/token", status_code=204)
+def token_login(body: LoginChallenge, request: Request):
+    """Check a browser's installation token without issuing a session."""
+    settings = get_settings()
+    if settings.cloud_client_id:
+        raise HTTPException(403, "Use SeenMesh Cloud to sign in")
+    _check_login(request, body.turnstile_token)
+    supplied = request.headers.get("x-auth-token", "")
+    expected = settings.app_auth_token
+    if not expected or not secrets.compare_digest(supplied.encode(), expected.encode()):
+        raise HTTPException(401, "Invalid access token")
+    return Response(status_code=204)
+
+
 @identity_router.post("/auth/login", response_model=SessionOut)
 def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     if get_settings().cloud_client_id:
         raise HTTPException(403, "Use SeenMesh Cloud to sign in")
-    from app.api.deps import client_ip
-    if not _login_limiter.allow(client_ip(request)):
-        raise HTTPException(429, "Too many sign-in attempts. Wait a minute and try again.")
+    _check_login(request, body.turnstile_token)
     user = db.scalar(select(User).where(func.lower(User.email) == body.email.lower()))
     if not verify_login_password(body.password, user.password_hash if user else None) or not user or not user.is_active:
         raise HTTPException(401, "Incorrect email or password")
@@ -66,9 +85,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
 def signup(body: SignupIn, request: Request, db: Session = Depends(get_db)):
     if get_settings().cloud_client_id:
         raise HTTPException(403, "Use SeenMesh Cloud to register")
-    from app.api.deps import client_ip
-    if not _login_limiter.allow(client_ip(request)):
-        raise HTTPException(429, "Too many sign-in attempts. Wait a minute and try again.")
+    _check_login(request, body.turnstile_token)
 
     def create_personal_account(name, email, encoded):
         if db.scalar(select(User.id).where(func.lower(User.email) == email)):
@@ -87,6 +104,20 @@ def signup(body: SignupIn, request: Request, db: Session = Depends(get_db)):
 # ------------------------------------------------------------------ Sign in with Google
 @identity_router.get("/auth/google/login")
 def google_login_start(db: Session = Depends(get_db)):
+    # Preserve direct links only when sign-in does not require a challenge.
+    if turnstile.public_config():
+        raise HTTPException(403, turnstile.REJECTED)
+    return _start_google_login(db)
+
+
+@identity_router.post("/auth/google/login")
+def google_login_post(request: Request, turnstile_token: str = Form("", alias="cf-turnstile-response"),
+                      db: Session = Depends(get_db)):
+    _check_login(request, turnstile_token)
+    return _start_google_login(db)
+
+
+def _start_google_login(db: Session):
     if get_settings().cloud_client_id:
         raise HTTPException(403, "Use SeenMesh Cloud to sign in")
     s = get_settings()

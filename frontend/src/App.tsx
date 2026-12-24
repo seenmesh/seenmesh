@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useAccounts } from "@/components/layout/AccountSwitcher";
 import { AppShell } from "@/components/layout/AppShell";
 import { useAppStore } from "@/store/app";
-import { ChangePassword, Login } from "@/pages/Login";
+import { ChangePassword, Login, type LoginMeta } from "@/pages/Login";
 import { TeamPage } from "@/pages/Team";
 import { BrandsPage } from "@/pages/Brands";
 import { RecentlyDeletedBrandsPage } from "@/pages/RecentlyDeletedBrands";
@@ -60,10 +60,21 @@ export default function App() {
     queryKey: ["meta"],
     // The hosted entry already verified the session and account before rendering App.
     enabled: !hostedDashboard,
-    queryFn: async () => (await fetch("/api/meta")).json() as Promise<{ auth_required: boolean }>,
+    queryFn: async () => {
+      const response = await fetch("/api/meta");
+      if (!response.ok) throw new Error("Sign-in settings unavailable");
+      return response.json() as Promise<LoginMeta>;
+    },
   });
   if (isLoading) return <Loading />;
-  if (meta?.auth_required && !token) return <Login googleError={googleError} />;
+  if (!hostedDashboard && typeof meta?.auth_required !== "boolean") {
+    return <main className="min-h-screen grid place-items-center p-6">
+      <EmptyState title="Could not load sign-in settings.">
+        <button className="underline" onClick={() => location.reload()}>Try again</button>
+      </EmptyState>
+    </main>;
+  }
+  if (meta?.auth_required && !token) return <Login meta={meta} googleError={googleError} />;
   if (user?.must_change_password) return <ChangePassword />;
   return <Gate />;
 }

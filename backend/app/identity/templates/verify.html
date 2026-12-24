@@ -4,9 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ title }} - Seenmesh</title>
+  {% if turnstile %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
   <style>
     body { margin:0; display:grid; min-height:100vh; place-items:center; background:#f8fafc; color:#0f172a; font:16px/1.5 system-ui,sans-serif }
     main { width:min(22rem,80vw); background:white; padding:1.75rem; border:1px solid #e2e8f0; border-radius:1rem; overflow-wrap:anywhere }
+    @media (max-width: 375px) {
+      main { box-sizing:border-box; width:100vw; padding-inline:max(0px,50vw - 151px); border-inline:0 }
+    }
     h1 { font-size:1.5rem; margin:0 }
     input, button { display:block; width:100%; box-sizing:border-box; margin:.4rem 0 1rem; padding:.7rem; font:inherit; border:1px solid #94a3b8; border-radius:.5rem }
     input { letter-spacing:.3em; font-size:1.25rem }
@@ -17,13 +21,24 @@
 </head>
 <body><main>
   <h1>{{ title }}</h1>
-  <p>Enter the six-digit code sent to <strong>{{ email }}</strong>. It expires in 10 minutes.</p>
-  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
-  <form method="post" action="/login/verify">
+  {% if not google_link %}
+    <p>Enter the six-digit code sent to <strong>{{ email }}</strong>. It expires in 10 minutes.</p>
+    {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% endif %}
+  <form method="post" action="{{ '/login/google/' if google_link else '/login/verify' }}">
     <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf }}">
-    <label>Verification code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required autofocus></label>
-    <button>Verify email</button>
+    {% if google_link %}
+      <input type="hidden" name="next" value="/profile">
+    {% else %}
+      <label>Verification code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required autofocus></label>
+    {% endif %}
+    {% if turnstile %}
+      <div class="cf-turnstile" data-sitekey="{{ turnstile.siteKey }}" data-action="{{ turnstile.action }}" data-size="flexible"></div>
+      <noscript>Enable JavaScript to complete the security check.</noscript>
+    {% endif %}
+    <button>{{ 'Continue with Google' if google_link else 'Verify email' }}</button>
   </form>
-  <a href="/signup">Restart signup</a> · <a href="/login">Sign in again</a>
+  {% if google_link %}<a href="/profile">Back to profile</a>
+  {% else %}<a href="/signup">Restart signup</a> · <a href="/login">Sign in again</a>{% endif %}
 </main></body>
 </html>
