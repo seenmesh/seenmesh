@@ -10,7 +10,7 @@ import { api, type ProviderMeta, type Connection } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { ErrorBox, Loading } from "@/components/ui/misc";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { Table, TableRefreshButton, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 
 interface ProviderGroup {
   id: string;
@@ -231,13 +231,15 @@ function CredentialCheck({ group, check }: { group: ProviderStatus; check: KeyCh
 
 export function DataProviderStatus() {
   const status = useQuery({ queryKey: ["provider-status"], queryFn: () => api.get<ProviderStatus[]>("/integrations/provider-status") });
-  if (status.error) return <ErrorBox error={status.error} />;
-  if (!status.data) return <Loading />;
   return <div className="max-w-5xl">
-    <div className="mb-4 space-y-1 text-sm text-muted-foreground">
-      <p>Set credentials in <code>{hostedDashboard ? "cloud/.env" : "core/.env"}</code> and recreate the services to apply changes. Paired values match by comma position.</p>
-      <p>Hover over a status to review the last result. Testing a connection may use provider quota or incur charges.</p>
+    <div className="mb-4 flex items-start justify-between gap-3">
+      <div className="space-y-1 text-sm text-muted-foreground">
+        <p>Set credentials in <code>{hostedDashboard ? "cloud/.env" : "core/.env"}</code> and recreate the services to apply changes. Paired values match by comma position.</p>
+        <p>Hover over a status to review the last result. Testing a connection may use provider quota or incur charges.</p>
+      </div>
+      <TableRefreshButton refreshing={status.isFetching} onRefresh={() => status.refetch()} />
     </div>
+    {status.error ? <ErrorBox error={status.error} /> : !status.data ? <Loading /> :
     <Table className="provider-status-table"><THead><TR><TH>Provider</TH><TH>Environment variables</TH><TH>Status</TH><TH>Key checks</TH></TR></THead>
       {groupProviders(status.data).map(([title, rows]) => <TBody key={title} aria-label={title}>
         <TR><TH scope="rowgroup" colSpan={4} className="bg-muted text-foreground">{title}</TH></TR>
@@ -252,7 +254,7 @@ export function DataProviderStatus() {
             : <span className="text-muted-foreground">—</span>}</TD>
         </TR>)}
       </TBody>)}
-    </Table>
+    </Table>}
   </div>;
 }
 

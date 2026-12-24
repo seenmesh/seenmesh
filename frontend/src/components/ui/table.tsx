@@ -1,5 +1,14 @@
 import * as React from "react";
+import { RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Button } from "./button";
+
+export function TableRefreshButton({ refreshing, onRefresh }: { refreshing: boolean; onRefresh: () => void }) {
+  return <Button type="button" size="sm" variant="outline" className="shrink-0 px-2" onClick={onRefresh}
+    disabled={refreshing} aria-label="Refresh data" data-tooltip="Refresh data">
+    <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
+  </Button>;
+}
 
 export const tableHeaderIconClass = "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded align-middle text-muted-foreground/80 hover:bg-accent hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[active=true]:text-muted-foreground";
 

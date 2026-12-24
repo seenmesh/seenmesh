@@ -2,9 +2,10 @@ import { BatchActions, type BatchAction } from "./batch-actions";
 import { useRowSelection } from "./row-selection";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Download, RefreshCw } from "lucide-react";
+import { Download } from "lucide-react";
 import { Button } from "./button";
 import { Dialog, DialogContent } from "./dialog";
+import { TableRefreshButton } from "./table";
 
 export interface CsvColumn<T> { key: string; label: string; value: (row: T) => unknown }
 
@@ -61,9 +62,7 @@ export function CsvExportButton<T>({ filename, rows, columns, actions, defaultRo
   return (
     <span className="inline-flex items-center gap-2">
       <BatchActions rows={rows} actions={actions} />
-      <Button size="sm" variant="outline" className="px-2" onClick={refresh} disabled={refreshing} aria-label="Refresh data" data-tooltip="Refresh data">
-        <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-      </Button>
+      <TableRefreshButton refreshing={refreshing} onRefresh={refresh} />
       <Dialog open={open} onOpenChange={setOpen}>
         <Button size="icon" variant="outline" onClick={() => { setSubset(selection?.selected.size ? rows.filter(row => selection.selected.has(selection.keys.get(row)!)) : null); setOpen(true); }} aria-label={label} data-tooltip={label}>
           <Download className="h-4 w-4" />
