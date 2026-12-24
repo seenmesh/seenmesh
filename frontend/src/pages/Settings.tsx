@@ -1,8 +1,9 @@
 import { LocaleSelect } from "@/components/LocaleSelect";
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Brand } from "@/lib/api";
-import { useDomains, useBrand, useBrandId } from "@/hooks/useBrand";
+import { confirmBrandDeletion, deletionNotice, useDomains, useBrand, useBrandId, useDeleteBrand } from "@/hooks/useBrand";
 import { ErrorBox, Loading, PageHeader } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,7 +22,8 @@ export function SettingsPage() {
   const [form, setForm] = useState<Partial<Brand> & { aliases?: string; website?: string } | null>(null);
   const f = form ?? { ...brand, website: primary?.base_url ?? "", aliases: brand?.brand_aliases.join(", ") };
   const save = useMutation({ mutationFn: () => api.patch<Brand>(`/brands/${pid}`, { website_url: f.website && f.website !== primary?.base_url ? f.website : undefined, name: f.brand_name, brand_name: f.brand_name, description: f.description, default_country: f.default_country, default_language: f.default_language, brand_aliases: (f.aliases ?? "").split(",").map((s) => s.trim()).filter(Boolean) }), onSuccess: async () => { await qc.invalidateQueries({ queryKey: ["domains", pid] }); setForm(null); qc.invalidateQueries({ queryKey: ["brand-rss", pid] }); qc.invalidateQueries({ queryKey: ["brand", pid] }); qc.invalidateQueries({ queryKey: ["brands"] }); } });
-  const delBrand = useMutation({ mutationFn: () => api.delete(`/brands/${pid}`), onSuccess: () => { qc.invalidateQueries({ queryKey: ["brands"] }); window.location.href = "/"; } });
+  const navigate = useNavigate();
+  const delBrand = useDeleteBrand(deleted => navigate("/", { replace: true, state: { deletedBrandId: deleted.id } }));
   if (domainsError) return <ErrorBox error={domainsError} />;
   if (isLoading || !brand || !domains) return <Loading />;
   return (
@@ -45,7 +47,13 @@ export function SettingsPage() {
         <UsageBudgetCard pid={pid} settings={brand.settings as Record<string, any>} />
         <Card>
           <CardHeader><CardTitle>Danger zone</CardTitle></CardHeader>
-          <CardContent><Button variant="destructive" onClick={() => { if (confirm("Delete this brand and all its data?")) delBrand.mutate(); }}>Delete brand</Button></CardContent>
+          <CardContent className="space-y-3">
+            <p className="text-sm text-muted-foreground">{deletionNotice}</p>
+            {delBrand.error && <div role="alert"><ErrorBox error={delBrand.error} /></div>}
+            <Button variant="destructive" disabled={delBrand.isPending} onClick={() => {
+              if (window.confirm(confirmBrandDeletion([brand]))) delBrand.mutate(brand);
+            }}>{delBrand.isPending ? "Deleting…" : "Delete brand"}</Button>
+          </CardContent>
         </Card>
       </div>
     </div>

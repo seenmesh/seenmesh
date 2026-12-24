@@ -75,8 +75,17 @@ class BrandOut(ORMModel):
 
 
 class BrandListItem(BrandOut):
+    monitoring_paused: bool = False
     website_sources: dict[str, Literal["ready", "missing", "check"]] = Field(default_factory=dict)
     website_url: str | None = None
+
+
+class DeletedBrand(BaseModel):
+    id: uuid.UUID
+    name: str
+    brand_name: str
+    deleted_at: datetime
+    purge_at: datetime
 
 
 class DomainIn(BaseModel):

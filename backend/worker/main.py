@@ -22,8 +22,9 @@ from app.core.logging import configure_logging, get_logger
 from app.models import Schedule
 from app.queue import get_queue
 from app.services.artifact_retention import run_retention
+from app.services.brand_deletion import purge_deleted_brands
 from app.services.providers import ProviderNotConfigured
-from app.services.policy import require_active
+from app.services.policy import get_policy, monitored_brand_ids, require_active
 from app.services.policy_jobs import skip_unavailable
 from app.services.usage import BudgetExceeded, public_job_error
 from app.tasks.context import JobCancelled, TaskContext
@@ -83,6 +84,8 @@ def _claim_and_execute(worker_name: str) -> bool:
         ctx = TaskContext(db=db, queue=queue, job=job)
         try:
             scope_to_brand(db, job.brand_id)
+            if not queue.heartbeat(db, job.id):
+                raise JobCancelled()
             handler = get_task(job.task_type)
             result = handler(ctx)
             queue.complete(db, job.id, result)
@@ -118,7 +121,9 @@ def enqueue_due_schedules() -> None:
     Session = get_sessionmaker()
     with Session(info=workspace_session_info()) as db:
         now = datetime.now(UTC)
-        due = db.scalars(select(Schedule).where(Schedule.is_enabled.is_(True), Schedule.next_run_at <= now)
+        active = monitored_brand_ids(get_policy(db))
+        due = db.scalars(select(Schedule).where(Schedule.is_enabled.is_(True), Schedule.next_run_at <= now,
+                                               Schedule.brand_id.in_(active))
                          .order_by(Schedule.next_run_at).limit(500).with_for_update(skip_locked=True)).all()
         runs: dict[uuid.UUID, uuid.UUID] = {}
         for s in due:
@@ -231,6 +236,8 @@ def start_scheduler():
     # Listing destinations: mirror the GitHub dataset monthly (1st, 04:00 UTC). Only the default-queue worker runs
     # it so the crawler image does not duplicate the fetch; an initial sync runs at startup when the table is empty.
     if not (settings.worker_queue or "").strip() or settings.worker_queue == "default":
+        scheduler.add_job(for_each_workspace, args=[purge_deleted_brands], trigger="cron", minute="*/15",
+                          id="purge_deleted_brands", max_instances=1, coalesce=True, misfire_grace_time=900)
         scheduler.add_job(for_each_workspace, args=[expire_artifacts], trigger="cron", hour=0, minute=30,
                           id="artifact_retention", max_instances=1, coalesce=True, misfire_grace_time=3600)
         scheduler.add_job(for_each_workspace, args=[sync_listings], trigger="cron", day=1, hour=4, id="listings", max_instances=1)

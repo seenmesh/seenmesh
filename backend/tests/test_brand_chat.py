@@ -70,6 +70,7 @@ def test_chat_rejects_non_members_before_contacting_analyst(monkeypatch):
     app = FastAPI()
     app.include_router(chat.router)
     db = MagicMock()
+    db.get.return_value.deleted_at = None
     db.scalar.return_value = None
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_principal] = lambda: SimpleNamespace(is_admin=False, id=uuid4())
@@ -88,7 +89,7 @@ def test_chat_rejects_non_members_before_contacting_analyst(monkeypatch):
 ])
 def test_chat_route_uses_current_page_only_when_consulted(monkeypatch, question, tool_name, stream, with_markdown):
     db = MagicMock()
-    brand = SimpleNamespace(id=uuid4(), slug="demo", brand_name="Demo", account_id=uuid4())
+    brand = SimpleNamespace(id=uuid4(), slug="demo", brand_name="Demo", account_id=uuid4(), deleted_at=None)
     db.get.return_value = brand
     convo = SimpleNamespace(id=uuid4())
     turn = SimpleNamespace(id=uuid4(), status="pending", attempt=1)
@@ -240,7 +241,9 @@ def test_stream_route_sends_terminal_error_for_a_failed_lookup(monkeypatch):
     app.dependency_overrides[get_principal] = lambda: SimpleNamespace(id=uuid4())
     monkeypatch.setattr(chat.store, "begin_exchange", lambda *a: (convo, SimpleNamespace(id=uuid4(), attempt=1, status="pending"), []))
     monkeypatch.setattr(chat.store, "finish_exchange", lambda *a: True)
-    monkeypatch.setattr(chat, "get_sessionmaker", lambda: MagicMock())
+    session = MagicMock()
+    session.return_value.__enter__.return_value.get.return_value.deleted_at = None
+    monkeypatch.setattr(chat, "get_sessionmaker", lambda: session)
     def events(*args):
         yield {"type": "report", "label": "Growth Plan"}
         raise BudgetExceeded("Budget reached")

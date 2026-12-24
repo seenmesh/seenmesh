@@ -20,6 +20,8 @@ class Brand(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     slug: Mapped[str] = mapped_column(String(120), nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    restored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     brand_name: Mapped[str] = mapped_column(String(200), nullable=False)
     # Keep the small normalized logo in the database; defer its bytes on ordinary brand reads.
     logo_data: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)

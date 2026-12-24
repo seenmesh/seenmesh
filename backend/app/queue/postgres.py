@@ -5,7 +5,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select, update, text
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.orm import Session
 
 from app.models import Brand, CollectionJob, JobLog, UsageEntry
@@ -16,6 +16,11 @@ from app.services.usage import BudgetExceeded
 from app.queue.base import TaskQueue
 
 ACTIVE_STATUSES = ("queued", "running")
+
+
+def _active_brand():
+    return or_(CollectionJob.brand_id.is_(None),
+               CollectionJob.brand_id.in_(select(Brand.id).where(Brand.deleted_at.is_(None))))
 
 
 class PostgresTaskQueue(TaskQueue):
@@ -59,17 +64,24 @@ class PostgresTaskQueue(TaskQueue):
                     "FROM organizations WHERE cloud_id=seenmesh_tenant() AND active")):
                 return None
         stmt = (select(CollectionJob)
-                .where(CollectionJob.status == "queued", CollectionJob.scheduled_at <= datetime.now(UTC))
+                .where(CollectionJob.status == "queued", CollectionJob.scheduled_at <= datetime.now(UTC),
+                       CollectionJob.cancel_requested.is_(False), _active_brand())
                 .order_by(CollectionJob.priority.asc(), CollectionJob.scheduled_at.asc())
-                .with_for_update(skip_locked=True).limit(1))
+                .with_for_update(skip_locked=True).limit(1).execution_options(populate_existing=True))
         if task_types:
             stmt = stmt.where(CollectionJob.task_type.in_(task_types))
         job = db.scalar(stmt)
         if job is None:
             return None
         account = db.info.get("tenant_id") or db.info.get("account_id")
-        if account is None and job.brand_id is not None:
-            account = db.scalar(select(Brand.account_id).where(Brand.id == job.brand_id))
+        if job.brand_id is not None:
+            # Deletion locks the brand before the jobs. Never wait for its lock
+            # while holding the job row, or either transaction can deadlock.
+            owner = db.scalar(select(Brand.account_id).where(
+                Brand.id == job.brand_id, Brand.deleted_at.is_(None)).with_for_update(read=True, skip_locked=True))
+            if owner is None:
+                return None
+            account = account or owner
         if account:
             db.info["account_id"] = account
             try:
@@ -104,25 +116,41 @@ class PostgresTaskQueue(TaskQueue):
             values["progress"] = max(0, min(100, int(progress)))
         if message is not None:
             values["progress_message"] = message[:500]
-        db.execute(update(CollectionJob).where(CollectionJob.id == job_id).values(**values))
-        cancel = db.scalar(select(CollectionJob.cancel_requested).where(CollectionJob.id == job_id))
+        updated = db.scalar(update(CollectionJob).where(
+            CollectionJob.id == job_id, CollectionJob.status == "running",
+            CollectionJob.cancel_requested.is_(False), _active_brand(),
+        ).values(**values).returning(CollectionJob.id))
+        if updated is None:
+            db.rollback()
+            return False
         db.commit()
-        return not bool(cancel)
+        return True
 
     def log(self, db: Session, job_id: uuid.UUID, message: str, level: str = "info") -> None:
         db.add(JobLog(job_id=job_id, level=level, message=message[:4000]))
         db.flush()
 
     def complete(self, db: Session, job_id: uuid.UUID, result: dict[str, Any] | None = None) -> None:
-        db.execute(update(CollectionJob).where(CollectionJob.id == job_id).values(
-            status="succeeded", finished_at=datetime.now(UTC), progress=100, result=result or {}))
+        updated = db.scalar(update(CollectionJob).where(
+            CollectionJob.id == job_id, CollectionJob.status == "running",
+            CollectionJob.cancel_requested.is_(False), _active_brand(),
+        ).values(status="succeeded", finished_at=datetime.now(UTC), progress=100,
+                 result=result or {}).returning(CollectionJob.id))
+        if updated is None:
+            db.rollback()
+            self.fail(db, job_id, "Cancelled by user", retry=False)
+            return
         self.log(db, job_id, "Job succeeded")
         db.commit()
 
     def fail(self, db: Session, job_id: uuid.UUID, error: str, retry: bool = True) -> None:
-        job = db.get(CollectionJob, job_id)
-        if job is None:
+        # A handler or stale-job reaper may have cached the row before cancellation.
+        job = db.get(CollectionJob, job_id, populate_existing=True, with_for_update=True)
+        if job is None or job.status not in ACTIVE_STATUSES:
             return
+        if job.brand_id is not None and db.scalar(select(Brand.id).where(
+                Brand.id == job.brand_id, Brand.deleted_at.is_(None))) is None:
+            job.cancel_requested = True
         can_retry = retry and job.attempts < job.max_attempts and not job.cancel_requested
         # Never automatically replay paid work after a partial failure or worker crash.
         # A manual retry is a new user decision and still goes through admission.
@@ -143,7 +171,7 @@ class PostgresTaskQueue(TaskQueue):
         db.commit()
 
     def cancel(self, db: Session, job_id: uuid.UUID) -> bool:
-        job = db.get(CollectionJob, job_id)
+        job = db.get(CollectionJob, job_id, populate_existing=True, with_for_update=True)
         if job is None or job.status not in ACTIVE_STATUSES:
             return False
         if job.status == "queued":

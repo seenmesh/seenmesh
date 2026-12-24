@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
@@ -10,18 +11,20 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_admin_brand, get_editable_domain, Principal, get_domain, get_editable_brand, get_principal, get_brand, visible_brands
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.safe_http import UnsafeURLError, validate_url
-from app.models import Competitor, Domain, Keyword, Brand, BrandMember, ProviderConnection
+from app.models import AccountPolicy, Competitor, Domain, Keyword, Brand, BrandMember, ProviderConnection
 from app.queue import get_queue
+from app.services import brand_deletion
 from app.services.brand_rss import google_news_terms
 from app.services.competitors import attach_website
 from app.services.website_sources import website_sources
 from app.services.onboarding import seed_default_schedules
-from app.services.policy import check_new_brand, require_active
+from app.services.policy import check_new_brand, monitored_brand_ids, require_active
 from app.services.brand_logos import InvalidLogo, MAX_LOGO_BYTES, fetch_favicon, normalize_logo
 from app.schemas.brand import (CompetitorIn, CompetitorOut, CompetitorUpdate, DomainIn, DomainOut, DomainUpdate, KeywordIn, KeywordOut, KeywordUpdate,
-                                 BrandIn, BrandListItem, BrandOut, BrandRSS, BrandUpdate)
+                                 BrandIn, BrandListItem, BrandOut, BrandRSS, BrandUpdate, DeletedBrand)
 from app.services.providers import ANALYST_KEY, OVERRIDES_KEY
 
 router = APIRouter(prefix="/brands", tags=["brands"])
@@ -42,7 +45,12 @@ def list_brands(db: Session = Depends(get_db), principal: Principal = Depends(ge
     )).all()
     websites = {d.brand_id: d.base_url for d in domains}
     sources = website_sources(db, domains)
+    # Even a missing or expired monitoring plan must leave reports readable.
+    policy = db.get(AccountPolicy, principal.account_id) if principal.account_id else None
+    monitored = set(db.scalars(monitored_brand_ids(policy))) if policy else set()
+    limited = policy is not None or get_settings().require_account_policy
     return [BrandListItem.model_validate(brand).model_copy(update={
+                "monitoring_paused": limited and brand.id not in monitored,
                 "website_url": websites.get(brand.id), "website_sources": sources.get(brand.id, {})})
             for brand in brands]
 
@@ -68,6 +76,32 @@ def create_brand(body: BrandIn, db: Session = Depends(get_db), principal: Princi
     db.commit()
     db.refresh(p)
     return p
+
+
+def _manageable_deleted_brands(principal: Principal):
+    stmt = select(Brand).where(Brand.deleted_at.is_not(None))
+    if not principal.is_admin:
+        owned = select(BrandMember.brand_id).where(BrandMember.user_id == principal.id, BrandMember.role == "owner")
+        stmt = stmt.where(Brand.id.in_(owned))
+    return stmt
+
+
+@router.get("/deleted", response_model=list[DeletedBrand])
+def recently_deleted(db: Session = Depends(get_db), principal: Principal = Depends(get_principal)):
+    cutoff = datetime.now(UTC) - brand_deletion.RECOVERY_WINDOW
+    stmt = _manageable_deleted_brands(principal).where(Brand.deleted_at > cutoff).order_by(Brand.deleted_at.desc())
+    return [DeletedBrand(id=b.id, name=b.name, brand_name=b.brand_name, deleted_at=b.deleted_at,
+                         purge_at=b.deleted_at + brand_deletion.RECOVERY_WINDOW) for b in db.scalars(stmt)]
+
+
+@router.post("/{brand_id}/restore", status_code=204)
+def restore_brand(brand_id: uuid.UUID, db: Session = Depends(get_db), principal: Principal = Depends(get_principal)):
+    brand = db.scalar(_manageable_deleted_brands(principal).where(Brand.id == brand_id).with_for_update())
+    if brand is None:
+        raise HTTPException(404, "Deleted brand not found")
+    if not brand_deletion.restore(db, brand):
+        raise HTTPException(410, "The seven-day recovery window has ended.")
+    db.commit()
 
 
 @router.get("/{brand_id}", response_model=BrandOut)
@@ -171,7 +205,7 @@ def update_brand(body: BrandUpdate, brand: Brand = Depends(get_admin_brand), db:
 
 @router.delete("/{brand_id}", status_code=204)
 def delete_brand(brand: Brand = Depends(get_admin_brand), db: Session = Depends(get_db)):
-    db.delete(brand)
+    brand_deletion.mark_deleted(db, brand)
     db.commit()
 
 

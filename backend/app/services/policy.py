@@ -16,7 +16,7 @@ from sqlalchemy import case, create_engine, func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models import AccountPolicy, Brand, UsageEntry
+from app.models import AccountPolicy, Brand, CollectionJob, UsageEntry
 from app.services.credits import CREDIT_METRIC, CreditRate, affordable_units, credit_totals, rate_for
 from app.services.credit_notifications import notify_credit_threshold
 from app.services.usage import BudgetExceeded
@@ -44,18 +44,31 @@ def current(policy: AccountPolicy, now: datetime) -> bool:
     return policy.enabled and policy.starts_at <= now < policy.ends_at
 
 
-def require_active(db: Session, brand_id: UUID | None = None) -> AccountPolicy | None:
-    policy = get_policy(db)
+def monitored_brand_ids(policy: AccountPolicy | None):
+    active = select(Brand.id).where(Brand.deleted_at.is_(None))
     if policy is None:
-        return None
+        return active
     if not current(policy, datetime.now(UTC)):
+        return active.where(False)
+    return active.where(Brand.account_id == policy.account_id).order_by(
+        func.coalesce(Brand.restored_at, Brand.created_at), Brand.id).limit(policy.limits["brands"])
+
+
+def require_active(db: Session, brand_id: UUID | None = None, *, lock_brand: bool = False) -> AccountPolicy | None:
+    policy = get_policy(db)
+    if policy is not None and not current(policy, datetime.now(UTC)):
         raise BudgetExceeded("Monitoring is paused for this account. Existing reports are still available.")
     if brand_id is not None:
-        # On a downgrade retain all history and keep the oldest authorized brands running.
-        allowed = select(Brand.id).where(Brand.account_id == policy.account_id).order_by(
-            Brand.created_at, Brand.id).limit(policy.limits["brands"])
-        if not db.scalar(select(Brand.id).where(Brand.id == brand_id, Brand.id.in_(allowed))):
-            raise BudgetExceeded("This brand is outside the active brand allowance.")
+        active = select(Brand.id).where(Brand.id == brand_id, Brand.deleted_at.is_(None))
+        if lock_brand:
+            # Admission and manual retry must finish before deletion cancels the queue.
+            active = active.with_for_update(read=True)
+        if policy is not None:
+            active = active.where(Brand.id.in_(monitored_brand_ids(policy)))
+        if db.scalar(active) is None:
+            if policy is not None:
+                raise BudgetExceeded("This brand is outside the active brand allowance.")
+            raise BudgetExceeded("This brand is unavailable.")
     return policy
 
 
@@ -69,7 +82,7 @@ def check_new_brand(db: Session) -> None:
     if policy is not None:
         lock_account(db, "brands")
         if db.scalar(select(func.count()).select_from(Brand).where(
-                Brand.account_id == policy.account_id)) >= policy.limits["brands"]:
+                Brand.account_id == policy.account_id, Brand.deleted_at.is_(None))) >= policy.limits["brands"]:
             raise BudgetExceeded("Active brand allowance reached. Remove a brand or increase the allowance.")
 
 
@@ -118,7 +131,8 @@ def account_usage(db: Session) -> dict:
             reserved[key] = reserved.get(key, 0) + int(held or 0)
         else:
             used[key], reserved[key] = int(consumed or 0), int(held or 0)
-    used["brands"] = db.scalar(select(func.count()).select_from(Brand).where(Brand.account_id == account))
+    used["brands"] = db.scalar(select(func.count()).select_from(Brand).where(
+        Brand.account_id == account, Brand.deleted_at.is_(None)))
     limits = dict(policy.limits) if policy else {}
     schedules = limits.pop("schedule_intervals", {})
     extra = {}
@@ -206,6 +220,8 @@ def reserve(db: Session, metric: str, amount: int, *, brand_id: UUID | None = No
         raise ValueError("Invalid usage reservation")
     account = _account(db)
     if account is None and not get_settings().require_account_policy:
+        if isinstance(db, Session):
+            require_active(db, brand_id)
         return Reservation(db, None, amount)
     if account is None:
         raise BudgetExceeded("An account is required to authorize work.")
@@ -215,6 +231,10 @@ def reserve(db: Session, metric: str, amount: int, *, brand_id: UUID | None = No
         # concurrent API calls, different brands and workers on different queues.
         lock_account(ledger, metric if metric in ("storage_bytes", "jobs") else CREDIT_METRIC)
         policy = require_active(ledger, brand_id)
+        # A rapid restore must not restart a cancelled job between provider calls.
+        if job_id is not None and ledger.scalar(select(CollectionJob.cancel_requested).where(
+                CollectionJob.id == job_id)):
+            raise BudgetExceeded("Job cancelled.")
         rate = rate_for(policy.limits, metric, operation) if policy else None
         if policy:
             amount = check_capacity(ledger, policy, metric, amount, operation=operation, up_to=up_to)

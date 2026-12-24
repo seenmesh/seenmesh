@@ -583,6 +583,10 @@ def revenue_model(f: dict[str, Any], econ: dict[str, Any]) -> dict[str, Any]:
 
 
 # ----------------------------------------------------------------------- entry point
+class ScorecardBrandNotFound(ValueError):
+    """The brand disappeared while its scorecard was being calculated."""
+
+
 def build_scorecard(db: Session, brand: Brand) -> dict[str, Any]:
     captured_at = datetime.now(UTC)
     econ = {**DEFAULT_ECONOMICS, **((brand.settings or {}).get("economics") or {})}
@@ -664,6 +668,11 @@ def _record_snapshot(db: Session, brand_id: uuid.UUID, captured_at: datetime, ov
     values = {"overall": overall, "scores": {r["key"]: r["score"] for r in results},
               "coverage": {r["key"]: r["coverage"] for r in results}, "components": components,
               "revenue_run_rate": run_rate, "captured_at": captured_at}
+    # Recheck the database after the calculation, bypassing the session's cached Brand.
+    # FOR SHARE blocks both a deleted_at update and a hard delete until the upsert commits.
+    active_brand = select(Brand.id).where(Brand.id == brand_id, Brand.deleted_at.is_(None)).with_for_update(read=True)
+    if db.scalar(active_brand) is None:
+        raise ScorecardBrandNotFound("Brand not found")
     stmt = insert(ScorecardSnapshot).values(brand_id=brand_id, day=captured_at.date(), **values)
     db.execute(stmt.on_conflict_do_update(
         index_elements=[ScorecardSnapshot.brand_id, ScorecardSnapshot.day],

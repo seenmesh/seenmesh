@@ -30,13 +30,15 @@ _EXPIRED = text("""
            min(coalesce(a.brand_id::text, 'global')) AS brand,
            min(a.sha256) AS digest, min(a.size_bytes) AS size
     FROM raw_artifacts a
+    LEFT JOIN brands b ON b.id = a.brand_id
     LEFT JOIN collection_jobs j ON j.id = a.job_id
     LEFT JOIN snapshots s ON s.artifact_id = a.id
     WHERE NOT (a.meta ? 'payload_deleted_at')
     GROUP BY a.storage_path
     HAVING count(DISTINCT (a.brand_id, a.kind, a.sha256, a.size_bytes)) = 1
        AND bool_and(
-           (a.job_id IS NULL OR j.status IN ('succeeded', 'failed', 'cancelled')) IS TRUE
+           (a.brand_id IS NULL OR (b.id IS NOT NULL AND b.deleted_at IS NULL))
+           AND (a.job_id IS NULL OR j.status IN ('succeeded', 'failed', 'cancelled')) IS TRUE
            AND CASE
                WHEN a.kind IN ('ga4_runreport', 'searchanalytics') THEN a.created_at < :reports
                WHEN a.kind = 'crawl' THEN a.created_at < :crawls

@@ -51,7 +51,7 @@ def validate_target(db, brand_id, task_type, params):
 
 
 def check_schedule(db, brand_id, task, params, interval, *, editing_id=None, saving=False):
-    policy = require_active(db, brand_id)
+    policy = require_active(db, brand_id, lock_brand=saving)
     if policy is None:
         return
     if interval not in policy.limits["schedule_intervals"].get(task, []):
@@ -71,7 +71,7 @@ def check_schedule(db, brand_id, task, params, interval, *, editing_id=None, sav
 
 
 def check_job(db, brand_id, task, params, *, dispatch=False):
-    policy = require_active(db, brand_id)
+    policy = require_active(db, brand_id, lock_brand=not dispatch)
     if policy is None:
         return None
     validate_target(db, brand_id, task, params)
@@ -128,12 +128,10 @@ def skip_unavailable(db, schedule):
     """Coalesce missed runs and avoid charging for integrations that have never been connected."""
     from app.services.job_catalog import build_catalog
     from app.models import Brand
-    from app.services.policy import get_policy
 
-    policy = get_policy(db)
+    policy = check_schedule(db, schedule.brand_id, schedule.task_type, schedule.params, schedule.interval_minutes)
     if policy is None:
         return False
-    check_schedule(db, schedule.brand_id, schedule.task_type, schedule.params, schedule.interval_minutes)
     if schedule.task_type in {"sync_analytics", "sync_search_console", "sync_bing_webmaster",
                               "run_ai_visibility", "monitor_brand_mentions", "sync_backlinks",
                               "sync_rankings", "sync_keyword_metrics"}:

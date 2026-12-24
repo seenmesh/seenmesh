@@ -1,5 +1,5 @@
 import { cloudPage } from "@/lib/workspace";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import { api, type Competitor, type Domain, type Brand } from "@/lib/api";
 import { useAppStore } from "@/store/app";
@@ -8,6 +8,32 @@ export function useBrands() {
   const token = useAppStore((s) => s.token);
   const accountId = useAppStore(s => s.accountId);
   return useQuery({ enabled: !cloudPage, queryKey: ["brands", token, accountId], queryFn: () => api.get<Brand[]>("/brands") });
+}
+
+export const deletionNotice = "Jobs pause immediately. You can restore brands from Recently deleted for 7 days. After that, their reports and settings are permanently removed.";
+
+export function confirmBrandDeletion(brands: Brand[]) {
+  const subject = brands.length === 1 ? `“${brands[0].brand_name || brands[0].name}”` : `${brands.length} selected brands`;
+  return `Delete ${subject}?\n\n${deletionNotice}`;
+}
+
+export function refreshBrandLists(qc: QueryClient) {
+  return Promise.all(["brands", "deleted-brands", "account-usage", "property-bindings"].map(key =>
+    qc.invalidateQueries({ queryKey: [key] })));
+}
+
+export function useDeleteBrand(onDeleted: (brand: Brand) => void) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (brand: Brand) => api.delete(`/brands/${brand.id}`),
+    onSuccess: async (_, brand) => {
+      const store = useAppStore.getState();
+      if (store.brandId === brand.id) store.setBrandId(null);
+      // Leave Settings before refreshing the active list, which guards the current route.
+      onDeleted(brand);
+      await refreshBrandLists(qc);
+    },
+  });
 }
 
 export function useBrandId(): string {

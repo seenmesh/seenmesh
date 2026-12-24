@@ -146,7 +146,7 @@ def member_role(db: Session, brand_id: uuid.UUID, user_id: uuid.UUID) -> str | N
 
 
 def visible_brands(db: Session, principal: Principal) -> list[Brand]:
-    stmt = select(Brand).order_by(Brand.created_at)
+    stmt = select(Brand).where(Brand.deleted_at.is_(None)).order_by(Brand.created_at)
     if principal.is_admin:
         return list(db.scalars(stmt).all())
     ids = db.scalars(select(BrandMember.brand_id).where(BrandMember.user_id == principal.id)).all()
@@ -156,7 +156,7 @@ def visible_brands(db: Session, principal: Principal) -> list[Brand]:
 def get_brand(brand_id: uuid.UUID, db: Session = Depends(get_db),
                 principal: Principal = Depends(get_principal)) -> Brand:
     brand = db.get(Brand, brand_id)
-    if brand is None:
+    if brand is None or brand.deleted_at is not None:
         raise HTTPException(404, "Brand not found")
     if principal.is_admin or (principal.id and member_role(db, brand.id, principal.id)):
         return brand

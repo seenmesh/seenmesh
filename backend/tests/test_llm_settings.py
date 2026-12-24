@@ -30,6 +30,10 @@ def test_model_choices_round_trip_and_execute_only_selected_models(monkeypatch):
         try:
             with Session(sql, join_transaction_mode="create_savepoint", expire_on_commit=False) as db:
                 account = db.info["account_id"] = uuid.uuid4()
+                # The brand is visible only inside this test's outer transaction.
+                # Keep the independent usage checks and their writes in it too.
+                monkeypatch.setattr("app.services.policy._independent", lambda source: Session(
+                    sql, join_transaction_mode="create_savepoint", info=source.info))
                 brand = Brand(account_id=account, name="Test", brand_name="Test", slug=uuid.uuid4().hex)
                 conn = ProviderConnection(account_id=account, category="ai", provider_key="openai",
                                           display_name="OpenAI", config={"model": "legacy", "use_for_analysis": True})

@@ -49,7 +49,9 @@ def notify_brand(db: Session, brand_id: uuid.UUID, *, roles: tuple[str, ...] = (
         if brand and not link.startswith(f"/brand/{brand.slug}/"):
             link = link.removeprefix(f"/{brand.slug}") if link.startswith(f"/{brand.slug}/") else link
             kwargs["link"] = f"/brand/{brand.slug}{'/overview' if link == '/' else link}"
-    account = db.scalar(select(Brand.account_id).where(Brand.id == brand_id))
+    account = db.scalar(select(Brand.account_id).where(Brand.id == brand_id, Brand.deleted_at.is_(None)))
+    if account is None:
+        return 0
     members = select(BrandMember.user_id).where(BrandMember.brand_id == brand_id, BrandMember.role.in_(roles))
     allowed = User.id.in_(members)
     if admins:
@@ -91,7 +93,11 @@ def send_email(to: str, subject: str, text: str, html: str | None = None) -> Non
 def flush_email_queue(db: Session, limit: int = 100) -> dict[str, int]:
     """Send any notifications marked email_pending. Called by the worker; a no-op when SMTP is not configured."""
     s = get_settings()
-    pending = db.scalars(select(Notification).where(Notification.email_pending.is_(True)).limit(limit)).all()
+    active = select(Brand.id).where(Brand.deleted_at.is_(None))
+    pending = db.scalars(select(Notification).where(
+        Notification.email_pending.is_(True),
+        or_(Notification.brand_id.is_(None), Notification.brand_id.in_(active)),
+    ).limit(limit)).all()
     if not pending:
         return {"sent": 0, "skipped": 0, "failed": 0}
     if not s.email_enabled:

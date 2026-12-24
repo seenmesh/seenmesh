@@ -13,12 +13,14 @@ def _limit_to_account(state):
         return
     brands = Brand.__table__
     owned = select(brands.c.id).where(brands.c.account_id == account).correlate(None)
+    active = owned.where(brands.c.deleted_at.is_(None))
     options = [
         with_loader_criteria(model, model.account_id == account, include_aliases=True)
         for model in (Brand, ProviderConnection)
     ]
     for model in (Domain, CrawlRun, CollectionJob, Notification):
-        condition = model.brand_id.in_(owned)
+        # Workers still need to finish cancellation and reap jobs for removed brands.
+        condition = model.brand_id.in_(owned if model is CollectionJob else active)
         if model is Domain and state.session.info.get("job_brand_id"):
             condition = model.brand_id == state.session.info["job_brand_id"]
         elif model in (CollectionJob, Notification) and (account == INITIAL_ACCOUNT or state.session.info.get("tenant_id") == account):

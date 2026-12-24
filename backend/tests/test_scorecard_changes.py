@@ -4,8 +4,10 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import select
 
+from app.api.routes.scorecard import scorecard
 from app.core.db import get_engine, session_scope
 from app.intelligence.scorecard import Component, Index, _record_snapshot, monetization
 from app.intelligence.scorecard_changes import _blocker_events, _completions, _measured_components, scorecard_changes
@@ -70,6 +72,31 @@ def test_scoped_search_metrics_require_a_matching_query_cohort_in_both_snapshots
     assert not _measured_components(clicks, set(facts), facts, facts)
     clicks["details"]["matched_keywords"] = ["buy online"]
     assert _measured_components(clicks, set(facts), facts, facts) == {"nonbrand_search"}
+
+
+@pytest.mark.skipif(os.environ.get("RUN_DB_TESTS") != "1", reason="requires test PostgreSQL")
+@pytest.mark.parametrize("soft_delete", [True, False], ids=["archived", "purged"])
+def test_scorecard_request_with_a_stale_brand_returns_404(soft_delete):
+    engine = get_engine()
+    Base.metadata.create_all(engine)
+    brand_id = uuid4()
+    try:
+        with session_scope() as request:
+            brand = Brand(id=brand_id, name="Stale", brand_name="Stale", slug=str(brand_id))
+            request.add(brand)
+            request.commit()
+            # A second request deletes the brand after get_brand returned a cached instance.
+            with engine.begin() as other:
+                table = Brand.__table__
+                change = table.update().values(deleted_at=datetime.now(UTC)) if soft_delete else table.delete()
+                other.execute(change.where(table.c.id == brand_id))
+            with pytest.raises(HTTPException) as error:
+                scorecard(brand, request)
+            assert error.value.status_code == 404
+            assert request.scalar(select(ScorecardSnapshot.id).where(ScorecardSnapshot.brand_id == brand_id)) is None
+    finally:
+        with engine.begin() as other:
+            other.execute(Brand.__table__.delete().where(Brand.id == brand_id))
 
 
 @pytest.mark.skipif(os.environ.get("RUN_DB_TESTS") != "1", reason="requires test PostgreSQL")

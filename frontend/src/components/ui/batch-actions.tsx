@@ -7,7 +7,7 @@ export interface BatchAction<T> {
   label: string;
   run: (row: T) => Promise<unknown>;
   allowed?: (row: T) => boolean;
-  confirm?: boolean;
+  confirm?: boolean | ((items: T[]) => string);
 }
 
 export function BatchActions<T>({ rows, actions = [], onExport, exportLabel = "Export selected" }: {
@@ -23,7 +23,10 @@ export function BatchActions<T>({ rows, actions = [], onExport, exportLabel = "E
   const eligible = action && items.every(row => !action.allowed || action.allowed(row));
   const apply = async () => {
     if (!eligible || busy || !items.length) return;
-    if (action.confirm && !window.confirm(`${action.label} for ${items.length} selected items?`)) return;
+    if (action.confirm) {
+      const prompt = typeof action.confirm === "function" ? action.confirm(items) : `${action.label} for ${items.length} selected items?`;
+      if (!window.confirm(prompt)) return;
+    }
     setBusy(true);
     setError("");
     const failed = new Set<string>();

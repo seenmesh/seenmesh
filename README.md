@@ -212,6 +212,21 @@ Run `python -m pytest -q tests/test_account_policy.py` with `RUN_DB_TESTS=1` aga
 * Migrations run automatically on start (`migrate` service). To create a new migration after changing models:
   `docker compose run --rm -v "$PWD/backend:/app" -u root migrate alembic revision --autogenerate -m "describe change"`.
 
+### Deleting and restoring brands
+
+Account admins and brand owners can delete a brand from Settings or select several on the Brands page.
+Under **Brands → Recently deleted**, they have **7 days** to restore each brand. The list shows the deadline in
+the browser's time zone. A deleted brand releases its monitoring slot immediately. Restoring brings reports
+back even when the plan is full. In that case, monitoring stays paused until a slot opens.
+
+Deletion cancels queued work, requests cancellation of running work and blocks new jobs. An external request
+already in progress may finish. Restoring a brand resumes its enabled schedules at the next future run.
+Missed runs and cancelled jobs are skipped. Previously disabled schedules stay disabled.
+
+While a brand is recoverable, its remaining raw files are exempt from routine cleanup. The general worker
+checks every 15 minutes for expired brands and removes their records and files once running jobs have stopped.
+The account's usage history and separately retained backups follow their own retention rules.
+
 ### Raw file retention
 
 The general worker runs cleanup daily at **00:30 UTC** in self-hosted installations and for each active

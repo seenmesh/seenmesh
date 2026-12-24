@@ -66,7 +66,7 @@ def _stream(brand_id, question, history, turn_id, attempt, conversation_id, page
         yield frame({"type": "start", "conversation_id": str(conversation_id)})
         with get_sessionmaker()(info={"tenant_id": tenant_id}) as db:
             brand = db.get(Brand, brand_id)
-            if brand is None:
+            if brand is None or brand.deleted_at is not None:
                 raise ValueError("Brand unavailable")
             db.info["account_id"] = brand.account_id
             for event in question_events(db, brand, question, history, page_context):

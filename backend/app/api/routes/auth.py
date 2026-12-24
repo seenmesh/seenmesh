@@ -363,7 +363,8 @@ def create_user(body: UserCreate, db: Session = Depends(get_db), principal: Prin
             raise HTTPException(400, "Each brand can only be assigned once")
         assignments[assignment.brand_id] = assignment.role
     for pid in assignments:
-        if db.get(Brand, pid) is None:
+        brand = db.get(Brand, pid)
+        if brand is None or brand.deleted_at is not None:
             raise HTTPException(404, "Brand not found")
     account = principal.account_id or INITIAL_ACCOUNT
     user = db.scalar(select(User).where(func.lower(User.email) == body.email.lower()))

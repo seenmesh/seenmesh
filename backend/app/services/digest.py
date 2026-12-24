@@ -87,7 +87,8 @@ def digest_text(brand: Brand, d: dict[str, Any]) -> str:
 
 
 def send_weekly_digests(db: Session) -> dict[str, int]:
-    brands = db.scalars(select(Brand)).all()
+    from app.services.policy import get_policy, monitored_brand_ids
+    brands = db.scalars(select(Brand).where(Brand.id.in_(monitored_brand_ids(get_policy(db))))).all()
     sent = 0
     for p in brands:
         if (p.settings or {}).get("digest_enabled") is False:

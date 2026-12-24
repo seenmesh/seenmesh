@@ -16,7 +16,14 @@ const activities: [CreditActivity, string, string][] = [
   ["provider_requests", "Data lookups and page checks", "request"],
 ];
 
+function brandCounts(data: AccountUsage) {
+  const total = data.used.brands ?? 0;
+  const active = data.enabled ? Math.min(total, data.limits.brands ?? total) : 0;
+  return { active, paused: total - active };
+}
+
 function CreditUsage({ data, limit }: { data: AccountUsage; limit: number }) {
+  const brands = brandCounts(data);
   const used = data.used.credits ?? 0;
   const reserved = data.reserved.credits ?? 0;
   const available = remaining(data, "credits");
@@ -51,7 +58,9 @@ function CreditUsage({ data, limit }: { data: AccountUsage; limit: number }) {
       </dl>
     </section>}
     <div className="flex justify-between gap-4 border-t pt-4">
-      <span>Active brands</span><span className="tabular-nums">{data.used.brands ?? 0} of {data.limits.brands}</span>
+      <span>Active brands</span><span className="tabular-nums">{brands.active} of {data.limits.brands}
+        {brands.paused > 0 && <span className="text-muted-foreground"> · {brands.paused} paused</span>}
+      </span>
     </div>
     {rates && <details className="border-t pt-3">
       <summary className="cursor-pointer font-medium text-primary">How much does each action cost?</summary>
@@ -92,10 +101,11 @@ export function AccountUsageCard() {
 
 function UsageDetails({ data }: { data: AccountUsage }) {
   const { limits } = data;
+  const brands = brandCounts(data);
   return <>
     <dl className="divide-y">
       {(Object.keys(usageLabels) as Meter[]).map(key => {
-        const used = data.used[key] ?? 0;
+        const used = key === "brands" ? brands.active : data.used[key] ?? 0;
         const reserved = data.reserved[key] ?? 0;
         const limit = limits[key];
         const available = remaining(data, key);
@@ -106,6 +116,7 @@ function UsageDetails({ data }: { data: AccountUsage }) {
             <dt className="font-medium">{usageLabels[key]}</dt>
             <dd className="tabular-nums">
               {amount(key, used)}{limit != null && <> of {amount(key, limit)}</>}
+              {key === "brands" && brands.paused > 0 && <span className="text-muted-foreground"> · {brands.paused} paused</span>}
               {reserved > 0 && <span className="text-muted-foreground"> · {amount(key, reserved)} reserved</span>}
             </dd>
           </div>

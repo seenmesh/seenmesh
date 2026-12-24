@@ -3,13 +3,13 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_editable_brand, get_brand
 from app.core.db import get_db
-from app.intelligence.scorecard import DEFAULT_ECONOMICS, build_scorecard
+from app.intelligence.scorecard import DEFAULT_ECONOMICS, ScorecardBrandNotFound, build_scorecard
 from app.intelligence.scorecard_changes import scorecard_changes
 from app.models import Brand
 
@@ -28,7 +28,10 @@ class EconomicsIn(BaseModel):
 
 @router.get("")
 def scorecard(brand: Brand = Depends(get_brand), db: Session = Depends(get_db)) -> dict[str, Any]:
-    return build_scorecard(db, brand)
+    try:
+        return build_scorecard(db, brand)
+    except ScorecardBrandNotFound as exc:
+        raise HTTPException(404, str(exc)) from None
 
 
 @router.get("/changes")

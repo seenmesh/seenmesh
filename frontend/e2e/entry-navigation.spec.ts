@@ -12,6 +12,9 @@ const member = (role: string) => ({ user_id: person.id, name: person.name, email
 
 async function mockApp(page: Page, options: { empty?: boolean; viewer?: boolean; owner?: boolean; role?: "owner" | "editor" | "viewer"; active?: number } = {}) {
   let brands = options.empty ? [] : [{ ...mockreal, logo_version: null as string | null }, { ...hirelala, logo_version: null as string | null }];
+  const deletedBrands: typeof brands = [];
+  const deletedAt = new Date();
+  const purgeAt = new Date(deletedAt.getTime() + 7 * 86400_000);
   const feedsByBrand = new Map<string, { feeds: string[]; google_news: boolean }>();
   let logoVersion = 0;
   let displayName = "Test account";
@@ -52,6 +55,20 @@ async function mockApp(page: Page, options: { empty?: boolean; viewer?: boolean;
         brands = [...brands, created];
         data = created;
       } else data = request.headers()["x-auth-token"] === "viewer-token" ? brands.filter((p) => p.id === hirelala.id) : brands;
+    } else if (path === "/brands/deleted") {
+      data = deletedBrands.map(({ id, name, brand_name }) => ({
+        id, name, brand_name, deleted_at: deletedAt.toISOString(), purge_at: purgeAt.toISOString(),
+      }));
+    } else if (method === "DELETE" && /^\/brands\/[^/]+$/.test(path)) {
+      const id = path.split("/")[2];
+      deletedBrands.push(...brands.filter(b => b.id === id));
+      brands = brands.filter(b => b.id !== id);
+      return route.fulfill({ status: 204 });
+    } else if (method === "POST" && /^\/brands\/[^/]+\/restore$/.test(path)) {
+      const index = deletedBrands.findIndex(b => b.id === path.split("/")[2]);
+      if (index < 0) return route.fulfill({ status: 404, json: { detail: "Brand not found" } });
+      brands.push(...deletedBrands.splice(index, 1));
+      return route.fulfill({ status: 204 });
     } else if (path.endsWith("/rss")) {
       const brand = brands.find(p => path.includes(p.id))!;
       if (method === "PUT") feedsByBrand.set(brand.id, body);
@@ -107,7 +124,7 @@ test("entry pages remain available with no brands", async ({ page }, testInfo) =
   const checks = page.getByText("AI visibility checks", { exact: true }).locator("..");
   await expect(checks.locator("dd")).toHaveText("37");
   await expect(page.getByRole("link", { name: "Billing" })).toHaveCount(0);
-  expect(requests.filter((r) => r.path.startsWith("/brands/"))).toEqual([]);
+  expect(requests.filter((r) => r.path.startsWith("/brands/") && r.path !== "/brands/deleted")).toEqual([]);
 });
 
 test("a brand token budget is preserved until an explicit zero removes it", async ({ page }) => {
@@ -1055,7 +1072,39 @@ test("Run button shows the active count", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Running (27)", exact: true })).toBeVisible();
 });
 
-test("batch brand deletion retries only failed selections", async ({ page }) => {
+test("brand settings supports cancelling, retrying and restoring a deletion", async ({ page }) => {
+  const requests = await mockApp(page, { owner: true });
+  await page.goto("/brand/mockreal/settings");
+  const remove = page.getByRole("button", { name: "Delete brand", exact: true });
+  let prompt = "";
+  page.once("dialog", async dialog => { prompt = dialog.message(); await dialog.dismiss(); });
+  await remove.click();
+  expect(prompt).toContain("MockReal");
+  expect(prompt).toContain("Jobs pause immediately");
+  expect(prompt).toContain("7 days");
+  expect(requests.some(r => r.method === "DELETE")).toBe(false);
+  await page.route("**/api/brands/mockreal-id", route => route.fulfill({ status: 503, json: { detail: "Please retry deletion." } }), { times: 1 });
+  page.on("dialog", dialog => dialog.accept());
+  await remove.click();
+  await expect(page.getByRole("alert")).toContainText("Please retry deletion.");
+  await expect(page).toHaveURL(/\/brand\/mockreal\/settings$/);
+  await remove.click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("link", { name: "Open MockReal" })).toHaveCount(0);
+  const recent = page.getByRole("region", { name: "Recently deleted" });
+  await expect(recent.getByText(/Jobs are paused/)).toBeVisible();
+  await expect(recent.locator("time")).toHaveAttribute("datetime", /Z$/);
+  const restore = recent.getByRole("button", { name: "Restore MockReal" });
+  await page.route("**/api/brands/mockreal-id/restore", route => route.fulfill({ status: 409, json: { detail: "Active brand limit reached." } }), { times: 1 });
+  await restore.click();
+  await expect(page.getByRole("alert")).toContainText("Active brand limit reached.");
+  await restore.click();
+  await expect(page.getByText("MockReal restored.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open MockReal" })).toBeVisible();
+  await expect(recent).toHaveCount(0);
+});
+
+test("batch brand deletion retries only failed selections and restores the last brand", async ({ page }) => {
   await mockApp(page);
   const deleted: string[] = [];
   await page.route("**/api/brands/*-id", async route => {
@@ -1064,16 +1113,27 @@ test("batch brand deletion retries only failed selections", async ({ page }) => 
     deleted.push(id);
     if (id === hirelala.id && deleted.length === 2) {
       await route.fulfill({ status: 503, json: { detail: "Try again" } });
-    } else await route.fulfill({ status: 204 });
+    } else await route.fallback();
   });
   await page.goto("/");
   await page.getByRole("checkbox", { name: "Select all matching rows" }).check();
-  page.on("dialog", dialog => dialog.accept());
-  await page.getByRole("button", { name: "Delete brands and their data" }).click();
+  const prompts: string[] = [];
+  page.on("dialog", async dialog => { prompts.push(dialog.message()); await dialog.accept(); });
+  const remove = page.getByRole("button", { name: "Delete selected brands" });
+  await remove.click();
   await expect(page.getByRole("alert")).toContainText("1 failed");
-  await page.getByRole("button", { name: "Delete brands and their data" }).click();
-  await expect(page.getByRole("button", { name: "Delete brands and their data" })).toHaveCount(0);
+  expect(prompts[0]).toContain("2 selected brands");
+  expect(prompts[0]).toContain("7 days");
+  await expect(page.getByRole("button", { name: "Restore MockReal" })).toBeVisible();
+  await remove.click();
+  await expect(remove).toHaveCount(0);
   expect(deleted).toEqual([mockreal.id, hirelala.id, hirelala.id]);
+  await expect(page.getByText("No active brands")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Recently deleted" }).getByRole("button")).toHaveCount(2);
+  await page.reload();
+  await page.getByRole("button", { name: "Restore Hirelala" }).click();
+  await expect(page.getByRole("link", { name: "Open Hirelala" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Restore MockReal" })).toBeVisible();
 });
 
 test("team batch selection excludes the current account from deletion and exports a subset", async ({ page }) => {
