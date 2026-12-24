@@ -10,6 +10,27 @@ export function useBrands() {
   return useQuery({ enabled: !cloudPage, queryKey: ["brands", token, accountId], queryFn: () => api.get<Brand[]>("/brands") });
 }
 
+export const recentlyDeletedPath = "/brands/recently-deleted";
+
+export interface DeletedBrand {
+  id: string;
+  name: string;
+  brand_name: string;
+  deleted_at: string;
+  purge_at: string;
+}
+
+export function useDeletedBrands(enabled = true) {
+  const token = useAppStore(s => s.token);
+  const accountId = useAppStore(s => s.accountId);
+  return useQuery({
+    enabled,
+    queryKey: ["deleted-brands", token, accountId],
+    queryFn: () => api.get<DeletedBrand[]>("/brands/deleted"),
+    refetchOnWindowFocus: true,
+  });
+}
+
 export const deletionNotice = "Jobs pause immediately. You can restore brands from Recently deleted for 7 days. After that, their reports and settings are permanently removed.";
 
 export function confirmBrandDeletion(brands: Brand[]) {

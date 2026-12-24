@@ -7,6 +7,7 @@ import { useAppStore } from "@/store/app";
 import { ChangePassword, Login } from "@/pages/Login";
 import { TeamPage } from "@/pages/Team";
 import { BrandsPage } from "@/pages/Brands";
+import { RecentlyDeletedBrandsPage } from "@/pages/RecentlyDeletedBrands";
 import { Setup } from "@/pages/Setup";
 import { Overview } from "@/pages/Overview";
 import { PlanPage, PlanItemPage } from "@/pages/Plan";
@@ -22,7 +23,7 @@ import { JobsPage } from "@/pages/Jobs";
 import { accountPages, EditionAccountPage } from "@/edition";
 import { NotificationsPage } from "@/pages/Notifications";
 import { ProfilePage } from "@/pages/Profile";
-import { useBrandPath, useBrands } from "@/hooks/useBrand";
+import { recentlyDeletedPath, useBrandPath, useBrands } from "@/hooks/useBrand";
 import { useBrandAccess } from "@/hooks/useBrandAccess";
 import { EmptyState, Loading } from "@/components/ui/misc";
 import { useEffect, useState } from "react";
@@ -93,6 +94,7 @@ function Gate() {
     <Routes>
       <Route element={<AppShell entry />}>
         <Route index element={<BrandsPage />} />
+        <Route path={recentlyDeletedPath} element={<RecentlyDeletedBrandsPage />} />
         <Route path="/signup" element={<Navigate to="/" replace />} />
         <Route path="/team" element={<TeamPage />} />
         <Route element={<AccountAdminOnly />}>

@@ -155,5 +155,5 @@ def test_directory_accepts_only_local_dashboard_return_paths():
                   "/api/health", "/login"):
         assert local_target(value) == "/"
         assert google_target(value) == "/"
-    path = "/brand/shop/overview?tab=metrics#clicks"
-    assert local_target(path) == google_target(path) == path
+    for path in ("/brand/shop/overview?tab=metrics#clicks", "/brands/recently-deleted", "/#recently-deleted"):
+        assert local_target(path) == google_target(path) == path

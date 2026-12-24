@@ -215,7 +215,8 @@ Run `python -m pytest -q tests/test_account_policy.py` with `RUN_DB_TESTS=1` aga
 ### Deleting and restoring brands
 
 Account admins and brand owners can delete a brand from Settings or select several on the Brands page.
-Under **Brands → Recently deleted**, they have **7 days** to restore each brand. The list shows the deadline in
+Select **Recently deleted** next to **Add** on the Brands page to review and restore deleted brands.
+Each brand can be restored for **7 days**. The list shows the deadline in
 the browser's time zone. A deleted brand releases its monitoring slot immediately. Restoring brings reports
 back even when the plan is full. In that case, monitoring stays paused until a slot opens.
 

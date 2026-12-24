@@ -116,7 +116,10 @@ test("entry pages remain available with no brands", async ({ page }, testInfo) =
   await page.screenshot({ path: testInfo.outputPath("empty.png") });
   await expect(page.getByText("No brands yet")).toBeVisible();
   await expect(page.locator("aside nav").getByRole("link")).toHaveText(["Brands", "Integrations", "Team", "Account"]);
-  await expect(page.getByRole("button", { name: "Add" })).toBeVisible();
+  const add = page.getByRole("button", { name: "Add", exact: true });
+  await expect(add).toBeVisible();
+  await add.press("Tab");
+  await expect(page.getByRole("link", { name: "Recently deleted", exact: true })).toBeFocused();
   await page.getByRole("link", { name: "Team", exact: true }).click();
   await expect(page.getByRole("heading", { name: /^Team/ })).toBeVisible();
   await page.getByRole("link", { name: "Account", exact: true }).click();
@@ -1072,6 +1075,22 @@ test("Run button shows the active count", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Running (27)", exact: true })).toBeVisible();
 });
 
+test("Recently deleted opens directly and redirects old bookmarks to the empty list", async ({ page }) => {
+  await mockApp(page, { viewer: true });
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Recently deleted", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add", exact: true })).toHaveCount(0);
+  for (const path of ["/brands/recently-deleted", "/#recently-deleted"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/brands\/recently-deleted$/);
+    await expect(page.getByRole("heading", { name: "Recently deleted", level: 1 })).toBeVisible();
+    await expect(page.getByText("No recently deleted brands", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Restore / })).toHaveCount(0);
+    await page.getByRole("link", { name: "Back to brands" }).click();
+    await expect(page).toHaveURL(/\/$/);
+  }
+});
+
 test("brand settings supports cancelling, retrying and restoring a deletion", async ({ page }) => {
   const requests = await mockApp(page, { owner: true });
   await page.goto("/brand/mockreal/settings");
@@ -1091,17 +1110,27 @@ test("brand settings supports cancelling, retrying and restoring a deletion", as
   await remove.click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("link", { name: "Open MockReal" })).toHaveCount(0);
-  const recent = page.getByRole("region", { name: "Recently deleted" });
-  await expect(recent.getByText(/Jobs are paused/)).toBeVisible();
-  await expect(recent.locator("time")).toHaveAttribute("datetime", /Z$/);
-  const restore = recent.getByRole("button", { name: "Restore MockReal" });
+  const status = page.getByRole("status").filter({ hasText: "MockReal moved to Recently deleted" });
+  await expect(status).toBeVisible();
+  await expect(status.getByRole("link")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Restore / })).toHaveCount(0);
+  await page.getByRole("link", { name: "Recently deleted", exact: true }).click();
+  await expect(page).toHaveURL(/\/brands\/recently-deleted$/);
+  await expect(page.getByText(/Jobs are paused/)).toBeVisible();
+  const dates = page.locator("main time");
+  await expect(dates).toHaveCount(2);
+  const times = await dates.evaluateAll(nodes => nodes.map(node => Date.parse(node.getAttribute("datetime")!)));
+  expect(times[1] - times[0]).toBe(7 * 86400_000);
+  const restore = page.getByRole("button", { name: "Restore MockReal" });
   await page.route("**/api/brands/mockreal-id/restore", route => route.fulfill({ status: 409, json: { detail: "Active brand limit reached." } }), { times: 1 });
   await restore.click();
   await expect(page.getByRole("alert")).toContainText("Active brand limit reached.");
   await restore.click();
-  await expect(page.getByText("MockReal restored.")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "MockReal restored." })).toBeVisible();
+  await expect(page).toHaveURL(/\/brands\/recently-deleted$/);
+  await expect(page.getByText("No recently deleted brands", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Back to brands" }).click();
   await expect(page.getByRole("link", { name: "Open MockReal" })).toBeVisible();
-  await expect(recent).toHaveCount(0);
 });
 
 test("batch brand deletion retries only failed selections and restores the last brand", async ({ page }) => {
@@ -1116,6 +1145,9 @@ test("batch brand deletion retries only failed selections and restores the last 
     } else await route.fallback();
   });
   await page.goto("/");
+  await page.getByRole("button", { name: "Add", exact: true }).press("Tab");
+  const recent = page.getByRole("link", { name: "Recently deleted", exact: true });
+  await expect(recent).toBeFocused();
   await page.getByRole("checkbox", { name: "Select all matching rows" }).check();
   const prompts: string[] = [];
   page.on("dialog", async dialog => { prompts.push(dialog.message()); await dialog.accept(); });
@@ -1124,16 +1156,22 @@ test("batch brand deletion retries only failed selections and restores the last 
   await expect(page.getByRole("alert")).toContainText("1 failed");
   expect(prompts[0]).toContain("2 selected brands");
   expect(prompts[0]).toContain("7 days");
-  await expect(page.getByRole("button", { name: "Restore MockReal" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Restore MockReal" })).toHaveCount(0);
   await remove.click();
   await expect(remove).toHaveCount(0);
   expect(deleted).toEqual([mockreal.id, hirelala.id, hirelala.id]);
   await expect(page.getByText("No active brands")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Recently deleted" }).getByRole("button")).toHaveCount(2);
+  await expect(page.getByRole("button", { name: /^Restore / })).toHaveCount(0);
+  await recent.click();
+  await expect(page).toHaveURL(/\/brands\/recently-deleted$/);
+  await expect(page.getByRole("button", { name: /^Restore / })).toHaveCount(2);
   await page.reload();
   await page.getByRole("button", { name: "Restore Hirelala" }).click();
-  await expect(page.getByRole("link", { name: "Open Hirelala" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Restore Hirelala" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Restore MockReal" })).toBeVisible();
+  await page.getByRole("link", { name: "Back to brands" }).click();
+  await expect(page.getByRole("link", { name: "Open Hirelala" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open MockReal" })).toHaveCount(0);
 });
 
 test("team batch selection excludes the current account from deletion and exports a subset", async ({ page }) => {
