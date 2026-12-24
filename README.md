@@ -50,8 +50,8 @@ useful, accessible content and normal SEO practices, without promising AI citati
 | Team | Accounts, per-brand membership (owner/editor/viewer) and checklist assignment | — |
 | Growth Plan | Add tasks, see which results SeenMesh can verify automatically, and record results for manual tasks. Landing page analytics and CSV import are available in Overview. | Search Console, Google Analytics 4, CSV import |
 
-Everything collected keeps its provenance: provider, model/version, locale, request config, timestamp, raw artifact on disk,
-normalized record and measurement type (first-party / observed / lab / field / estimated).
+SeenMesh keeps normalized records and their provenance, including the provider, model version, locale, request
+configuration, timestamp and measurement type. [Raw files have a separate retention schedule](#raw-file-retention).
 
 ## Upgrading an existing deployment
 
@@ -211,6 +211,28 @@ Run `python -m pytest -q tests/test_account_policy.py` with `RUN_DB_TESTS=1` aga
 * **Roadmap, phase status and known limitations**: [docs/ROADMAP.md](docs/ROADMAP.md).
 * Migrations run automatically on start (`migrate` service). To create a new migration after changing models:
   `docker compose run --rm -v "$PWD/backend:/app" -u root migrate alembic revision --autogenerate -m "describe change"`.
+
+### Raw file retention
+
+The general worker runs cleanup daily at **00:30 UTC** in self-hosted installations and for each active
+Cloud workspace. It uses the collection timestamps in PostgreSQL, so moving a volume does not reset the clock.
+
+| Raw file | Retention |
+| --- | --- |
+| Google Analytics 4 and Google Search Console responses | 7 days |
+| Website crawl results | 30 days |
+| AI answers and brand mention responses | 90 days |
+| Watched page HTML | Latest two observation times per brand and URL, including ties |
+
+Cleanup skips queued and running jobs, shared files with a retained reference, unregistered files and
+other artifact types. Reports, observations, usage entries and artifact metadata stay in PostgreSQL.
+The worker records removal in `raw_artifacts.meta.payload_deleted_at`. Backups have their own retention.
+
+Preview the next cleanup from the installation's Compose directory. Add `--apply` to run it immediately.
+
+```bash
+docker compose exec -T worker python -m app.services.artifact_retention
+```
 
 ## Security notes
 

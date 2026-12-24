@@ -21,6 +21,7 @@ from app.core.tenancy import worker_organization, workspace_ids, verify_shared_d
 from app.core.logging import configure_logging, get_logger
 from app.models import Schedule
 from app.queue import get_queue
+from app.services.artifact_retention import run_retention
 from app.services.providers import ProviderNotConfigured
 from app.services.policy import require_active
 from app.services.policy_jobs import skip_unavailable
@@ -200,6 +201,12 @@ def reap_stale_jobs() -> None:
             log.warning("jobs.reaped", count=n)
 
 
+def expire_artifacts() -> None:
+    result = run_retention(apply=True)
+    report = log.warning if result["errors"] or result["missing"] else log.info
+    report("artifacts.retention", organization=str(active_worker_org()), **result)
+
+
 def for_each_workspace(task):
     for org in workspace_ids():
         try:
@@ -224,6 +231,8 @@ def start_scheduler():
     # Listing destinations: mirror the GitHub dataset monthly (1st, 04:00 UTC). Only the default-queue worker runs
     # it so the crawler image does not duplicate the fetch; an initial sync runs at startup when the table is empty.
     if not (settings.worker_queue or "").strip() or settings.worker_queue == "default":
+        scheduler.add_job(for_each_workspace, args=[expire_artifacts], trigger="cron", hour=0, minute=30,
+                          id="artifact_retention", max_instances=1, coalesce=True, misfire_grace_time=3600)
         scheduler.add_job(for_each_workspace, args=[sync_listings], trigger="cron", day=1, hour=4, id="listings", max_instances=1)
         # Embeddings fill in over time because the free-tier model is daily-capped; retry the backfill hourly.
         scheduler.add_job(for_each_workspace, args=[backfill_target_embeddings], trigger="interval", hours=1, id="embed_backfill", max_instances=1)
