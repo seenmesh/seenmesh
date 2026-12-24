@@ -101,7 +101,7 @@ def google_login_start(db: Session = Depends(get_db)):
     return RedirectResponse(url=url, status_code=302)
 
 
-GOOGLE_LINK_COOKIE = "growos-google-link"
+GOOGLE_LINK_COOKIE = "seenmesh-google-link"
 GOOGLE_CALLBACK_PATH = "/api/auth/google/callback"
 
 

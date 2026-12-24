@@ -1,3 +1,4 @@
+import os
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -6,7 +7,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 pool = ConnectionPool(
-    conninfo="",
+    conninfo=os.environ.get("DIRECTORY_DATABASE_URL", ""),
     min_size=0,
     max_size=12,
     open=False,
@@ -16,7 +17,8 @@ pool = ConnectionPool(
 
 @contextmanager
 def connect():
-    # libpq reads PGHOST, PGDATABASE and the restricted console role from the environment.
+    if not os.environ.get("DIRECTORY_DATABASE_URL"):
+        raise RuntimeError("Directory access requires DIRECTORY_DATABASE_URL")
     pool.open()
     with pool.connection() as db:
         yield db
@@ -33,7 +35,7 @@ def install(db):
 
 
 def migrate():
-    with psycopg.connect() as db:
+    with psycopg.connect(os.environ["DIRECTORY_DATABASE_URL"]) as db:
         install(db)
 
 

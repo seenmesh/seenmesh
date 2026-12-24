@@ -30,7 +30,7 @@ def apply_workspace(session, transaction, connection):
     if get_settings().shared_cloud:
         org = session.info.get("tenant_id") or active_worker_org()
         if org:
-            connection.execute(text("SELECT set_config('growos.tenant', :id, true)"), {"id": str(org)})
+            connection.execute(text("SELECT set_config('seenmesh.tenant', :id, true)"), {"id": str(org)})
             session.info.update(tenant_id=org, account_id=org)
 
 
@@ -40,7 +40,7 @@ def bind_workspace(db, organization):
         raise RuntimeError("Cannot change organization within a database session")
     db.info.update(tenant_id=org, account_id=org)
     # Also handles a transaction opened by an earlier dependency.
-    db.execute(text("SELECT set_config('growos.tenant', :id, true)"), {"id": str(org)})
+    db.execute(text("SELECT set_config('seenmesh.tenant', :id, true)"), {"id": str(org)})
 
 
 def workspace_ids(queued=False, task_types=None):
@@ -49,11 +49,11 @@ def workspace_ids(queued=False, task_types=None):
         return [None]
     with get_engine().connect() as connection:
         if queued:
-            query = "SELECT id FROM growos_due_workspaces"
+            query = "SELECT id FROM seenmesh_due_workspaces"
             if task_types:
                 query += " WHERE task_type = ANY(:types)"
             return list(connection.scalars(text(query + " GROUP BY id ORDER BY random()"), {"types": task_types}))
-        return list(connection.scalars(text("SELECT id FROM growos_workspace_directory ORDER BY random()")))
+        return list(connection.scalars(text("SELECT id FROM seenmesh_workspace_directory ORDER BY random()")))
 
 
 def verify_shared_database():
@@ -64,7 +64,7 @@ def verify_shared_database():
     from app.models import Base
     with get_engine().connect() as conn:
         safe_role = conn.scalar(text(
-            "SELECT current_user='growos_runtime' AND NOT rolsuper AND NOT rolbypassrls "
+            "SELECT current_user='seenmesh_runtime' AND NOT rolsuper AND NOT rolbypassrls "
             "FROM pg_roles WHERE rolname=current_user"))
         protected = set(conn.scalars(text(
             "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "

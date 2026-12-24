@@ -1,7 +1,7 @@
 name: seenmesh
 
 x-backend-env: &backend-env
-  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-seenmesh}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-seenmesh}
+  DATABASE_URL: ${DATABASE_URL:?required}
   APP_SECRET_KEY: ${APP_SECRET_KEY:?set APP_SECRET_KEY in .env}
   APP_AUTH_TOKEN: ${APP_AUTH_TOKEN:-}
   APP_ENV: ${APP_ENV:-production}
@@ -41,12 +41,10 @@ x-backend-env: &backend-env
   OPENAI_COMPATIBLE_BASE_URL: ${OPENAI_COMPATIBLE_BASE_URL:-}
   OUTBOUND_ALLOW_HOSTS: ${OUTBOUND_ALLOW_HOSTS:-}
   PUBLIC_SIGNUP_ENABLED: ${PUBLIC_SIGNUP_ENABLED:-false}
-  ADMIN_EMAIL: ${ADMIN_EMAIL:-}
-  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
   SESSION_DAYS: ${SESSION_DAYS:-30}
   SMTP_HOST: ${SMTP_HOST:-}
   SMTP_PORT: ${SMTP_PORT:-587}
-  SMTP_USER: ${SMTP_USER:-}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
   SMTP_PASSWORD: ${SMTP_PASSWORD:-}
   SMTP_FROM: ${SMTP_FROM:-}
   SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
@@ -61,13 +59,14 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-seenmesh}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: ${POSTGRES_DB:-seenmesh}
+      DATABASE_URL: ${DATABASE_URL:?required}
+    entrypoint: ["/bin/sh", "/usr/local/bin/seenmesh-postgres.sh"]
+    command: ["postgres"]
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./scripts/postgres-entrypoint.sh:/usr/local/bin/seenmesh-postgres.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-seenmesh} -d ${POSTGRES_DB:-seenmesh}"]
+      test: ["CMD", "/bin/sh", "/usr/local/bin/seenmesh-postgres.sh", "healthcheck"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -90,6 +89,8 @@ services:
     restart: unless-stopped
     environment:
       <<: *backend-env
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       CLOUD_ISSUER: ${CLOUD_ISSUER:-}
       CLOUD_CLIENT_ID: ${CLOUD_CLIENT_ID:-}
       CLOUD_CLIENT_SECRET: ${CLOUD_CLIENT_SECRET:-}

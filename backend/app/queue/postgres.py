@@ -53,10 +53,10 @@ class PostgresTaskQueue(TaskQueue):
         if db.info.get("tenant_id"):
             # Serialize only the claim transaction. Concurrent workers can execute
             # independently after commit without exceeding this organization's cap.
-            locked = db.scalar(text("SELECT pg_try_advisory_xact_lock(hashtextextended(growos_tenant()::text, 0))"))
+            locked = db.scalar(text("SELECT pg_try_advisory_xact_lock(hashtextextended(seenmesh_tenant()::text, 0))"))
             if not locked or not db.scalar(text(
                     "SELECT (SELECT count(*) FROM collection_jobs WHERE status='running') < max_running_jobs "
-                    "FROM organizations WHERE cloud_id=growos_tenant() AND active")):
+                    "FROM organizations WHERE cloud_id=seenmesh_tenant() AND active")):
                 return None
         stmt = (select(CollectionJob)
                 .where(CollectionJob.status == "queued", CollectionJob.scheduled_at <= datetime.now(UTC))

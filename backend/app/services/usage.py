@@ -53,7 +53,7 @@ def check_budget(db: Session, brand: Brand) -> None:
         from app.services.policy import require_active
         require_active(db, brand.id)
     if get_settings().shared_cloud:
-        limit = db.scalar(text("SELECT monthly_token_limit FROM organizations WHERE cloud_id=growos_tenant()"))
+        limit = db.scalar(text("SELECT monthly_token_limit FROM organizations WHERE cloud_id=seenmesh_tenant()"))
         if limit:
             used = db.scalar(select(func.sum(ProviderUsage.tokens_in + ProviderUsage.tokens_out))
                              .where(ProviderUsage.created_at >= month_start()))

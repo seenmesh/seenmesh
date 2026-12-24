@@ -41,7 +41,7 @@ BROWSER_SESSION_SECONDS = BROWSER_SESSION_DAYS * 86400
 
 
 def csrf(token):
-    return hmac.new(token.encode(), b"growos-form", hashlib.sha256).hexdigest()
+    return hmac.new(token.encode(), b"seenmesh-form", hashlib.sha256).hexdigest()
 
 
 def cookie(response, name, token, seconds):

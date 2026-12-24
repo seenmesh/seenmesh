@@ -101,9 +101,9 @@ class Settings(BaseSettings):
     # Bing Webmaster Tools API key. Account-wide, so one key covers every verified site. Core only.
     bing_api_key: str = Field(default="", alias="BING_API_KEY")
 
-    # First admin account, created on startup when no users exist yet.
-    admin_email: str = Field(default="", alias="ADMIN_EMAIL")
-    admin_password: str = Field(default="", alias="ADMIN_PASSWORD")
+    # Only used to create the initial account owner on startup.
+    admin_email: str = Field(default="", alias="BOOTSTRAP_ADMIN_EMAIL")
+    admin_password: str = Field(default="", alias="BOOTSTRAP_ADMIN_PASSWORD")
     public_signup_enabled: bool = Field(default=False, alias="PUBLIC_SIGNUP_ENABLED")
     require_email_verification: bool = Field(default=False, alias="REQUIRE_EMAIL_VERIFICATION")
     session_days: int = Field(default=30, alias="SESSION_DAYS")
@@ -111,7 +111,7 @@ class Settings(BaseSettings):
     # Outbound email (notifications & weekly digest). If unset, notifications are still recorded in-app and logged.
     smtp_host: str = Field(default="", alias="SMTP_HOST")
     smtp_port: int = Field(default=587, alias="SMTP_PORT")
-    smtp_user: str = Field(default="", alias="SMTP_USER")
+    smtp_user: str = Field(default="", alias="SMTP_USERNAME")
     smtp_password: str = Field(default="", alias="SMTP_PASSWORD")
     smtp_from: str = Field(default="", alias="SMTP_FROM")
     smtp_starttls: bool = Field(default=True, alias="SMTP_STARTTLS")

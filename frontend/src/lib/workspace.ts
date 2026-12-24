@@ -12,18 +12,7 @@ export function workspaceToken(accountId: string) {
 }
 
 export function accountStoreKey(accountId?: string) {
-  // Retain the preferences and drafts saved before the hosted URL change.
-  const suffix = accountId ? "/dashboard/accounts/" + accountId : "";
-  const key = "seenmesh-app" + suffix;
-  const legacy = "growos-app" + suffix;
-  try {
-    const previous = localStorage.getItem(legacy);
-    if (previous !== null) {
-      if (localStorage.getItem(key) === null) localStorage.setItem(key, previous);
-      localStorage.removeItem(legacy);
-    }
-  } catch { /* Storage can be disabled or full. */ }
-  return key;
+  return accountId ? "seenmesh-app/dashboard/accounts/" + accountId : "seenmesh-app";
 }
 
 export function startWorkspaceLogin() {

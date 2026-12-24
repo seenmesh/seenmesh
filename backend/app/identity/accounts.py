@@ -20,7 +20,7 @@ def accounts(db, uid):
     ids = [row["id"] for row in rows]
     enabled = db.execute(
         """SELECT pk FROM unnest(%s::uuid[], %s::uuid[]) AS pairs(pk,person)
-                            WHERE growos_member_enabled(pk,person)""",
+                            WHERE seenmesh_member_enabled(pk,person)""",
         (ids, [workspace_user_id(pk, uid) for pk in ids]),
     ).fetchall()
     visible = {item["pk"] for item in enabled}
@@ -29,7 +29,7 @@ def accounts(db, uid):
 
 def account(db, uid, pk, owner=False):
     row = db.execute(
-        VISIBLE + " AND a.id=%(pk)s AND growos_member_enabled(a.id,%(person)s)",
+        VISIBLE + " AND a.id=%(pk)s AND seenmesh_member_enabled(a.id,%(person)s)",
         {"uid": uid, "pk": pk, "person": workspace_user_id(pk, uid)},
     ).fetchone()
     if not row or (owner and row["owner_id"] != uid):
@@ -59,7 +59,7 @@ def remember(db, uid, pk):
 
 def register(db, row):
     db.execute(
-        "SELECT register_growos_workspace(%s,%s,%s,%s)",
+        "SELECT register_seenmesh_workspace(%s,%s,%s,%s)",
         (row["id"], row["name"], row["monthly_token_limit"], row["max_running_jobs"]),
     )
 
@@ -106,6 +106,6 @@ def invite_member(db, pk, email):
         (pk, member["id"]),
     )
     db.execute(
-        "SELECT growos_reinvite_member(%s,%s)",
+        "SELECT seenmesh_reinvite_member(%s,%s)",
         (pk, workspace_user_id(pk, member["id"])),
     )

@@ -8,6 +8,20 @@ import pytest
 from fastapi.testclient import TestClient
 
 
+def test_workspace_marker_requires_the_current_prefix_and_account():
+    from fastapi import HTTPException
+
+    from app.core.cloud_auth import SESSION_MARKERS, workspace_account
+
+    account = uuid4()
+    assert SESSION_MARKERS == ("seenmesh-cloud-session",)
+    assert workspace_account(f"seenmesh-cloud-session:{account}") == account
+    for marker in (f"other-session:{account}", "seenmesh-cloud-session", "seenmesh-cloud-session:invalid"):
+        with pytest.raises(HTTPException) as error:
+            workspace_account(marker)
+        assert error.value.status_code == 401
+
+
 def test_workspace_user_id_is_stable_and_scoped_to_the_account(monkeypatch):
     from app.core.cloud_auth import workspace_user_id
     from app.core.config import get_settings

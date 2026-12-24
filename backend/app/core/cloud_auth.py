@@ -11,10 +11,10 @@ from fastapi.responses import RedirectResponse
 from app.core.config import get_settings
 from app.core.security import pkce_challenge
 
-SESSION = "__Host-growos-cloud"
-FLOW = "__Host-growos-flow"
+SESSION = "__Host-seenmesh-cloud"
+FLOW = "__Host-seenmesh-flow"
 MARKER = "seenmesh-cloud-session"
-SESSION_MARKERS = (MARKER, "growos-cloud-session")  # Allow already-open dashboards.
+SESSION_MARKERS = (MARKER,)
 
 
 def workspace_account(marker: str) -> UUID:

@@ -75,7 +75,7 @@ outcome measurement (`ga_sessions`, `ga_conversions`, `ga_conversion_rate`, `ga_
 ## Accounts, assignment and the content studio (added 2026-11-02)
 
 * **Accounts**: `users` with PBKDF2-SHA256 passwords (stdlib, no extra dependency), opaque session tokens stored as
-  hashes and revocable, first admin bootstrapped from `ADMIN_EMAIL`/`ADMIN_PASSWORD`. `APP_AUTH_TOKEN` remains a
+  hashes and revocable, first admin bootstrapped from `BOOTSTRAP_ADMIN_EMAIL`/`BOOTSTRAP_ADMIN_PASSWORD`. `APP_AUTH_TOKEN` remains a
   system principal for scripts.
 * **Membership**: `brand_members` with owner/editor/viewer. Admins see every brand, members only theirs, viewers
   cannot mutate. Enforced in `get_brand` / `get_editable_brand`, so every brand-scoped route inherits it.

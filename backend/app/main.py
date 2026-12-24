@@ -37,7 +37,7 @@ PUBLIC_PATHS = ("/api/health", "/api/meta", "/api/integrations/google/oauth/call
 
 
 def bootstrap_admin() -> None:
-    """Create the first administrator from ADMIN_EMAIL/ADMIN_PASSWORD when the initial account has no owner."""
+    """Use BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD only when the initial account has no owner."""
     from sqlalchemy import select
 
     from app.core.db import session_scope

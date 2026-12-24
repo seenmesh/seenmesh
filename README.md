@@ -8,7 +8,7 @@ Local-first and on-prem ready: one `docker compose up`, your own API keys, no cl
 
 ## What is in the box
 
-**Sign in.** On first start SeenMesh creates an administrator from `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `.env`. The admin
+**Sign in.** Set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` in `.env` to create the first administrator. These values only apply while the initial account has no owner. Remove them after the first successful sign-in. The admin
 adds people under **Team** (email + temporary password), chooses which brands each person can see, and assigns
 checklist items to them. Members only see the brands they belong to; viewers are read-only. `APP_AUTH_TOKEN` keeps
 working for scripts and automation.
@@ -55,16 +55,28 @@ normalized record and measurement type (first-party / observed / lab / field / e
 
 ## Upgrading an existing deployment
 
-Before using the new defaults, set `COMPOSE_PROJECT_NAME`, `POSTGRES_USER` and `POSTGRES_DB` in your existing `.env` to the names your current stack uses. Check `docker compose ls` and `docker volume ls` before starting. Changing the project name selects different volumes.
+[Back up your current installation](docs/BACKUP_RESTORE.md) before updating. Keep the same Compose project, volumes, database name, database login, password and application secret.
+
+Replace the old `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` settings with one `DATABASE_URL` in your private `.env`. Use the existing login, password and database in this format.
+
+```dotenv
+DATABASE_URL=postgresql+psycopg://seenmesh:replace-with-a-random-password@db:5432/seenmesh
+```
+
+The API, workers and migrations receive this URL unchanged. The database container reads the same URL to initialize a fresh volume. The internal hostname is `db` and the port is `5432`. Use a URL-safe password, such as a randomly generated hex string.
+
+The default project, database and login are each `seenmesh`. Check `docker compose ls` and `docker volume ls` before starting. If the installation uses a different project name, retain its `COMPOSE_PROJECT_NAME`. Changing the project selects different volumes. PostgreSQL reads initialization credentials only when creating a new data directory. Migrate the actual database, role and artifact data before switching names or passwords.
+
+Rename `ADMIN_EMAIL` and `ADMIN_PASSWORD` to `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` if the initial administrator still needs to be created. Rename `SMTP_USER` to `SMTP_USERNAME` and keep `SMTP_PASSWORD`. Rebuild the images after updating the settings.
 
 ## Quick start
 
-Requirements: Docker Engine 24+ with Compose v2. Nothing else — the SiteOne crawler is bundled in the worker image.
+Use Docker Engine 24+ with Compose v2. The SiteOne crawler is bundled in the crawler image. Run these commands only for a fresh installation.
 
 ```bash
-cp .env.example .env
+install -m 600 .env.example .env
 # generate secrets
-sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" .env
+sed -i "s/replace-with-a-random-password/$(openssl rand -hex 32)/" .env
 sed -i "s/^APP_SECRET_KEY=.*/APP_SECRET_KEY=$(openssl rand -hex 32)/" .env
 sed -i "s/^APP_AUTH_TOKEN=.*/APP_AUTH_TOKEN=$(openssl rand -hex 24)/" .env
 # if you expose it through a tunnel, set the public URL (used for Google OAuth redirects)
@@ -73,12 +85,18 @@ sed -i "s/^APP_AUTH_TOKEN=.*/APP_AUTH_TOKEN=$(openssl rand -hex 24)/" .env
 docker compose up -d --build
 ```
 
-Open <http://localhost:8888> (or your tunnel hostname) and sign in with the `APP_AUTH_TOKEN` value.
+Open <http://localhost:8888> (or your tunnel hostname) and sign in with your bootstrap administrator credentials if configured, or the `APP_AUTH_TOKEN` value for an installation without users.
 Only port **8888** is published (Caddy serves the UI and proxies `/api`). PostgreSQL and the API are internal.
 
 ### Multi-account directory deployments
 
-Core also provides a multi-tenant account directory for shared deployments. In this mode core serves the registration, login, session, profile and account-switching routes. It keeps the directory login IDs and session format. Workspace UUIDs derive from the account UUID and directory user ID, so a domain change leaves them intact. Older domain-based UUIDs need a one-time migration to retain their user-specific associations. For a dedicated shared database, run Alembic, then `python -m app.identity.tenancy` as the schema owner with the runtime and directory role passwords. Run `python -m app.identity.database` using the directory role’s libpq connection settings. Start the API with `IDENTITY_MODE=directory`, `SHARED_CLOUD=true`, the public `CLOUD_ISSUER` URL, the runtime `DATABASE_URL` and separate directory connection settings. Serve the dashboard assets on the same origin.
+Core also provides a multi-tenant account directory for shared deployments. In this mode core serves the registration, login, session, profile and account-switching routes. It keeps the directory login IDs and session format. Workspace UUIDs derive from the account UUID and directory user ID, so a domain change leaves them intact. Older domain-based UUIDs need a one-time migration to retain their user-specific associations.
+
+Use three connection URLs for a dedicated shared database. Store the administrator URL in `MIGRATION_DATABASE_URL`, the tenant-scoped `seenmesh_runtime` URL in `DATABASE_URL` and the account directory URL in `DIRECTORY_DATABASE_URL`. The directory connection uses libpq format, for example `postgresql://seenmesh_directory:replace-with-a-random-password@db:5432/seenmesh`.
+
+1. For migrations, map `MIGRATION_DATABASE_URL` to the process's `DATABASE_URL` and the tenant login to `RUNTIME_DATABASE_URL`. Pass `DIRECTORY_DATABASE_URL` unchanged. Run Alembic, then `python -m app.identity.tenancy` to configure the restricted roles.
+2. Run `python -m app.identity.database` with `DIRECTORY_DATABASE_URL` to install the account directory.
+3. Start the API with `IDENTITY_MODE=directory`, `SHARED_CLOUD=true`, the public `CLOUD_ISSUER` URL, the tenant-scoped `DATABASE_URL` and `DIRECTORY_DATABASE_URL`. Give workers only the tenant-scoped database URL. Serve dashboard assets on the same origin.
 
 For directory mode, build the frontend with `VITE_SEENMESH_EDITION=cloud` (or pass `--build-arg VITE_SEENMESH_EDITION=cloud` when building its Dockerfile). Serve the SPA at `/` and its brand and account routes. Proxy the authentication, personal profile, and legacy `/dashboard` routes to the API. The account switcher saves its selection per login user, and each tab binds product requests to the account it displays.
 

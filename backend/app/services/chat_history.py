@@ -36,7 +36,7 @@ def begin_exchange(db, brand_id, user_id, body):
         row = conversation(db, brand_id, user_id, body.conversation_id, lock=True)
     elif body.request_id:
         # A retry can arrive before the browser receives the first stream event with the chat id.
-        chat_id = uuid.uuid5(uuid.NAMESPACE_URL, f"growos/chat/{brand_id}/{user_id}/{body.request_id}")
+        chat_id = uuid.uuid5(uuid.NAMESPACE_URL, f"seenmesh/chat/{brand_id}/{user_id}/{body.request_id}")
         db.execute(insert(ChatConversation).values(id=chat_id, brand_id=brand_id, user_id=user_id)
                    .on_conflict_do_nothing(index_elements=[ChatConversation.id]))
         row = conversation(db, brand_id, user_id, chat_id, lock=True)
