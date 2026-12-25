@@ -1883,6 +1883,8 @@ test("Data provider status lets admins test credentials without editing them", a
     { id: "OpenAI", name: "OpenAI", provider_keys: ["openai"], configured: true,
       service: "OpenAI", paired: false, checks: [{ position: 1, status: "untested" }],
       environment: ["OPENAI_API_KEY"], environment_variables: ["OPENAI_API_KEY"] },
+    { id: "OpenRouter", name: "OpenRouter", provider_keys: ["openrouter"], configured: false,
+      paired: false, checks: [], environment: [], environment_variables: ["OPENROUTER_API_KEY"] },
     { id: "Google", name: "Google", provider_keys: ["crux"], configured: false,
       service: "CrUX", paired: false, checks: [], environment: [], environment_variables: ["GOOGLE_API_KEY"] },
   ] }));
@@ -1904,7 +1906,8 @@ test("Data provider status lets admins test credentials without editing them", a
   await expect(table.getByText("OPENAI_API_KEY")).toBeVisible();
   await expect(table.getByText("GOOGLE_API_KEY")).toBeVisible();
   await expect(table.getByText("Configured", { exact: true })).toBeVisible();
-  await expect(table.getByText("Not configured", { exact: true })).toBeVisible();
+  await expect(table.getByText("Not configured", { exact: true })).toHaveCount(2);
+  await expect(table.getByRole("rowgroup", { name: "LLM" }).locator("td:first-child")).toHaveText(["OpenRouter", "OpenAI"]);
   await expect(table.locator("input")).toHaveCount(0);
   await expect(table.getByRole("button")).toHaveCount(1);
   const testConnection = table.getByRole("button", { name: "Test connection for OpenAI Key 1" });
