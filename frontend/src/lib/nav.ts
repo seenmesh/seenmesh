@@ -1,5 +1,6 @@
 import { BarChart3, Bot, Building2, ClipboardCheck, LayoutDashboard, ListTodo, Megaphone, Plug, Settings, UserCog, UserRound, Users, type LucideIcon } from "lucide-react";
 import { jobView } from "@/edition";
+import { systemSections, systemSettingsPath } from "./integrationPaths";
 
 export interface NavTab {
   id: string;
@@ -67,7 +68,7 @@ export const NAV: NavItem[] = [
 export const ENTRY_NAV: NavItem[] = [
   { to: "/", label: "Brands", icon: Building2, end: true },
   { to: "/integrations", label: "Integrations", icon: Plug, adminOnly: true },
-  { to: "/system-settings", label: "System settings", icon: Settings },
+  { to: systemSettingsPath, label: "System settings", icon: Settings, tabs: Object.values(systemSections) },
   { to: "/team", label: "Team", icon: UserCog, dividerBefore: true },
   { to: "/account", label: "Account settings", icon: UserRound },
 ];

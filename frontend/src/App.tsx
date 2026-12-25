@@ -16,7 +16,7 @@ import { SeoPage } from "@/pages/Seo";
 import { AIVisibilityPage } from "@/pages/AIVisibility";
 import { BrandPage } from "@/pages/Brand";
 import { CompetitorsPage } from "@/pages/Competitors";
-import { integrationPaths } from "@/lib/integrationPaths";
+import { integrationPaths, systemSettingsPath } from "@/lib/integrationPaths";
 import { IntegrationsPage } from "@/pages/Connections";
 import { SettingsPage } from "@/pages/Settings";
 import { JobsPage } from "@/pages/Jobs";
@@ -115,7 +115,7 @@ function Gate() {
         </Route>
         <Route path="/integrations" element={<IntegrationsPage />} />
         <Route path={integrationPaths.accounts} element={<IntegrationsPage tab="accounts" />} />
-        <Route path="/system-settings" element={<Navigate replace to={integrationPaths.providers} />} />
+        <Route path={systemSettingsPath} element={<Navigate replace to={integrationPaths.providers} />} />
         <Route path={integrationPaths.providers} element={<SystemSettingsPage section="providers" />} />
         <Route path={integrationPaths.models} element={<SystemSettingsPage section="models" />} />
         <Route path="/system-settings/installation" element={<Navigate replace to={integrationPaths.providers} />} />

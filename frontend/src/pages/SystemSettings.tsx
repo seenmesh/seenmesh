@@ -1,28 +1,19 @@
 import { Navigate } from "react-router-dom";
 import { useSystemSettingsAccess } from "@/components/layout/AccountSwitcher";
-import { SettingsNavigation } from "@/components/SettingsNavigation";
 import { AiModels } from "@/components/LlmSettings";
 import { Loading, PageHeader } from "@/components/ui/misc";
-import { integrationPaths } from "@/lib/integrationPaths";
+import { integrationPaths, systemSections } from "@/lib/integrationPaths";
 import { useAppStore } from "@/store/app";
 import { DataProviderStatus } from "./Providers";
 
-const tabs = [
-  { id: "providers", to: integrationPaths.providers, label: "Data providers", Panel: DataProviderStatus },
-  { id: "models", to: integrationPaths.models, label: "AI models", Panel: AiModels },
-] as const;
-
-export function SystemSettingsPage({ section }: { section: string }) {
+export function SystemSettingsPage({ section }: { section: keyof typeof systemSections }) {
   const { allowed, isLoading } = useSystemSettingsAccess();
   const user = useAppStore(s => s.user);
   if (isLoading) return <Loading />;
   if (!allowed) return <Navigate replace to={!user || user.role === "admin" ? integrationPaths.accounts : "/"} />;
-  const active = tabs.find(tab => tab.id === section);
-  if (!active) return <Navigate replace to={integrationPaths.providers} />;
   return <>
-    <PageHeader title="System settings" />
-    <SettingsNavigation title="System settings" tabs={tabs} />
+    <PageHeader title={systemSections[section].label} />
     <p className="mb-4 text-sm text-muted-foreground">Changes apply to all accounts on this installation.</p>
-    <active.Panel />
+    {section === "providers" ? <DataProviderStatus /> : <AiModels />}
   </>;
 }

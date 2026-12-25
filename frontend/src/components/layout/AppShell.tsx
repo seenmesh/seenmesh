@@ -5,6 +5,7 @@ import { ArrowUp, ChevronDown, Home, LogOut, PanelLeftClose, PanelLeftOpen, Pane
 import { accountPages } from "@/edition";
 import { ENTRY_NAV, NAV, firstTab, sectionTab, tabHref, type NavItem } from "@/lib/nav";
 import { api } from "@/lib/api";
+import { systemSettingsPath } from "@/lib/integrationPaths";
 import { samePageUnder, useBrandId, useBrandPath, useBrands } from "@/hooks/useBrand";
 import { useAppStore } from "@/store/app";
 import { ADMIN_PAGES, useBrandAccess } from "@/hooks/useBrandAccess";
@@ -26,7 +27,7 @@ function MenuDivider() {
 }
 
 /** One menu entry. Sections with sub-pages fold open in place; clicking anywhere on the row folds them. */
-function NavEntry({ item, onNavigate }: { item: NavItem; onNavigate: () => void }) {
+function NavEntry({ item, onNavigate, expandOnly }: { item: NavItem; onNavigate: () => void; expandOnly: boolean }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const current = sectionTab(pathname, item);
@@ -42,11 +43,11 @@ function NavEntry({ item, onNavigate }: { item: NavItem; onNavigate: () => void 
       </NavLink>
     );
   }
-  // Opening a section you are not in takes you to its first sub-page; otherwise the row only folds and unfolds.
+  // Let users choose a sub-page before closing the mobile settings drawer.
   const toggle = () => {
     const next = !open;
     setOpen(next);
-    if (next && !inSection) {
+    if (next && !inSection && !expandOnly) {
       navigate(tabHref(item, firstTab(item)));
       onNavigate();
     }
@@ -58,9 +59,9 @@ function NavEntry({ item, onNavigate }: { item: NavItem; onNavigate: () => void 
         <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform", !open && "-rotate-90")} />
       </button>
       {open && (
-        <div className="mt-0.5 ml-5 space-y-0.5 border-l pl-2">
+        <div role="group" aria-label={item.label} className="mt-0.5 ml-5 space-y-0.5 border-l pl-2">
           {tabs.filter((t) => !t.hidden).map((t) => (
-            <Link key={t.id} to={tabHref(item, t)} onClick={onNavigate}
+            <Link key={t.id} to={tabHref(item, t)} onClick={onNavigate} aria-current={current === t.id ? "page" : undefined}
               className={cn("block truncate rounded-md px-3 py-1.5 text-sm hover:bg-slate-100 dark:hover:bg-slate-800",
                 current === t.id ? "font-medium text-primary" : "text-muted-foreground")}>
               {t.label}
@@ -88,7 +89,7 @@ export function AppShell({ entry = false, children }: { entry?: boolean; childre
   const accountAdmin = cloudPage ? !!cloudPage.dataset.owner : !user || user.role === "admin";
   const { allowed: systemAdmin } = useSystemSettingsAccess();
   const menu = entry
-    ? [...ENTRY_NAV, ...accountPages].filter(item => item.to === "/system-settings" ? systemAdmin : accountAdmin || !item.adminOnly)
+    ? [...ENTRY_NAV, ...accountPages].filter(item => item.to === systemSettingsPath ? systemAdmin : accountAdmin || !item.adminOnly)
     : NAV.filter(item => item.to === "/jobs" ? canEdit : canManage || !ADMIN_PAGES.has(item.to));
   const [navOpen, setNavOpen] = useState(false);
 
@@ -158,7 +159,7 @@ export function AppShell({ entry = false, children }: { entry?: boolean; childre
         <nav className="flex-1 overflow-y-auto overscroll-y-contain px-2 py-3 space-y-0.5">
           {menu.map(item => {
             const destination = entry ? item : { ...item, to: scopedPath(item.to) };
-            const link = cloudPage ? <a href={destination.to} className={ROW}><item.icon className="h-4 w-4 shrink-0" />{item.label}</a> : <NavEntry item={destination} onNavigate={() => setNavOpen(false)} />;
+            const link = cloudPage ? <a href={destination.to} className={ROW}><item.icon className="h-4 w-4 shrink-0" />{item.label}</a> : <NavEntry item={destination} expandOnly={entry && compact} onNavigate={() => setNavOpen(false)} />;
             return <Fragment key={destination.to}>
               {item.dividerBefore && <MenuDivider />}
               {item.to === "/jobs" ? (

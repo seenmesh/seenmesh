@@ -118,7 +118,8 @@ test("entry pages remain available with no brands", async ({ page }, testInfo) =
   await expect(page.getByRole("heading", { name: "Brands", exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("empty.png") });
   await expect(page.getByText("No brands yet")).toBeVisible();
-  await expect(page.locator("aside nav").getByRole("link")).toHaveText(["Brands", "Integrations", "System settings", "Team", "Account settings"]);
+  await expect(page.locator("aside nav").getByRole("link")).toHaveText(["Brands", "Integrations", "Team", "Account settings"]);
+  await expect(page.getByRole("button", { name: "System settings" })).toHaveAttribute("aria-expanded", "false");
   const add = page.getByRole("button", { name: "Add", exact: true });
   await expect(add).toBeVisible();
   await add.press("Tab");
@@ -534,10 +535,10 @@ test("Integrations and System settings have distinct paths and preserve legacy b
   await page.getByRole("link", { name: "Integrations", exact: true }).click();
   await expect(page).toHaveURL("/integrations/website-data-sources");
   await expect(page.getByRole("heading", {name:"Website data sources"})).toBeVisible();
-  const sidebar = page.locator('aside a[href="/system-settings"]');
+  const sidebar = page.locator("aside").getByRole("button", { name: "System settings" });
   await sidebar.click();
   await expect(page).toHaveURL("/system-settings/data-providers");
-  const nav = page.getByRole("navigation", { name: "System settings" });
+  const nav = page.locator("aside").getByRole("group", { name: "System settings" });
   for (const [name, path] of paths) {
     const link = nav.getByRole("link", { name, exact: true });
     await expect(link).toHaveAttribute("href", path);
@@ -545,7 +546,13 @@ test("Integrations and System settings have distinct paths and preserve legacy b
     await expect(page).toHaveURL(path);
     await page.reload();
     await expect(link).toHaveAttribute("aria-current", "page");
-    await expect(sidebar).toHaveAttribute("aria-current", "page");
+    await expect(sidebar).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+    await expect(page.locator("main nav")).toHaveCount(0);
+    await sidebar.click();
+    await expect(nav).toHaveCount(0);
+    await sidebar.click();
+    await expect(page).toHaveURL(path);
   }
   await page.goBack();
   await expect(page).toHaveURL("/system-settings/ai-models");
@@ -894,7 +901,7 @@ test("switching accounts clears the brand and team visibility from the previous 
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("row").filter({ hasText: "alex@example.com" })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "gary@example.com" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "System settings" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "System settings" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Integrations" })).toHaveCount(0);
   await page.getByRole("link", { name: "Brands", exact: true }).click();
   await expect(page.getByRole("link", { name: "Open Hirelala", exact: true })).toBeVisible();
@@ -986,7 +993,8 @@ for (const role of ["viewer", "editor", "owner"] as const) {
       await expect(sidebar.getByRole("link", { name, exact: true })).toHaveCount(role === "owner" ? 1 : 0);
     }
     // Brand permissions never grant system or account settings access.
-    await expect(sidebar.getByRole("link", { name: /^(Integrations|Team|Account settings|System settings)$/ })).toHaveCount(0);
+    await expect(sidebar.getByRole("link", { name: /^(Integrations|Team|Account settings)$/ })).toHaveCount(0);
+    await expect(sidebar.getByRole("button", { name: "System settings" })).toHaveCount(0);
     for (const [route, heading, button] of [
       ["geo/prompts", "Prompts", "Add"],
       ["competitors", "Competitors", "Add"],
@@ -1402,7 +1410,7 @@ test("administrators manage website logins separately from the shared analyst", 
   await page.goto("/account");
   await expect(page.getByText("AI analyst", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "LLM settings" })).toHaveCount(0);
-  await page.getByRole("link", { name: "System settings", exact: true }).click();
+  await page.getByRole("button", { name: "System settings", exact: true }).click();
   await page.getByRole("link", { name: "AI models" }).click();
   const form = page.getByRole("form", { name: "AI models" });
   const selector = form.getByLabel("Analysis provider");
@@ -1488,7 +1496,7 @@ test("administrators manage website logins separately from the shared analyst", 
   await expect(accounts.getByRole("listitem").first()).not.toContainText("GSC");
   await expect(page.getByText("Hireland · mockreal.com", { exact: true })).toHaveCount(0);
   await expect(accounts.getByRole("button", { name: "Add", exact: true })).toHaveCount(0);
-  await page.getByRole("link", { name: "System settings", exact: true }).click();
+  await page.getByRole("button", { name: "System settings", exact: true }).click();
   await page.getByRole("link", { name: "AI models" }).click();
   await expect(selector).toHaveValue("gemini");
   await expect(form.getByLabel("Chat provider")).toHaveValue("openai");
@@ -1861,7 +1869,8 @@ test("personal account ownership alone does not expose provider status", async (
   await page.goto("/integrations/data-provider-status");
   await expect(page).toHaveURL(/\/integrations\/website-data-sources$/);
   await expect(page.getByRole("heading", {name: "Website data sources"})).toBeVisible();
-  await expect(page.getByRole("link", {name: /System settings|AI models|Provider settings/})).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "System settings" })).toHaveCount(0);
+  await expect(page.getByRole("link", {name: /Data providers|AI models/})).toHaveCount(0);
   await page.goto("/system-settings/ai-models");
   await expect(page).toHaveURL("/integrations/website-data-sources");
   expect(requests.some(r => r.path === "/integrations/provider-status")).toBe(false);
@@ -1881,8 +1890,8 @@ test("Data provider status lets admins test credentials without editing them", a
     return route.fulfill({ json: { position: 1, status: "passed", checked_at: "2026-12-23T13:01:00Z", elapsed_ms: 87 } });
   });
   await page.goto("/integrations/data-provider-status");
-  await expect(page.getByRole("heading", { name: "System settings" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "System settings" }).getByRole("link")).toHaveText([
+  await expect(page.getByRole("heading", { name: "Data providers", level: 1 })).toBeVisible();
+  await expect(page.locator("aside").getByRole("group", { name: "System settings" }).getByRole("link")).toHaveText([
     "Data providers", "AI models",
   ]);
   const table = page.getByRole("table");
@@ -2310,7 +2319,7 @@ test("retired installation links open Data providers and account names remain ed
   const requests = await mockApp(page);
   await page.goto("/system-settings/installation");
   await expect(page).toHaveURL("/system-settings/data-providers");
-  await expect(page.getByRole("navigation", { name: "System settings" }).getByRole("link")).toHaveText([
+  await expect(page.locator("aside").getByRole("group", { name: "System settings" }).getByRole("link")).toHaveText([
     "Data providers", "AI models",
   ]);
   await expect(page.getByLabel("Installation name")).toHaveCount(0);
@@ -2332,6 +2341,30 @@ test("account administrators without system access cannot open installation sett
   ] }));
   await page.goto("/system-settings/installation");
   await expect(page).toHaveURL("/integrations/website-data-sources");
-  await expect(page.getByRole("link", { name: "System settings" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "System settings" })).toHaveCount(0);
   expect(requests.some(r => r.path === "/organization")).toBe(false);
+});
+
+test("on mobile System settings expands before selecting a page", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockApp(page);
+  await page.route("**/api/integrations/llm-settings", r => r.fulfill({ json: {
+    options: [], analyst: null, chat: null, visibility: [],
+  } }));
+  await page.goto("/");
+  const menu = page.getByRole("button", { name: "Open menu" });
+  await menu.click();
+  const sidebar = page.locator("aside");
+  await sidebar.getByRole("button", { name: "System settings" }).click();
+  await expect(page).toHaveURL("/");
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await sidebar.getByRole("link", { name: "AI models" }).click();
+  await expect(page).toHaveURL("/system-settings/ai-models");
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("heading", { name: "AI models", level: 1 })).toBeVisible();
+  await menu.click();
+  await expect(sidebar.getByRole("link", { name: "AI models" })).toHaveAttribute("aria-current", "page");
+  await sidebar.getByRole("link", { name: "Data providers" }).click();
+  await expect(page).toHaveURL("/system-settings/data-providers");
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
 });
