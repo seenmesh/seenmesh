@@ -118,7 +118,7 @@ function Gate() {
         <Route path="/system-settings" element={<Navigate replace to={integrationPaths.providers} />} />
         <Route path={integrationPaths.providers} element={<SystemSettingsPage section="providers" />} />
         <Route path={integrationPaths.models} element={<SystemSettingsPage section="models" />} />
-        <Route path="/system-settings/installation" element={<SystemSettingsPage section="installation" />} />
+        <Route path="/system-settings/installation" element={<Navigate replace to={integrationPaths.providers} />} />
         <Route path="/integrations/data-provider-status" element={<IntegrationsPage tab="providers" />} />
         <Route path="/integrations/provider-settings" element={<IntegrationsPage tab="providers" />} />
         <Route path="/integrations/ai-models" element={<IntegrationsPage tab="models" />} />

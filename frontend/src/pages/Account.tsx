@@ -10,8 +10,8 @@ import { ErrorBox, Loading, PageHeader } from "@/components/ui/misc";
 import { AccountUsageCard } from "@/components/AccountUsage";
 import { directoryKey, directoryRequest, useDirectorySettings } from "@/hooks/useDirectorySettings";
 
-export function NameCard({ label, name, canEdit, onSave }: {
-  label: string; name: string; canEdit: boolean; onSave: (value: string) => Promise<void>;
+function AccountNameCard({ name, canEdit, onSave }: {
+  name: string; canEdit: boolean; onSave: (value: string) => Promise<void>;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const save = useMutation({ mutationFn: onSave, onSuccess: () => setDraft(null) });
@@ -22,7 +22,7 @@ export function NameCard({ label, name, canEdit, onSave }: {
       e.preventDefault();
       if (changed && !save.isPending) save.mutate(value.trim());
     }}>
-      <Label htmlFor="settings-name">{label}</Label>
+      <Label htmlFor="settings-name">Account name</Label>
       <Input id="settings-name" value={value} maxLength={200} required
         readOnly={!canEdit} disabled={save.isPending} onChange={e => setDraft(e.target.value)} />
       <ErrorBox error={save.error} />
@@ -61,7 +61,7 @@ export function AccountPage() {
     <PageHeader title="Account settings" />
     {settings.isLoading && <Loading />}
     <ErrorBox error={settings.error} />
-    {name !== undefined && <NameCard key={organizationId ?? accountId} label="Account name" name={name} canEdit={canEdit} onSave={rename} />}
+    {name !== undefined && <AccountNameCard key={organizationId ?? accountId} name={name} canEdit={canEdit} onSave={rename} />}
     {!organizationId && <div className="mt-5 max-w-xl"><AccountUsageCard /></div>}
   </>;
 }

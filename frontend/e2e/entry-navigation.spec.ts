@@ -1883,7 +1883,7 @@ test("Data provider status lets admins test credentials without editing them", a
   await page.goto("/integrations/data-provider-status");
   await expect(page.getByRole("heading", { name: "System settings" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "System settings" }).getByRole("link")).toHaveText([
-    "Data providers", "AI models", "Installation",
+    "Data providers", "AI models",
   ]);
   const table = page.getByRole("table");
   await expect(table.getByText("OPENAI_API_KEY")).toBeVisible();
@@ -2306,23 +2306,23 @@ test("AI models owns sampling controls separately from Data provider status", as
   await expect(page.getByLabel("Web search grounding")).toBeChecked();
 });
 
-test("installation and account settings save independently", async ({ page }) => {
-  await mockApp(page);
-  let name = "Test installation";
-  await page.route("**/api/organization", route => {
-    if (route.request().method() === "PATCH") name = route.request().postDataJSON().display_name;
-    return route.fulfill({ json: { name } });
-  });
+test("retired installation links open Data providers and account names remain editable", async ({ page }) => {
+  const requests = await mockApp(page);
   await page.goto("/system-settings/installation");
-  const installation = page.getByLabel("Installation name");
-  await expect(installation).toHaveValue(name);
-  await installation.fill("New installation");
+  await expect(page).toHaveURL("/system-settings/data-providers");
+  await expect(page.getByRole("navigation", { name: "System settings" }).getByRole("link")).toHaveText([
+    "Data providers", "AI models",
+  ]);
+  await expect(page.getByLabel("Installation name")).toHaveCount(0);
+  await page.getByRole("link", { name: "Account settings", exact: true }).click();
+  const account = page.getByLabel("Account name");
+  await expect(account).toHaveValue("Test account");
+  await account.fill("Updated account");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
-  expect(name).toBe("New installation");
-  await page.getByRole("link", { name: "Account settings", exact: true }).click();
-  await expect(page.getByLabel("Account name")).toHaveValue("Test account");
-  await expect(installation).toHaveCount(0);
+  await page.reload();
+  await expect(account).toHaveValue("Updated account");
+  expect(requests.some(r => r.path === "/organization")).toBe(false);
 });
 
 test("account administrators without system access cannot open installation settings", async ({ page }) => {

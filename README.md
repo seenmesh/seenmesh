@@ -127,7 +127,6 @@ in front of the hostname. Set `PUBLIC_BASE_URL` to the public hostname so the Go
 
 1. **Create a brand** (brand name, aliases, website). Hirelala/MockReal or any site — nothing is hardcoded.
 2. Set deployment keys in `core/.env` and run `docker compose up -d` from `core/`.
-   * Use **System settings → Installation** to change the name of the installation. Each account has a separate name under **Account settings**.
    * Users with the database role `admin` can check **System settings → Data providers** for each variable. Account ownership alone does not grant access. A check beside a variable indicates presence. Use **Test connection** to check a key and see its diagnostics.
    * Use **Integrations → Website data sources** for Google and Bing OAuth. Select properties in **Settings → Website data sources** for each brand.
    * Use **System settings → AI models** for model selection, sampling temperature and search grounding. Use the gear beside a provider in **System settings → Data providers** for search surfaces, RSS article limits, crawl settings and other non-secret options.
