@@ -1,8 +1,8 @@
 import { cloudPage, hostedDashboard } from "@/lib/workspace";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { Link, matchPath, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { ArrowUp, ChevronDown, Home, LogOut, PanelLeftClose, PanelLeftOpen, PanelRightClose, MessageCircle, Moon, Sun } from "lucide-react";
-import { accountSettingsTabs } from "@/components/SettingsNavigation";
+import { accountPages } from "@/edition";
 import { ENTRY_NAV, NAV, firstTab, sectionTab, tabHref, type NavItem } from "@/lib/nav";
 import { api } from "@/lib/api";
 import { samePageUnder, useBrandId, useBrandPath, useBrands } from "@/hooks/useBrand";
@@ -36,13 +36,10 @@ function NavEntry({ item, onNavigate }: { item: NavItem; onNavigate: () => void 
 
   const tabs = item.tabs;
   if (!tabs?.length) {
-    const active = item.to === "/account" ? accountSettingsTabs(true).some(tab => tab.to === pathname)
-      : !!matchPath({ path: item.to, end: !!item.end }, pathname);
     return (
-      <Link to={item.to} onClick={onNavigate} aria-current={active ? "page" : undefined}
-        className={cn(ROW, active && ACTIVE)}>
+      <NavLink to={item.to} end={item.end} onClick={onNavigate} className={({ isActive }) => cn(ROW, isActive && ACTIVE)}>
         <item.icon className="h-4 w-4 shrink-0" /> <span className="truncate">{item.label}</span>
-      </Link>
+      </NavLink>
     );
   }
   // Opening a section you are not in takes you to its first sub-page; otherwise the row only folds and unfolds.
@@ -91,7 +88,7 @@ export function AppShell({ entry = false, children }: { entry?: boolean; childre
   const accountAdmin = cloudPage ? !!cloudPage.dataset.owner : !user || user.role === "admin";
   const { allowed: systemAdmin } = useSystemSettingsAccess();
   const menu = entry
-    ? ENTRY_NAV.filter(item => item.to !== "/system-settings" || systemAdmin)
+    ? [...ENTRY_NAV, ...accountPages].filter(item => item.to === "/system-settings" ? systemAdmin : accountAdmin || !item.adminOnly)
     : NAV.filter(item => item.to === "/jobs" ? canEdit : canManage || !ADMIN_PAGES.has(item.to));
   const [navOpen, setNavOpen] = useState(false);
 

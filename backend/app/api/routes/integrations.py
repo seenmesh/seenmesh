@@ -124,7 +124,7 @@ def _out(conn: ProviderConnection) -> ConnectionOut:
 
 def _check_scope(brand_id: uuid.UUID | None) -> None:
     if brand_id is not None:
-        raise HTTPException(400, "Connect website data sources under Account settings.")
+        raise HTTPException(400, "Connect website data sources under Integrations.")
 
 
 @system_router.get("/providers")

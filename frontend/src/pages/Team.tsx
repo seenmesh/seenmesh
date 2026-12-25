@@ -1,5 +1,4 @@
 import { useDirectorySettings } from "@/hooks/useDirectorySettings";
-import { AccountSettingsHeader } from "@/components/SettingsNavigation";
 import { organizationId } from "@/lib/workspace";
 import { useColumnFilters } from "@/components/ui/header-filter";
 import { fmtRelative } from "@/lib/time";
@@ -17,7 +16,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Field, Input, PasswordInput, Select } from "@/components/ui/input";
 import { SearchBox } from "@/components/ui/search-box";
-import { EmptyState, ErrorBox, Loading } from "@/components/ui/misc";
+import { EmptyState, ErrorBox, Loading, PageHeader } from "@/components/ui/misc";
 import { Pagination, usePaged } from "@/components/ui/pagination";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { TimeAgo } from "@/components/ui/time";
@@ -139,7 +138,7 @@ export function TeamPage() {
   if (brandsLoading || usersLoading || memberQueries.some((q) => q.isLoading)) return <Loading />;
   return (
     <div>
-      <AccountSettingsHeader section="Team"
+      <PageHeader title="Team"
         actions={isAdmin ? <Button onClick={() => setAdding(true)}>Add</Button> : undefined} />
       <ErrorBox error={brandsError || usersError || memberQueries.find((q) => q.error)?.error} />
       <section><RowSelection rows={userRows} rowKey={r => r.id}><CardContent>

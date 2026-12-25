@@ -78,7 +78,7 @@ class BingWebmasterAdapter(ProviderAdapter):
         elif key:
             params["apikey"] = key
         else:
-            raise ProviderError("Connect Bing Webmaster Tools with OAuth under Account settings → Website data sources.")
+            raise ProviderError("Connect Bing Webmaster Tools with OAuth under Integrations → Website data sources.")
         try:
             resp = httpx.get(f"{API}/{method}", params=params, headers=headers, timeout=60)
         except httpx.HTTPError as exc:

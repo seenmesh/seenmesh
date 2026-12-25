@@ -6,9 +6,8 @@ import { useAppStore } from "@/store/app";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
-import { ErrorBox, Loading } from "@/components/ui/misc";
+import { ErrorBox, Loading, PageHeader } from "@/components/ui/misc";
 import { AccountUsageCard } from "@/components/AccountUsage";
-import { AccountSettingsHeader } from "@/components/SettingsNavigation";
 import { directoryKey, directoryRequest, useDirectorySettings } from "@/hooks/useDirectorySettings";
 
 export function NameCard({ label, name, canEdit, onSave }: {
@@ -59,7 +58,7 @@ export function AccountPage() {
     await client.invalidateQueries({ queryKey: ["accounts"] });
   }
   return <>
-    <AccountSettingsHeader />
+    <PageHeader title="Account settings" />
     {settings.isLoading && <Loading />}
     <ErrorBox error={settings.error} />
     {name !== undefined && <NameCard key={organizationId ?? accountId} label="Account name" name={name} canEdit={canEdit} onSave={rename} />}

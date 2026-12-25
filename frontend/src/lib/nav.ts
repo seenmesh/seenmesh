@@ -1,4 +1,4 @@
-import { BarChart3, Bot, Building2, ClipboardCheck, LayoutDashboard, ListTodo, Megaphone, Settings, UserRound, Users, type LucideIcon } from "lucide-react";
+import { BarChart3, Bot, Building2, ClipboardCheck, LayoutDashboard, ListTodo, Megaphone, Plug, Settings, UserCog, UserRound, Users, type LucideIcon } from "lucide-react";
 import { jobView } from "@/edition";
 
 export interface NavTab {
@@ -19,6 +19,8 @@ export interface NavItem {
   tabs?: NavTab[];
   /** Draw a rule above this entry, splitting the menu into act / investigate / configure. */
   dividerBefore?: boolean;
+  /** Shown to account administrators only. */
+  adminOnly?: boolean;
 }
 
 const seo: NavTab[] = [
@@ -64,8 +66,10 @@ export const NAV: NavItem[] = [
 
 export const ENTRY_NAV: NavItem[] = [
   { to: "/", label: "Brands", icon: Building2, end: true },
-  { to: "/account", label: "Account settings", icon: UserRound, dividerBefore: true },
+  { to: "/integrations", label: "Integrations", icon: Plug, adminOnly: true },
   { to: "/system-settings", label: "System settings", icon: Settings },
+  { to: "/team", label: "Team", icon: UserCog, dividerBefore: true },
+  { to: "/account", label: "Account settings", icon: UserRound },
 ];
 
 // Each page reads its own tab ids from the same list the menu is built from, so the two cannot drift apart.

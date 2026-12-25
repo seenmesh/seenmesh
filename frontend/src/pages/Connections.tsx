@@ -7,10 +7,9 @@ import { integrationPaths } from "@/lib/integrationPaths";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Connection } from "@/lib/api";
-import { ErrorBox, Loading } from "@/components/ui/misc";
+import { ErrorBox, Loading, PageHeader } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { hostedDashboard } from "@/lib/workspace";
-import { AccountSettingsHeader } from "@/components/SettingsNavigation";
 import { useSystemSettingsAccess } from "@/components/layout/AccountSwitcher";
 import { useAppStore } from "@/store/app";
 
@@ -48,7 +47,8 @@ export function IntegrationsPage({ tab }: { tab?: string }) {
     return <Navigate replace to={{ pathname: target, search: params.toString(), hash }} />;
   }
   return <>
-    <AccountSettingsHeader />
+    <PageHeader title="Integrations" />
+    <h2 className="mb-3 text-base font-semibold">Website data sources</h2>
     <WebsiteDataSources />
   </>;
 }

@@ -164,7 +164,8 @@ const APP_PAGES: { label: string; route: (step: string) => string }[] = [
   { label: "SEO Intelligence", route: (s) => (/search console|search performance|property|sync/i.test(s) ? "/seo/search-performance"
       : /lighthouse|page performance|core web vitals/i.test(s) ? "/seo/page-performance" : "/seo/audit-and-pages") },
   { label: "Connections", route: () => integrationPaths.accounts },
-  { label: "Account settings", route: step => /website data sources|Integrations/i.test(step) ? integrationPaths.accounts : "/account" },
+  { label: "Integrations", route: () => integrationPaths.accounts },
+  { label: "Account settings", route: () => "/account" },
   { label: "Account", route: () => "/account" },
   { label: "Competitors", route: (s) => (/change/i.test(s) ? "/competitors/page-changes" : "/competitors/competitors") },
   { label: "Settings", route: () => "/settings" },
@@ -184,8 +185,7 @@ function StepText({ text }: { text: string }) {
   const pushWithAppLinks = (chunk: string) => {
     // Older saved plans reference the former page name.
     const oldResultsPage = /website analytics|import.*csv/i.test(text) ? "Overview" : "Growth Plan";
-    chunk = chunk.replace(/Integrations → Connected accounts/g, "Account settings → Website data sources")
-      .replace(/\bIntegrations\b/g, "Account settings")
+    chunk = chunk.replace(/Integrations → Connected accounts|Account settings → Website data sources/g, "Integrations → Website data sources")
       .replace(/\bConfigurations\b/g, "Providers").replace(/\bActions & Results\b/g, oldResultsPage)
       .replace(/^(Results)\b|\bResults(?=\s*(?:→|->))/g, oldResultsPage)
       .replace(/\b(in|under|open|see) Results\b/g, `$1 ${oldResultsPage}`);

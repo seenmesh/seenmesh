@@ -118,15 +118,14 @@ test("entry pages remain available with no brands", async ({ page }, testInfo) =
   await expect(page.getByRole("heading", { name: "Brands", exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("empty.png") });
   await expect(page.getByText("No brands yet")).toBeVisible();
-  await expect(page.locator("aside nav").getByRole("link")).toHaveText(["Brands", "Account settings", "System settings"]);
+  await expect(page.locator("aside nav").getByRole("link")).toHaveText(["Brands", "Integrations", "System settings", "Team", "Account settings"]);
   const add = page.getByRole("button", { name: "Add", exact: true });
   await expect(add).toBeVisible();
   await add.press("Tab");
   await expect(page.getByRole("link", { name: "Recently deleted", exact: true })).toBeFocused();
-  await page.getByRole("link", { name: "Account settings", exact: true }).click();
   await page.getByRole("link", { name: "Team", exact: true }).click();
   await expect(page.getByRole("heading", { name: /^Team/ })).toBeVisible();
-  await page.getByRole("link", { name: "General", exact: true }).click();
+  await page.getByRole("link", { name: "Account settings", exact: true }).click();
   await expect(page.getByRole("heading", { name: /^Account/, level: 1 })).toBeVisible();
   const checks = page.getByText("AI visibility checks", { exact: true }).locator("..");
   await expect(checks.locator("dd")).toHaveText("37");
@@ -532,10 +531,9 @@ test("Integrations and System settings have distinct paths and preserve legacy b
     ["Data providers", "/system-settings/data-providers"],
   ];
   await page.goto("/");
-  await page.locator('aside a[href="/account"]').click();
-  await page.getByRole("link", { name: "Website data sources" }).click();
+  await page.getByRole("link", { name: "Integrations", exact: true }).click();
   await expect(page).toHaveURL("/integrations/website-data-sources");
-  await expect(page.getByRole("link", {name:"Website data sources"})).toBeVisible();
+  await expect(page.getByRole("heading", {name:"Website data sources"})).toBeVisible();
   const sidebar = page.locator('aside a[href="/system-settings"]');
   await sidebar.click();
   await expect(page).toHaveURL("/system-settings/data-providers");
@@ -879,7 +877,6 @@ test("mobile logo button returns to entry navigation", async ({ page }, testInfo
   await page.locator("header").getByRole("link", { name: "Back to brands" }).click();
   await expect(page.getByRole("heading", { name: "Brands", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Open menu" }).click();
-  await page.getByRole("link", { name: "Account settings", exact: true }).click();
   await page.getByRole("link", { name: "Team", exact: true }).click();
   await expect(page.getByRole("heading", { name: /^Team/ })).toBeVisible();
   await expect.poll(() => page.locator("aside").evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(0);
@@ -898,7 +895,7 @@ test("switching accounts clears the brand and team visibility from the previous 
   await expect(page.getByRole("row").filter({ hasText: "alex@example.com" })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "gary@example.com" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "System settings" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Website data sources" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Integrations" })).toHaveCount(0);
   await page.getByRole("link", { name: "Brands", exact: true }).click();
   await expect(page.getByRole("link", { name: "Open Hirelala", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open MockReal", exact: true })).toHaveCount(0);
@@ -989,7 +986,7 @@ for (const role of ["viewer", "editor", "owner"] as const) {
       await expect(sidebar.getByRole("link", { name, exact: true })).toHaveCount(role === "owner" ? 1 : 0);
     }
     // Brand permissions never grant system or account settings access.
-    await expect(sidebar.getByRole("link", { name: /^(Account settings|System settings)$/ })).toHaveCount(0);
+    await expect(sidebar.getByRole("link", { name: /^(Integrations|Team|Account settings|System settings)$/ })).toHaveCount(0);
     for (const [route, heading, button] of [
       ["geo/prompts", "Prompts", "Add"],
       ["competitors", "Competitors", "Add"],
@@ -1299,8 +1296,7 @@ test("RSS URLs and Google News belong to each brand while article limits stay in
   await expect(dialog).toHaveCount(0);
   const saved = requests.find(r => r.path === "/integrations/configurations" && r.method === "PUT");
   expect(saved?.body).toEqual([{ provider_key: "rss", config: { fetch_full_text: true, max_article_fetches: 10 } }]);
-  await page.locator('aside a[href="/account"]').click();
-  await page.getByRole("link", { name: "Website data sources" }).click();
+  await page.getByRole("link", { name: "Integrations", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Bing Webmaster" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add", exact: true })).toHaveCount(0);
 });
@@ -1864,7 +1860,7 @@ test("personal account ownership alone does not expose provider status", async (
   ] }));
   await page.goto("/integrations/data-provider-status");
   await expect(page).toHaveURL(/\/integrations\/website-data-sources$/);
-  await expect(page.getByRole("link", {name: "Website data sources"})).toBeVisible();
+  await expect(page.getByRole("heading", {name: "Website data sources"})).toBeVisible();
   await expect(page.getByRole("link", {name: /System settings|AI models|Provider settings/})).toHaveCount(0);
   await page.goto("/system-settings/ai-models");
   await expect(page).toHaveURL("/integrations/website-data-sources");
@@ -1905,9 +1901,8 @@ test("Data provider status lets admins test credentials without editing them", a
   await expect(dialog.getByText(/87 ms/)).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(table.getByText("Passed")).toBeVisible();
-  await page.locator('aside a[href="/account"]').click();
-  await page.getByRole("link", { name: "Website data sources" }).click();
-  await expect(page.getByRole("link", { name: "Website data sources" })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("link", { name: "Integrations", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Integrations" })).toHaveAttribute("aria-current", "page");
 });
 
 test("Ahrefs drawer saves both services together and preserves edits on failure", async ({ page }) => {
