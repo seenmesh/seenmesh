@@ -1,7 +1,7 @@
 import { hostedDashboard } from "@/lib/workspace";
 import { ProviderLabel } from "@/components/ProviderLabel";
 import { BugPlay, CircleCheck, CircleMinus, LoaderCircle, Settings } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { llmProviders } from "@/lib/llm-providers";
 import { ConfigFieldInputs, cleanProviderName } from "@/components/ConnectionForm";
@@ -184,51 +184,111 @@ function checkHint(check: KeyCheck) {
 
 const checkLabels = { untested: "Not tested", passed: "Passed", failed: "Failed", incomplete: "Incomplete", blocked: "Check URL", duplicate: "Duplicate" };
 
-function CredentialCheck({ group, check }: { group: ProviderStatus; check: KeyCheck }) {
+function canTest(check: KeyCheck) {
+  return ["untested", "passed", "failed"].includes(check.status);
+}
+
+type TestState = "pending" | "error" | undefined;
+
+function useCredentialTests(groups: ProviderStatus[]) {
   const qc = useQueryClient();
+  const [states, setStates] = useState<Record<string, TestState>>({});
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const batch = useRef<AbortController | null>(null);
+  useEffect(() => () => batch.current?.abort(), []);
+
+  const eligible = groups.map(group => ({ group, checks: group.checks?.filter(canTest) ?? [] }))
+    .filter(entry => entry.checks.length);
+  const busy = !!progress || Object.values(states).includes("pending");
+
+  async function run(group: ProviderStatus, check: KeyCheck) {
+    const id = `${group.id}:${check.position}`;
+    setStates(prev => ({ ...prev, [id]: "pending" }));
+    try {
+      const result = await api.post<KeyCheck>(`/integrations/provider-status/${group.provider_keys[0]}/${check.position}/test`);
+      qc.setQueryData<ProviderStatus[]>(["provider-status"], rows => rows?.map(row =>
+        row.id !== group.id ? row : { ...row, checks: row.checks.map(c => c.position === result.position ? result : c) }));
+      setStates(prev => ({ ...prev, [id]: undefined }));
+    } catch {
+      setStates(prev => ({ ...prev, [id]: "error" }));
+    }
+  }
+
+  async function runAll() {
+    if (busy || !eligible.length) return;
+    const controller = new AbortController();
+    batch.current = controller;
+    setProgress({ done: 0, total: eligible.reduce((n, entry) => n + entry.checks.length, 0) });
+    // Limit concurrent providers and check each provider’s keys in order.
+    const queue = eligible.values();
+    async function worker() {
+      for (const { group, checks } of queue) {
+        for (const check of checks) {
+          if (controller.signal.aborted) return;
+          await run(group, check);
+          setProgress(prev => prev && { ...prev, done: prev.done + 1 });
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(3, eligible.length) }, worker));
+    batch.current = null;
+    setProgress(null);
+  }
+
+  return { states, busy, progress, run, runAll, hasTests: eligible.length > 0, reset: () => setStates({}) };
+}
+
+function CredentialCheck({ group, check, tests }: {
+  group: ProviderStatus; check: KeyCheck; tests: ReturnType<typeof useCredentialTests>;
+}) {
+  const state = tests.states[`${group.id}:${check.position}`];
+  const pending = state === "pending";
   const label = `${group.paired ? "Pair" : "Key"} ${check.position}`;
   const name = `${group.name} ${label}`;
-  const testable = ["untested", "passed", "failed"].includes(check.status);
   const timing = check.checked_at && `Last tested ${new Date(check.checked_at).toLocaleString()} · ${check.elapsed_ms} ms`;
   const result = checkLabels[check.status] + (check.http_status ? ` · HTTP ${check.http_status}` : "");
-  const test = useMutation({
-    mutationFn: () => api.post<KeyCheck>(`/integrations/provider-status/${group.provider_keys[0]}/${check.position}/test`),
-    retry: false,
-    onSuccess: result => qc.setQueryData<ProviderStatus[]>(["provider-status"], rows => rows?.map(row =>
-      row.id !== group.id ? row : { ...row, checks: row.checks.map(c => c.position === result.position ? result : c) })),
-  });
-  const color = test.isPending ? "text-muted-foreground"
-    : test.isError || check.status === "failed" ? "text-destructive"
+  const color = pending ? "text-muted-foreground"
+    : state === "error" || check.status === "failed" ? "text-destructive"
     : check.status === "passed" ? "text-emerald-700 dark:text-emerald-400"
     : ["incomplete", "blocked"].includes(check.status) ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground";
-  const hint = test.isPending ? undefined
-    : test.isError ? "Couldn’t run the test. Refresh and try again."
+  const hint = pending ? undefined
+    : state === "error" ? "Couldn’t run the test. Refresh and try again."
     : timing ? `${result} · ${timing}. ${checkHint(check)}` : checkHint(check);
   return <div className="flex items-center gap-2 whitespace-nowrap py-0.5 text-xs">
     <span className="min-w-10 font-medium">{label}</span>
     <span role="status" className={`mr-auto ${color}`} tabIndex={hint ? 0 : undefined} data-tooltip={hint}>
-      {test.isPending ? "Testing…" : test.isError ? "Test error" : checkLabels[check.status]}
+      {pending ? "Testing…" : state === "error" ? "Test error" : checkLabels[check.status]}
     </span>
-    {testable && <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Test connection for ${name}`}
-      data-tooltip="Test connection" disabled={test.isPending} onClick={() => test.mutate()}>
-      {test.isPending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <BugPlay className="h-4 w-4" />}
+    {canTest(check) && <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Test connection for ${name}`}
+      data-tooltip="Test connection" disabled={pending || !!tests.progress} onClick={() => tests.run(group, check)}>
+      {pending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <BugPlay className="h-4 w-4" />}
     </Button>}
   </div>;
 }
 
 export function DataProviderStatus() {
   const status = useQuery({ queryKey: ["provider-status"], queryFn: () => api.get<ProviderStatus[]>("/integrations/provider-status") });
+  const sections = groupProviders(status.data ?? []);
+  const tests = useCredentialTests(sections.flatMap(([, rows]) => rows));
   return <div className="max-w-5xl">
-    <div className="mb-4 flex items-start justify-between gap-3">
+    <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="space-y-1 text-sm text-muted-foreground">
         <p>Set credentials in <code>{hostedDashboard ? "cloud/.env" : "core/.env"}</code> and recreate the services to apply changes. Paired values match by comma position.</p>
-        <p>Hover over a status to review the last result. Testing a connection may use provider quota or incur charges.</p>
+        <p>Hover over a status to review the last result. Select Test to check all available keys and pairs. Checks may use provider quota or incur charges.</p>
       </div>
-      <TableRefreshButton refreshing={status.isFetching} onRefresh={() => status.refetch()} />
+      <div className="flex shrink-0 items-center gap-2 self-end sm:self-start">
+        <TableRefreshButton refreshing={status.isFetching} disabled={tests.busy} onRefresh={() => { tests.reset(); status.refetch(); }} />
+        <Button type="button" size="sm" variant="outline" onClick={tests.runAll}
+          disabled={status.isFetching || !!status.error || tests.busy || !tests.hasTests}
+          data-tooltip="Test all configured keys and pairs">
+          {tests.progress ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <BugPlay className="h-4 w-4" />}
+          <span aria-live="polite">{tests.progress ? `Testing… ${tests.progress.done}/${tests.progress.total}` : "Test"}</span>
+        </Button>
+      </div>
     </div>
     {status.error ? <ErrorBox error={status.error} /> : !status.data ? <Loading /> : !status.data.length ? <p>No data providers found.</p> :
     <Table aria-label="Data providers" className="provider-status-table"><THead><TR><TH>Provider</TH><TH>Environment variables</TH><TH>Status</TH><TH>Key checks</TH></TR></THead>
-      {groupProviders(status.data).map(([title, rows]) => <TBody key={title} aria-label={title}>
+      {sections.map(([title, rows]) => <TBody key={title} aria-label={title}>
         <TR><TH scope="rowgroup" colSpan={4} className="bg-muted text-foreground">{title}</TH></TR>
         {rows.map(group => <TR key={group.id}>
           <TD><div className="flex items-center gap-1">
@@ -240,7 +300,7 @@ export function DataProviderStatus() {
               <code className="break-all text-xs">{name}</code></div>)}</TD>
           <TD>{!group.environment_variables.length ? "Built in" : group.configured ? "Configured" : "Not configured"}</TD>
           <TD className="min-w-48">{group.checks?.length
-            ? group.checks.map(check => <CredentialCheck key={check.position} group={group} check={check} />)
+            ? group.checks.map(check => <CredentialCheck key={check.position} group={group} check={check} tests={tests} />)
             : <span className="text-muted-foreground">—</span>}</TD>
         </TR>)}
       </TBody>)}

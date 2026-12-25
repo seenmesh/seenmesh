@@ -3,9 +3,9 @@ import { RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 
-export function TableRefreshButton({ refreshing, onRefresh }: { refreshing: boolean; onRefresh: () => void }) {
+export function TableRefreshButton({ refreshing, onRefresh, disabled }: { refreshing: boolean; onRefresh: () => void; disabled?: boolean }) {
   return <Button type="button" size="sm" variant="outline" className="shrink-0 px-2" onClick={onRefresh}
-    disabled={refreshing} aria-label="Refresh data" data-tooltip="Refresh data">
+    disabled={refreshing || disabled} aria-label="Refresh data" data-tooltip="Refresh data">
     <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
   </Button>;
 }

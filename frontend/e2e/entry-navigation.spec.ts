@@ -1931,6 +1931,51 @@ test("Data provider status lets admins test credentials without editing them", a
   await expect(page.getByRole("link", { name: "Integrations" })).toHaveAttribute("aria-current", "page");
 });
 
+test("Data providers Test checks eligible keys and pairs once and continues after errors", async ({ page }) => {
+  await mockApp(page);
+  const rows = [
+    { id: "OpenRouter", provider_keys: ["openrouter"], checks: ["passed", "duplicate", "untested", "failed"] },
+    { id: "DataForSEO", provider_keys: ["dataforseo_labs", "dataforseo_backlinks"], checks: ["incomplete", "untested"] },
+    { id: "Ollama", provider_keys: ["ollama"], checks: ["blocked"] },
+    { id: "RSS", provider_keys: ["rss"], checks: [] },
+  ].map(row => ({ ...row, name: row.id, paired: row.id === "DataForSEO", configured: true,
+    environment: [], environment_variables: [], checks: row.checks.map((status, i) => ({ position: i + 1, status })) }));
+  await page.route("**/api/integrations/provider-status", route => route.fulfill({ json: rows }));
+  const calls: string[] = [];
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  await page.route("**/api/integrations/provider-status/*/*/test", async route => {
+    const [key, position] = new URL(route.request().url()).pathname.split("/").slice(-3);
+    calls.push(key + "/" + position);
+    await pending;
+    if (position === "1") return route.fulfill({ status: 503, json: { detail: "Unavailable" } });
+    return route.fulfill({ json: { position: Number(position), status: position === "3" ? "failed" : "passed" } });
+  });
+  await page.goto("/system-settings/data-providers");
+  const all = page.getByRole("button", { name: "Test", exact: true });
+  const refresh = page.getByRole("button", { name: "Refresh data" });
+  await expect(all).toBeEnabled();
+  await refresh.click();
+  await expect(all).toBeEnabled();
+  expect(calls).toEqual([]);
+  await all.click();
+  await expect(page.getByRole("button", { name: "Testing… 0/4" })).toBeDisabled();
+  await expect(refresh).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Test connection for OpenRouter Key 4" })).toBeDisabled();
+  await expect(page.getByText("Testing…", { exact: true })).toHaveCount(2);
+  finish();
+  await expect(all).toBeEnabled();
+  expect(calls.sort()).toEqual(["dataforseo_labs/2", "openrouter/1", "openrouter/3", "openrouter/4"]);
+  const table = page.getByRole("table", { name: "Data providers" });
+  await expect(table.getByRole("row", { name: /OpenRouter/ }).getByRole("status"))
+    .toHaveText(["Test error", "Duplicate", "Failed", "Passed"]);
+  await expect(table.getByRole("row", { name: /DataForSEO/ }).getByRole("status")).toHaveText(["Incomplete", "Passed"]);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await refresh.click();
+  await expect(table.getByText("Test error")).toHaveCount(0);
+  expect(calls).toHaveLength(4);
+});
+
 test("Ahrefs drawer saves both services together and preserves edits on failure", async ({ page }) => {
   await mockApp(page);
   const providers = [
