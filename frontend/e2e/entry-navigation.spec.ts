@@ -128,8 +128,9 @@ test("entry pages remain available with no brands", async ({ page }, testInfo) =
   await expect(page.getByRole("heading", { name: /^Team/ })).toBeVisible();
   await page.getByRole("link", { name: "Account settings", exact: true }).click();
   await expect(page.getByRole("heading", { name: /^Account/, level: 1 })).toBeVisible();
-  const checks = page.getByText("AI visibility checks", { exact: true }).locator("..");
-  await expect(checks.locator("dd")).toHaveText("37");
+  await expect(page.getByLabel("Account name")).toHaveValue("Test account");
+  await expect(page.getByText("Account usage", { exact: true })).toHaveCount(0);
+  expect(requests.some(r => r.path === "/usage/account")).toBe(false);
   await expect(page.getByRole("link", { name: "Billing" })).toHaveCount(0);
   expect(requests.filter((r) => r.path.startsWith("/brands/") && r.path !== "/brands/deleted")).toEqual([]);
 });

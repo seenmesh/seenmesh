@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { ErrorBox, Loading, PageHeader } from "@/components/ui/misc";
-import { AccountUsageCard } from "@/components/AccountUsage";
 import { directoryKey, directoryRequest, useDirectorySettings } from "@/hooks/useDirectorySettings";
 
 function AccountNameCard({ name, canEdit, onSave }: {
@@ -62,6 +61,5 @@ export function AccountPage() {
     {settings.isLoading && <Loading />}
     <ErrorBox error={settings.error} />
     {name !== undefined && <AccountNameCard key={organizationId ?? accountId} name={name} canEdit={canEdit} onSave={rename} />}
-    {!organizationId && <div className="mt-5 max-w-xl"><AccountUsageCard /></div>}
   </>;
 }
