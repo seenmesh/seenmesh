@@ -103,16 +103,6 @@ class ProviderAdapter:
         return Capabilities(category=self.category)
 
     @classmethod
-    def category_for_config(cls, config: dict[str, Any] | None = None) -> str:
-        """Which category a connection with this config belongs to.
-
-        Fixed for a real vendor, because the API does what it does. Overridden by the providers that are a blank
-        slate — a custom JSON endpoint is whatever you point it at — so the connection is filed under the job it
-        was configured for and the right collection task finds it.
-        """
-        return cls.category
-
-    @classmethod
     def declared_features(cls) -> list[str]:
         """What this provider says it can do, read from an un-credentialed instance.
 

@@ -68,8 +68,6 @@ class Settings(BaseSettings):
     bing_oauth_client_secret: str = Field(default="", alias="BING_OAUTH_CLIENT_SECRET")
     google_oauth_client_id: str = Field(default="", alias="GOOGLE_OAUTH_CLIENT_ID")
     google_oauth_client_secret: str = Field(default="", alias="GOOGLE_OAUTH_CLIENT_SECRET")
-    custom_source_url: str = Field(default="", alias="CUSTOM_SOURCE_URL")
-    custom_source_api_key: str = Field(default="", alias="CUSTOM_SOURCE_API_KEY")
     # App-level Google API key for PageSpeed Insights / Chrome UX Report (raises the keyless quota). Optional.
     google_api_key: str = Field(default="", alias="GOOGLE_API_KEY")
     # Google AI Studio key for Gemini. Separate from GOOGLE_API_KEY on purpose: that one is a Cloud console key

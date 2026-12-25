@@ -87,15 +87,16 @@ def test_failover_only_on_429_and_only_once_per_key(monkeypatch, query):
     assert attempts == ["b", "c", "a"]
 
 
-def test_custom_key_requires_operator_endpoint_and_fixed_transport(monkeypatch):
-    settings = get_settings()
-    url = "https://operator.example/search?q={query}"
-    monkeypatch.setattr(settings, "custom_source_url", url)
-    monkeypatch.setattr(settings, "custom_source_api_key", "example")
-    cls = get_adapter_class("custom_source")
-    config = {"request_url": url}
-    creds = providers.resolved_credentials(None, cls, None, config)
-    assert cls(credentials=creds, config=config)._impl()._headers() == {"Authorization": "Bearer example"}
-    for change in [{"request_url": "https://untrusted.example"}, {"links_url": "https://untrusted.example"},
-                   {"headers_json": '{"Other": "test"}'}, {"method": "POST"}]:
-        assert not providers.resolved_credentials(None, cls, None, {**config, **change})
+@pytest.mark.parametrize("cloud", [False, True])
+def test_retired_json_provider_is_unavailable_even_with_saved_settings(monkeypatch, cloud):
+    monkeypatch.setattr(get_settings(), "shared_cloud", cloud)
+    db = MagicMock()
+    db.scalars.return_value = ["custom_source", "custom_backlinks"]
+    for group in integrations.provider_status(db):
+        assert providers.RETIRED_PROVIDERS.isdisjoint(group["provider_keys"])
+    for key in providers.RETIRED_PROVIDERS:
+        assert key not in providers.ENV_CREDENTIALS
+        assert providers.find_connection(db, None, key) is None
+        with pytest.raises(HTTPException) as error:
+            integrations.test_provider_key(key, 1)
+        assert error.value.status_code == 404

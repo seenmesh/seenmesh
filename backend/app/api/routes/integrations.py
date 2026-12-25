@@ -151,11 +151,6 @@ def _provider_groups():
         variables = list(fields.values())
         present = list(env_credential_vars(key).values())
         config = {}
-        if key == "custom_source":
-            variables.append("CUSTOM_SOURCE_URL")
-            if settings.custom_source_url.strip():
-                present.append("CUSTOM_SOURCE_URL")
-                config["request_url"] = settings.custom_source_url.strip()
         if key in {"openai_compatible", "ollama"}:
             endpoint = getattr(settings, key + "_base_url").strip().rstrip("/")
             if endpoint:
@@ -219,7 +214,7 @@ def provider_settings(db: Session = Depends(system_db)):
             if not (cls.config_fields or cls.requires_connection):
                 continue
             if (key not in saved and not group["configured"]
-                    and (key == "custom_source" or any(field.required for field in cls.credential_fields))):
+                    and any(field.required for field in cls.credential_fields)):
                 continue
             keys.append(key)
         if keys:
@@ -360,7 +355,7 @@ def save_configurations(changes: list[ConfigurationChange], db: Session = Depend
                 if conn is None or conn.provider_key != cls.key:
                     raise HTTPException(404, "Provider connection unavailable.")
             conn.config = {**conn.config, **change.config}
-            conn.category = cls.category_for_config(conn.config)
+            conn.category = cls.category
             conn.status = "unverified"
             if change.is_enabled is not None:
                 conn.is_enabled = change.is_enabled

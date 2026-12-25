@@ -1,4 +1,4 @@
-import { Braces, Database, Link2 } from "lucide-react";
+import { Braces } from "lucide-react";
 
 // Dashboard Icons by Homarr Labs. Files are bundled so provider lists work offline.
 const dashboardIcons: Record<string, string> = {
@@ -18,11 +18,9 @@ const localLogos: Record<string, string> = {
 const shortNames: Record<string, string> = {
   google_search_console: "GSC", google_analytics_4: "GA4", bing_webmaster: "Bing",
   pagespeed_insights: "PageSpeed", crux: "CrUX", rss: "RSS", openai_compatible: "OpenAI-compatible",
-  custom_backlinks: "Backlinks API", custom_source: "Custom source",
 };
 const genericIcons = new Map([
   ["openai_compatible", Braces], ["openai-compatible api", Braces],
-  ["custom_backlinks", Link2], ["custom_source", Database], ["custom json api", Database],
 ]);
 
 export function ProviderIcon({ id, brand }: { id: string; brand?: string }) {

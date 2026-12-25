@@ -11,7 +11,7 @@ After signup, a customer adds a brand and its website. The account immediately h
 | Site crawler, PageSpeed, CrUX | Runtime, supported API credentials, crawl defaults | Crawl depth, page count, and collection frequency within platform limits |
 | GA4 and Google Search Console | SeenMesh Google OAuth application and callback | Authorize Google access, select properties, map websites, reconnect, or disconnect |
 | Bing Webmaster | Connector and collection jobs | Supply a credential for the account's verified sites and map each website |
-| RSS and custom endpoints | Fetching and scheduling | Feed URLs, endpoints, and any credentials required to read them |
+| RSS | Fetching and scheduling | Feed URLs |
 
 Offer a vendor's paid data through the platform when the platform's vendor agreement covers that use. Otherwise expose the connector with account-supplied credentials.
 
@@ -28,7 +28,7 @@ Offer a vendor's paid data through the platform when the platform's vendor agree
 | Use platform default | Clear the override on that field or credential and resume inheritance |
 | Turn off | Skip this capability for the account, including scheduled work |
 | Disconnect | Revoke or remove an account grant and stop collection through it |
-| Remove | Delete a customer-created instance, such as a custom endpoint |
+| Remove | Delete a customer-created instance, such as an RSS feed |
 
 ## Resolution and storage
 
@@ -36,7 +36,7 @@ Keep the integration catalog in code. Each capability declares its credential gr
 
 Store platform credentials in a server-side secret store. Store references and versioned platform defaults separately from account data. Store account credential overrides by account and credential group, and store only explicitly changed settings by account and capability. Existing account connections remain suitable for private grants and customer-created instances. Give each default instance a stable identity so overriding it replaces it in job enumeration. An explicitly added instance has its own identity.
 
-Use one backend resolver for the Integrations page, connection tests, chat, and collection jobs. Given an authenticated account and capability, it checks platform availability, plan entitlement, and account enablement. For each permitted setting, use the account override if present, otherwise the platform value, otherwise the adapter default. Zero and false are explicit values. Validate the effective configuration against current plan and operational limits. Resolve the credential bundle independently. Private-data connectors always require that account's grant. A custom endpoint requires its own credential and can never receive a platform secret.
+Use one backend resolver for the Integrations page, connection tests, chat, and collection jobs. Given an authenticated account and capability, it checks platform availability, plan entitlement, and account enablement. For each permitted setting, use the account override if present, otherwise the platform value, otherwise the adapter default. Zero and false are explicit values. Validate the effective configuration against current plan and operational limits. Resolve the credential bundle independently. Private-data connectors always require that account's grant.
 
 For example, SeenMesh could supply a DataForSEO login and a default result limit of 50. An account could set its limit to 20 while continuing to use the platform login. Rotating that login would take effect for the account's next job. If the customer later supplies their own login, resetting the limit would leave their login in use. If their login fails, show **Needs attention** and pause affected calls until they fix it or explicitly restore platform credentials.
 

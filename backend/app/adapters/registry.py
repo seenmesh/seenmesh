@@ -11,7 +11,6 @@ from app.adapters.backlinks.apify_semrush import ApifySemrushBacklinksAdapter
 from app.adapters.backlinks.dataforseo import DataForSEOBacklinksAdapter
 from app.adapters.backlinks.semrush import SemrushBacklinksAdapter
 from app.adapters.base import ProviderAdapter
-from app.adapters.custom_api import CustomAPIAdapter
 from app.adapters.search_data.ahrefs import AhrefsSearchDataAdapter
 from app.adapters.search_data.dataforseo import DataForSEOSearchDataAdapter
 from app.adapters.search_data.semrush import SemrushSearchDataAdapter
@@ -40,7 +39,7 @@ ADAPTERS: dict[str, type[ProviderAdapter]] = {
         GoogleAnalytics4Adapter,
         OpenAIAdapter, ClaudeAdapter, GeminiAdapter, OpenRouterAdapter, PerplexityAdapter, OpenAICompatibleAdapter,
         SerpApiAISurfacesAdapter,
-        RSSAdapter, HackerNewsAdapter, BlueskyAdapter, InstagramAdapter, RedditAdapter, TwitterAdapter, CustomAPIAdapter, ApifyLinkedInPostsAdapter,
+        RSSAdapter, HackerNewsAdapter, BlueskyAdapter, InstagramAdapter, RedditAdapter, TwitterAdapter, ApifyLinkedInPostsAdapter,
         SerpApiYouTubeAdapter, SerpApiTikTokDiscoverAdapter,
         DataForSEOBacklinksAdapter, AhrefsBacklinksAdapter, SemrushBacklinksAdapter, ApifySemrushBacklinksAdapter,
         DataForSEOSearchDataAdapter, AhrefsSearchDataAdapter, SemrushSearchDataAdapter,

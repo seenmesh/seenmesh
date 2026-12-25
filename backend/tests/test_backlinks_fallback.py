@@ -35,7 +35,7 @@ def test_disabled_unrelated_and_incapable_connections_are_not_used():
     db = Mock()
     db.scalars.return_value.all.return_value = [
         connection("semrush_backlinks", enabled=False),
-        connection("custom_source", pid),  # default custom capability is mentions, not backlinks
+        connection("custom_source", pid),  # retired provider with a saved row
         connection("apify_semrush_backlinks"),
     ]
     assert B.connected_providers(db, pid) == []

@@ -27,12 +27,13 @@ class ProviderNotConfigured(RuntimeError):
 
 GOOGLE_PROVIDERS = ("google_search_console", "google_analytics_4")
 
+RETIRED_PROVIDERS = {"custom_source", "custom_backlinks"}
+
 WEBSITE_PROVIDERS = {*GOOGLE_PROVIDERS, "bing_webmaster"}
 
 # Only these deployment variables may supply provider credentials.
 # Never pass shared credentials to an account-selected destination.
 ENV_CREDENTIALS: dict[str, dict[str, str]] = {
-    "custom_source": {"api_key": "CUSTOM_SOURCE_API_KEY"},
     "pagespeed_insights": {"api_key": "GOOGLE_API_KEY"},
     "crux": {"api_key": "GOOGLE_API_KEY"},
     "gemini": {"api_key": "GEMINI_API_KEY"},
@@ -65,20 +66,6 @@ ENV_CREDENTIALS: dict[str, dict[str, str]] = {
 
 
 def env_destination_matches(provider_key, config):
-    if provider_key == "custom_source":
-        from urllib.parse import urlsplit
-        target = get_settings().custom_source_url.strip()
-        config = config or {}
-        # Only a fixed HTTPS endpoint can receive the operator's bearer token.
-        # A second URL, custom headers or a POST template could redirect or echo it.
-        try:
-            parts = urlsplit(target)
-        except ValueError:
-            return False
-        return (parts.scheme == "https" and bool(parts.hostname) and "{" not in parts.netloc and not parts.username
-                and config.get("request_url") == target and "{api_key}" not in target
-                and config.get("method", "GET") == "GET" and not config.get("headers_json")
-                and not config.get("links_url"))
     if provider_key not in {"openai", "openai_compatible", "ollama", "perplexity", "bluesky"}:
         return True
     cls = get_adapter_class(provider_key)
@@ -157,8 +144,6 @@ def deployment_config(key: str, config: dict) -> dict:
         endpoint = getattr(get_settings(), key + "_base_url").strip().rstrip("/")
         if endpoint:
             return {**config, "base_url": endpoint}
-    if key == "custom_source":
-        return {**config, "request_url": get_settings().custom_source_url.strip()}
     return config
 
 
@@ -199,16 +184,7 @@ def build_connectionless_adapter(provider_key: str, config: dict[str, Any] | Non
 
 
 def connection_features(conn: Provider) -> set[str]:
-    """What this particular connection can do.
-
-    Read from the connection's own config rather than from the class, because a provider that is a blank slate is
-    whatever it was pointed at: one custom JSON endpoint returns mentions, another returns referring domains, and
-    only the saved config says which. `get_capabilities()` already takes `self.config` into account, so this just
-    stops throwing that config away. Credentials are not needed and not decrypted.
-
-    `ProviderAdapter.declared_features()` remains the class-level answer — everything the provider could do — and
-    is what the Integrations page lists and what error messages suggest.
-    """
+    """Resolve features without decrypting credentials. Retired providers have no features."""
     try:
         cls = get_adapter_class(conn.provider_key)
     except KeyError:
@@ -220,6 +196,8 @@ def connection_features(conn: Provider) -> set[str]:
 
 
 def find_connection(db: Session, brand_id: uuid.UUID | None, provider_key: str, enabled_only: bool = True) -> Provider | None:
+    if provider_key in RETIRED_PROVIDERS:
+        return None
     model = ProviderConnection if provider_key in WEBSITE_PROVIDERS else SystemProvider
     stmt = select(model).where(model.provider_key == provider_key)
     if enabled_only:
@@ -248,7 +226,8 @@ def website_adapter(db: Session, provider_key: str, connection_id: uuid.UUID | N
 
 def list_connections_for(db: Session, brand_id: uuid.UUID | None, category: str) -> list[Provider]:
     rows = list(db.scalars(select(SystemProvider).where(
-        SystemProvider.category == category, SystemProvider.is_enabled.is_(True)
+        SystemProvider.category == category, SystemProvider.is_enabled.is_(True),
+        SystemProvider.provider_key.not_in(RETIRED_PROVIDERS)
     ).order_by(SystemProvider.created_at, SystemProvider.id)).all())
     if category in {"search_performance", "analytics"}:
         rows.extend(db.scalars(select(ProviderConnection).where(

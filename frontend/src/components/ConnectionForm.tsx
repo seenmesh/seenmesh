@@ -5,13 +5,7 @@ export type ConfigField = ProviderMeta["config_fields"][number];
 
 export const cleanProviderName = (name: string) => name === "Any OpenAI-compatible API" ? "OpenAI-compatible API" : name;
 
-/**
- * Whether a field applies, given what the rest of the form currently says.
- *
- * A provider that is a blank slate — a custom JSON endpoint — needs different fields depending on what it was
- * pointed at, and showing every field for every job would be one long form in which most boxes are irrelevant and
- * nothing marks which. Hidden fields keep their values: switching back restores what was typed.
- */
+/** Hidden fields keep their values when the controlling field changes. */
 export function visible(showIf: Record<string, unknown> | undefined, config: Record<string, unknown>): boolean {
   if (!showIf || !Object.keys(showIf).length) return true;
   return Object.entries(showIf).every(([key, want]) => {

@@ -11,7 +11,7 @@ from app.intelligence.search_changes import windows
 from datetime import date, timedelta
 
 from app.models.provider import SystemProvider
-from app.services.providers import WEBSITE_PROVIDERS
+from app.services.providers import RETIRED_PROVIDERS, WEBSITE_PROVIDERS
 from app.models import ActionRecord, AnalyticsEvent, BrandMention, CollectionJob, OutcomeMeasurement, PlanItem, Brand, ProviderConnection
 from app.services.providers import list_connections_for
 from app.services.usage import public_job_error
@@ -62,7 +62,8 @@ def overview(brand: Brand = Depends(get_brand), db: Session = Depends(get_db)):
     ).all()
     # --- Integrations / jobs
     conns = list(db.scalars(select(ProviderConnection).where(ProviderConnection.provider_key.in_(WEBSITE_PROVIDERS))))
-    conns.extend(db.scalars(select(SystemProvider).where(SystemProvider.is_enabled.is_(True))))
+    conns.extend(db.scalars(select(SystemProvider).where(
+        SystemProvider.is_enabled.is_(True), SystemProvider.provider_key.not_in(RETIRED_PROVIDERS))))
     ai_conns = list_connections_for(db, brand.id, "ai")
     recent_jobs = db.scalars(select(CollectionJob).where(CollectionJob.brand_id == brand.id).order_by(desc(CollectionJob.created_at)).limit(8)).all()
     return {

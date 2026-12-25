@@ -13,7 +13,7 @@ from app.adapters.registry import get_adapter_class
 from app.api.routes.integrations import validate_fields
 from app.core.db import get_engine
 from app.models.provider import ProviderConnection, SystemProvider
-from app.services.providers import WEBSITE_PROVIDERS, env_destination_matches
+from app.services.providers import RETIRED_PROVIDERS, WEBSITE_PROVIDERS, env_destination_matches
 
 # Additional adapters require review of their destination and configuration fields.
 REVIEWED = {
@@ -30,7 +30,7 @@ def import_settings(db: Session, expected: int):
     old = ProviderConnection
     rows = db.execute(select(old.account_id, old.provider_key, old.config, old.created_at, old.is_enabled,
                              old.analysis_model_choice, old.chat_model_choice, old.visibility_models)
-                      .where(old.provider_key.not_in(WEBSITE_PROVIDERS | {"custom_source"}))
+                      .where(old.provider_key.not_in(WEBSITE_PROVIDERS | RETIRED_PROVIDERS))
                       .order_by(old.created_at, old.id)).all()
     if len(rows) != expected or len({r.account_id for r in rows}) != 1:
         raise ValueError("Expected one owner and the reviewed number of provider rows.")
@@ -49,7 +49,7 @@ def import_settings(db: Session, expected: int):
             raise ValueError("Review model identifiers before import.")
         if preferred is True:
             config["use_for_analysis"] = True
-        db.add(SystemProvider(provider_key=key, category=cls.category_for_config(config), config=config,
+        db.add(SystemProvider(provider_key=key, category=cls.category, config=config,
                               display_name=cls.display_name, created_at=row.created_at, is_enabled=row.is_enabled,
                               analysis_model_choice=row.analysis_model_choice, chat_model_choice=row.chat_model_choice,
                               visibility_models=row.visibility_models))

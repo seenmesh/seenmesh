@@ -8,7 +8,6 @@ from datetime import date
 from app.adapters.backlinks.ahrefs import AhrefsBacklinksAdapter
 from app.adapters.backlinks.apify_semrush import ApifySemrushBacklinksAdapter
 from app.adapters.backlinks.common import dedupe, host_only, row
-from app.adapters.backlinks.custom_backlinks import CustomBacklinksAdapter
 from app.adapters.backlinks.dataforseo import DataForSEOBacklinksAdapter
 from app.adapters.backlinks.semrush import SemrushBacklinksAdapter
 from app.adapters.base import CollectResult
@@ -135,52 +134,6 @@ def test_semrush_header_only_or_empty():
     assert SemrushBacklinksAdapter().normalize(CollectResult(raw={}, meta={})) == []
 
 
-# ------------------------------------------------------------------ Custom endpoint
-def _custom(**config):
-    return CustomBacklinksAdapter(credentials={}, config={"request_url": "https://api.example.com/x", **config})
-
-
-def test_custom_normalize_with_nested_path_and_mapping():
-    raw = {"data": {"refdomains": [
-        {"site": "https://ref-one.com/page", "links": "25", "follow": "20", "score": "70", "seen": "2026-01-02"},
-        {"site": "ref-two.com", "links": 2},
-    ]}}
-    rows = _custom(items_path="data.refdomains", map_domain="site", map_backlinks="links",
-                   map_dofollow="follow", map_rating="score", map_first_seen="seen").normalize(
-        CollectResult(raw=raw, meta={}))
-    assert [r["referring_domain"] for r in rows] == ["ref-one.com", "ref-two.com"]
-    assert rows[0]["backlinks"] == 25 and rows[0]["dofollow"] == 20 and rows[0]["domain_rating"] == 70.0
-    assert rows[0]["first_seen"] == date(2026, 1, 2)
-
-
-def test_custom_normalize_when_body_is_the_array():
-    raw = [{"domain": "a.com", "backlinks": 4}]
-    rows = _custom().normalize(CollectResult(raw=raw, meta={}))
-    assert rows == [row("a.com", backlinks=4)]
-
-
-def test_custom_normalize_bad_mapping_yields_nothing_rather_than_garbage():
-    raw = {"data": {"refdomains": [{"site": "a.com", "links": 4}]}}
-    assert _custom(items_path="wrong.path").normalize(CollectResult(raw=raw, meta={})) == []
-    assert _custom(items_path="data.refdomains", map_domain="nope").normalize(CollectResult(raw=raw, meta={})) == []
-
-
-def test_custom_respects_its_row_limit():
-    raw = [{"domain": f"d{n}.com", "backlinks": n} for n in range(50)]
-    assert len(_custom(limit=10).normalize(CollectResult(raw=raw, meta={}))) == 10
-
-
-def test_custom_url_template_and_ssrf_guard():
-    import pytest
-    from app.adapters.base import ProviderError
-    a = CustomBacklinksAdapter(credentials={"api_key": "k123"},
-                               config={"request_url": "https://api.example.com/r?site={target}&key={api_key}"})
-    assert a._url("acme.com") == "https://api.example.com/r?site=acme.com&key=k123"
-    private = CustomBacklinksAdapter(config={"request_url": "http://127.0.0.1:8080/{target}"})
-    with pytest.raises(ProviderError):
-        private._url("acme.com")
-
-
 # ================================================================== individual links
 from app.adapters.backlinks.common import dedupe_links, link_hash, link_row  # noqa: E402
 
@@ -246,21 +199,3 @@ def test_semrush_normalize_links_inverts_the_nofollow_flag():
     assert [r["dofollow"] for r in rows] == [True, False]
     assert rows[0]["anchor"] == "great tool" and rows[0]["page_title"] == "Post A"
     assert rows[0]["domain_rating"] == 44.0
-
-
-def test_custom_normalize_links_with_mapping_and_nofollow():
-    raw = {"items": [
-        {"from": "https://x.com/a", "to": "https://me.com/p", "text": "anchor text", "nf": "false"},
-        {"from": "https://y.com/b", "to": "https://me.com/q", "text": "other", "nf": "true"},
-    ]}
-    a = _custom(links_url="https://api.example.com/links?t={target}", links_items_path="items",
-                map_url_from="from", map_url_to="to", map_anchor="text", map_nofollow="nf")
-    rows = a.normalize_links(CollectResult(raw=raw, meta={}))
-    assert [r["dofollow"] for r in rows] == [True, False]
-    assert rows[0]["anchor"] == "anchor text" and rows[0]["referring_domain"] == "x.com"
-
-
-def test_custom_links_default_to_dofollow_when_no_flag_is_mapped():
-    raw = {"items": [{"url_from": "https://x.com/a", "url_to": "https://me.com/p", "anchor": "t"}]}
-    rows = _custom(links_items_path="items").normalize_links(CollectResult(raw=raw, meta={}))
-    assert rows[0]["dofollow"] is True and rows[0]["page_title"] is None
