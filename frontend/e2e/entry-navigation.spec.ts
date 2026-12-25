@@ -2371,7 +2371,7 @@ test("each visibility selection has independent sampling controls only when supp
   await page.getByRole("link", { name: "AI models" }).click();
   await expect(page.getByRole("heading", { name: "AI visibility sources" })).toBeVisible();
   await expect(page.getByText(/temperature/i)).toHaveCount(0);
-  await expect(page.getByText("240 checks per run")).toBeVisible();
+  await expect(page.getByText("80 checks per run")).toBeVisible();
   await page.getByLabel("Example active prompts").fill("5");
   await page.getByLabel("Example samples per prompt").fill("2");
   await expect(page.getByText("40 checks per run")).toBeVisible();
@@ -2397,7 +2397,7 @@ test("each visibility selection has independent sampling controls only when supp
   await expect(first.getByRole("checkbox")).toHaveCount(0);
   await page.getByLabel("Remove visibility source 1").click();
   await expect(first.getByLabel("Google Search")).toBeChecked();
-  await expect(page.getByText("180 checks per run")).toBeVisible();
+  await expect(page.getByText("60 checks per run")).toBeVisible();
   await page.getByRole("button", { name: "Reset" }).click();
   await expect(first.getByLabel("Google Search")).not.toBeChecked();
 });
@@ -2484,7 +2484,7 @@ test("AI visibility selects SerpApi and disables duplicate pairs in the shared m
   await page.goto("/system-settings/ai-models");
   const form = page.getByRole("form", { name: "AI models" });
   await expect(form.getByText("Google Gemini", { exact: true })).toBeVisible();
-  await expect(form.getByText("120 checks per run")).toBeVisible();
+  await expect(form.getByText("40 checks per run")).toBeVisible();
   await expect(form.getByRole("group", { name: "Visibility model 2" }).getByRole("spinbutton")).toHaveCount(0);
   await expect(form.getByRole("checkbox")).toHaveCount(0);
   await expect(form.getByLabel("Analysis provider").getByText("SerpApi")).toHaveCount(0);
@@ -2497,7 +2497,7 @@ test("AI visibility selects SerpApi and disables duplicate pairs in the shared m
   await expect(form.getByRole("option", { name: router.model })).toHaveAttribute("aria-disabled", "true");
   await model.press("Escape");
   await provider.selectOption(serp.source);
-  await expect(form.getByText("120 checks per run")).toBeVisible();
+  await expect(form.getByText("40 checks per run")).toBeVisible();
   await model.click();
   await expect(form.getByRole("listbox").getByRole("option")).toHaveText(["Google AI Overview", "Google AI Mode", "Google Gemini (already selected)", "Bing Copilot"]);
   await expect(form.getByRole("option", { name: "Google Gemini" })).toHaveAttribute("aria-disabled", "true");
@@ -2514,4 +2514,38 @@ test("AI visibility selects SerpApi and disables duplicate pairs in the shared m
   await expect(form.getByText("Saved", { exact: true })).toBeVisible();
   expect(visibility).toEqual([router]);
   expect(catalogs).toEqual(["router"]);
+});
+
+test("new prompts start at one sample and visibility separates rolling rates from the latest run", async ({ page }) => {
+  await mockApp(page);
+  await page.goto("/brand/mockreal/geo/prompts");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  const samples = page.getByRole("dialog").getByRole("spinbutton");
+  await expect(samples).toHaveValue("1");
+  await samples.fill("4");
+  await expect(samples).toHaveValue("4");
+  const current = { date: "2026-01-02", runs: 2, days: 2, samples: 4, brand_mention_rate: .5, own_domain_cited_rate: .25, competitors: {} };
+  await page.route("**/api/brands/mockreal-id/geo/visibility", route => route.fulfill({ json: {
+    summary: { run_id: "latest", samples: 1, prompts: 1, providers: ["openai"], observed_at: admin.created_at, brand_mention_rate: 0, competitors: {} },
+    trend: { current, previous: null, history: [{ ...current, date: "2026-01-01", brand_mention_rate: 1 }, current] },
+    previous: null, by_prompt: [], methodology: {},
+  } }));
+  await page.goto("/brand/mockreal/geo/visibility");
+  await expect(page.getByText("Brand mentions · 4 weeks", { exact: true })).toBeVisible();
+  await expect(page.locator(".workspace-metrics").getByText("50%", { exact: true })).toBeVisible();
+  await expect(page.getByText("Mention rate · 4-week moving average")).toBeVisible();
+  await expect(page.getByText("By prompt and provider · latest run")).toBeVisible();
+});
+
+test("editors see frequencies without requesting owner schedule details", async ({ page }) => {
+  const requests = await mockApp(page, { role: "editor" });
+  await page.route("**/jobs/catalog", route => route.fulfill({ json: [
+    { task_type: "run_ai_visibility", cost: "paid", scope: "brand", default: false, schedule_minutes: [10080] },
+  ] }));
+  await page.goto("/brand/mockreal/overview");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Repeat · Weekly")).toBeVisible();
+  await expect(dialog.getByRole("combobox")).toHaveCount(0);
+  expect(requests.some(r => r.path.endsWith("/schedules"))).toBe(false);
 });

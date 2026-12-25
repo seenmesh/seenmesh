@@ -28,6 +28,7 @@ async function mockApp(page: Page, options: { active?: number; failCatalog?: boo
     else if (path === `/brands/${brand.id}`) data = brand;
     else if (path === "/notifications") data = { unread: 0, items: [] };
     else if (path.endsWith("/overview")) data = { brand, seo: [], geo: { current: null, previous: null, runs_history: [] }, brand_monitoring: { total: 0, mentions: {}, with_intent: 0 }, opportunities: { counts: {}, top: [] }, actions: { counts: {}, recent: [], outcomes: [] } };
+    else if (path.endsWith("/domains")) data = [{ id: "primary", hostname: "mockreal.test", role: "primary", is_active: true }];
     else if (path.endsWith("/jobs/activity")) data = { active: options.active ?? 0 };
     else if (path.endsWith("/scorecard")) data = null;
     else if (path.endsWith("/jobs/catalog")) {
@@ -176,5 +177,50 @@ test("running count updates and blocks starting jobs until all active jobs finis
   activity.active = 0;
   await expect(page.getByRole("button", { name: "Run", exact: true })).toBeVisible({ timeout: 10000 });
   await expect(page.getByRole("dialog").getByRole("button", { name: "Run 8 jobs", exact: true })).toBeEnabled();
+  expect(submitted).toEqual([]);
+});
+
+test("owners can change or pause a schedule per website without running jobs", async ({ page }) => {
+  const submitted = await mockApp(page);
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  const domains = ["one", "two"].map(id => ({ id, hostname: id + ".test", role: "primary", is_active: true }));
+  const schedules = [{ id: "first", task_type: "crawl_domain", interval_minutes: 10080, is_enabled: true,
+    params: { domain_id: "one", depth: 2 }, label: "Keep my label" }];
+  const writes: string[] = [];
+  await page.route("**/domains", route => route.fulfill({ json: domains }));
+  await page.route(/\/schedules(?:\/[^/]+)?$/, route => {
+    const method = route.request().method();
+    if (method === "GET") return route.fulfill({ json: schedules });
+    const body = route.request().postDataJSON();
+    writes.push(method);
+    if (method === "POST") schedules.push({ ...body, id: "second" });
+    else Object.assign(schedules[0], body);
+    return route.fulfill({ json: body });
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const first = dialog.getByLabel("Frequency for Crawl domain on one.test");
+  const second = dialog.getByLabel("Frequency for Crawl domain on two.test");
+  await expect(first).toHaveValue("10080");
+  await expect(second).toHaveValue("0");
+  await dialog.getByRole("button", { name: "Clear all" }).click();
+  await page.route("**/schedules/first", route => route.fulfill({ status: 409, json: { detail: "Retry this change" } }), { times: 1 });
+  await first.selectOption("1440");
+  await expect(dialog.getByRole("alert")).toContainText("Retry this change");
+  await expect(first).toHaveValue("10080");
+  await first.selectOption("1440");
+  await expect(first).toHaveValue("1440");
+  expect(schedules[0].params.depth).toBe(2);
+  expect(schedules[0].label).toBe("Keep my label");
+  await second.selectOption("43200");
+  await expect(second).toHaveValue("43200");
+  expect(schedules[1].params.domain_id).toBe("two");
+  await first.selectOption("0");
+  await expect(first).toHaveValue("0");
+  await expect(dialog.getByText("Schedule saved.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Run 0 jobs" })).toBeDisabled();
+  expect(schedules[0].is_enabled).toBe(false);
+  expect(writes).toEqual(["PATCH", "POST", "PATCH"]);
   expect(submitted).toEqual([]);
 });

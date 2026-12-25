@@ -121,7 +121,7 @@ def setup_items(db: Session, brand: Brand) -> list[Draft]:
                                                                        f"How do I {base[0]}?" if base else f"How do I get started with {brand.brand_name}?"]
         out.append(Draft("setup:prompts", "setup", "ai_visibility", "Add 10+ prompts customers ask AI assistants",
                          "AI answers are a growing acquisition channel; prompts are how we measure whether you appear in them.",
-                         ["GEO AI Visibility → Add prompts (intent: commercial/comparison), 3 samples per run"],
+                         ["GEO AI Visibility → Add prompts (intent: commercial/comparison), 1 sample per source per run"],
                          impact=75, effort=1, suggestions={"prompts": sugg}))
     if not list_connections_for(db, brand.id, "ai"):
         out.append(Draft("setup:ai_provider", "setup", "ai_visibility", "Connect an AI provider (OpenAI or Gemini)",
@@ -269,7 +269,9 @@ def fix_items(db: Session, brand: Brand) -> list[Draft]:
     # AI visibility: prompts where the brand is absent
     runs = D.latest_runs(db, brand.id, 1)
     if runs:
-        absent = [r for r in D.visibility_by_prompt(db, brand.id, runs[0]) if r["brand_mention_rate"] == 0]
+        repeated = D.repeated_absences(db, brand.id)
+        absent = [r for r in D.visibility_by_prompt(db, brand.id, runs[0])
+                  if (r["prompt_id"], r["provider"]) in repeated and r["answer_shown"] and not r["brand_mention_rate"]]
         if absent:
             seen = {}
             for r in absent:
@@ -277,8 +279,8 @@ def fix_items(db: Session, brand: Brand) -> list[Draft]:
                 seen[r["prompt_id"]]["providers"].append(r["provider"])
                 for n, v in r["competitors"].items():
                     seen[r["prompt_id"]]["competitors"][n] = max(seen[r["prompt_id"]]["competitors"].get(n, 0), v["rate"])
-            out.append(Draft("fix:ai_absent", "fix", "ai_visibility", f"Create content for {len(seen)} prompt(s) where AI assistants never mention you",
-                             "When someone asks ChatGPT/Gemini these questions, competitors get recommended and you do not.",
+            out.append(Draft("fix:ai_absent", "fix", "ai_visibility", f"Create content for {len(seen)} prompt(s) with repeated missed mentions",
+                             "At least one provider answered these prompts on multiple days in the last four weeks without mentioning your brand.",
                              ["Publish a page that answers each prompt directly (clear facts, comparison table, FAQ)", "Get the page cited on sites AI already trusts (see Backlinks routine)",
                               "Re-run AI visibility in 4-6 weeks"], impact=75, effort=4,
                              suggestions={"prompts": [{**v, "outline": _outline(v["prompt"], brand.brand_name, list(v["competitors"]))} for v in list(seen.values())[:15]]},
@@ -298,8 +300,10 @@ def _topic_pool(db: Session, brand: Brand) -> list[dict[str, Any]]:
                                  "score": r["impressions"] / max(1, r["position"]), "page": r["page"]})
     runs = D.latest_runs(db, brand.id, 1)
     if runs:
+        repeated = D.repeated_absences(db, brand.id)
         for r in D.visibility_by_prompt(db, brand.id, runs[0]):
-            if r["brand_mention_rate"] < 0.5:
+            if r["answer_shown"] and r["brand_mention_rate"] < 0.5 and (
+                    r["brand_mention_rate"] > 0 or (r["prompt_id"], r["provider"]) in repeated):
                 pool.append({"topic": r["prompt"], "source": "AI visibility", "reason": f"{r['provider']} mentions you in only {r['brand_mention_rate']:.0%} of answers", "score": 50 * (1 - r["brand_mention_rate"])})
     for kw in D.target_keywords(db, brand.id):
         pool.append({"topic": kw.text, "source": "Target keyword", "reason": f"importance {kw.importance}/5", "score": 8 * kw.importance})
@@ -654,10 +658,10 @@ def _opportunity_rules(db: Session, brand: Brand, domain) -> list[Draft]:
                                         "summary": f"{len(weak)} prompt(s) where your domain is cited in under 30% of grounded answers"}],
                              source="geo:third_party_citations"))
 
-        # --- a competitor gaining share of voice between runs
-        two = D.latest_runs(db, brand.id, 2)
-        if len(two) == 2:
-            now, before = D.visibility_summary(db, brand.id, two[0]), D.visibility_summary(db, brand.id, two[1])
+        # Compare full windows only when each contains measurements on multiple days.
+        trend = D.visibility_trend(db, brand.id)
+        now, before = trend["current"], trend["previous"]
+        if now and before:
             gaining = [{"competitor": n, "now": rate, "before": before["competitors"].get(n, 0.0),
                         "gain": round(rate - before["competitors"].get(n, 0.0), 3)}
                        for n, rate in now["competitors"].items() if rate - before["competitors"].get(n, 0.0) >= 0.15]
@@ -665,7 +669,7 @@ def _opportunity_rules(db: Session, brand: Brand, domain) -> list[Draft]:
                 top = max(gaining, key=lambda g: g["gain"])
                 out.append(Draft("fix:competitor_ai_gain", "fix", "competitors",
                                  f"{top['competitor']} is gaining ground in AI answers",
-                                 f"Their mention rate rose from {top['before']:.0%} to {top['now']:.0%} between the last two runs. "
+                                 f"Their mention rate rose from {top['before']:.0%} to {top['now']:.0%} between the previous and latest four-week periods. "
                                  "Share of AI recommendations is being taken while you watch.",
                                  ["Open the prompts where they now appear and read which sources are cited",
                                   "Match or beat that content on your own site",
@@ -673,8 +677,8 @@ def _opportunity_rules(db: Session, brand: Brand, domain) -> list[Draft]:
                                  impact=clamp(100 * top["gain"] + 20, 25, 80), effort=3, confidence=0.55,
                                  suggestions={"competitors": sorted(gaining, key=lambda g: -g["gain"]),
                                               "samples": {"now": now["samples"], "previous": before["samples"]}},
-                                 evidence=[{"table": "ai_answer_observations", "record_ids": [str(two[0]), str(two[1])],
-                                            "summary": "Comparison of the last two AI visibility runs"}],
+                                 evidence=[{"table": "ai_answer_observations", "record_ids": [],
+                                            "summary": "Comparison of successive four-week AI visibility averages"}],
                                  source="geo:competitor_gain"))
 
     # --- pages with traffic but almost no conversions

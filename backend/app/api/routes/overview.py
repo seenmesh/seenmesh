@@ -37,7 +37,8 @@ def overview(brand: Brand = Depends(get_brand), db: Session = Depends(get_db)):
                     "analytics": _analytics_block(db, d.id)})
     # --- GEO
     runs = D.latest_runs(db, brand.id, 2)
-    geo = {"current": D.visibility_summary(db, brand.id, runs[0]) if runs else None,
+    geo = {"trend": D.visibility_trend(db, brand.id),
+           "current": D.visibility_summary(db, brand.id, runs[0]) if runs else None,
            "previous": D.visibility_summary(db, brand.id, runs[1]) if len(runs) > 1 else None,
            "runs_history": [D.visibility_summary(db, brand.id, r) for r in D.latest_runs(db, brand.id, 12)],
            "ai_traffic": (D.ai_referral_traffic(db, domains[0].id, 28) if domains else {"available": False})}

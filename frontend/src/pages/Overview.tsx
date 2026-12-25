@@ -1,3 +1,4 @@
+import { VisibilityRates, VisibilityTrendChart, type VisibilityTrend } from "@/components/VisibilityTrend";
 import { LandingPageAnalytics } from "@/components/LandingPageAnalytics";
 import { SearchChanges } from "@/components/SearchChanges";
 import { TrendingUp } from "lucide-react";
@@ -59,7 +60,7 @@ function VisitorsChart({ daily }: { daily: VisitorsDay[] }) {
 interface OverviewData {
   brand: { name: string; brand_name: string };
   seo: { domain_id: string; hostname: string; gsc_property: string | null; crawl: { run_id: string; finished_at: string; overall_score: number | null; categories: Record<string, number>; findings_count: Record<string, number>; html_pages: number; total_urls: number } | null; search: { available: boolean; totals?: { clicks: number; impressions: number; ctr: number; position: number }; previous?: { clicks: number; impressions: number; ctr: number; position: number }; daily?: { date: string; clicks: number; impressions: number }[] }; analytics: { available: boolean; totals?: AnalyticsTotals; previous?: AnalyticsTotals; daily?: VisitorsDay[] } }[];
-  geo: { current: GeoSummary | null; previous: GeoSummary | null; runs_history: GeoSummary[]; ai_traffic?: { available: boolean; sessions: number; previous_sessions: number; share_of_sessions: number; by_assistant: { assistant: string; sessions: number }[] } };
+  geo: { trend?: VisibilityTrend; current: GeoSummary | null; previous: GeoSummary | null; runs_history: GeoSummary[]; ai_traffic?: { available: boolean; sessions: number; previous_sessions: number; share_of_sessions: number; by_assistant: { assistant: string; sessions: number }[] } };
   brand_monitoring: { mentions: Record<string, number>; total: number; with_intent: number };
   opportunities: { counts: Record<string, number>; top: { id: string; title: string; module: string; priority_score: number; impact_score: number; confidence: number; effort: number; recommended_action: string; status: string }[] };
   actions: { counts: Record<string, number>; recent: { id: string; title: string; status: string; updated_at: string }[]; outcomes: { action_id: string; plan_item_id: string; title: string; metric_key: string; baseline_value: number | null; current_value: number | null; delta_pct: number | null; measured_at: string }[] };
@@ -82,7 +83,7 @@ export function Overview() {
   const primary = data.seo[0];
   const geo = data.geo.current;
   const aiTraffic = data.geo.ai_traffic;
-  const comps = geo ? Object.entries(geo.competitors).slice(0, 5) : [];
+  const comps = Object.entries(data.geo.trend?.current?.competitors ?? {}).slice(0, 5);
   const nothingConfigured = !primary?.crawl && !primary?.search?.available && !primary?.analytics?.available && !geo && !data.brand_monitoring.total;
 
   return (
@@ -144,8 +145,7 @@ export function Overview() {
       <div className="workspace-metrics grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         {geo ? (
           <>
-            <Metric label="Brand mention rate" value={fmtPct(geo.brand_mention_rate, 0)} change={delta(geo.brand_mention_rate, data.geo.previous?.brand_mention_rate)} source={`${geo.samples} samples · ${geo.providers.join(", ")}`} hint="Share of sampled AI answers that mention the brand or an alias." />
-            <Metric label="Own site cited" value={fmtPct(geo.own_domain_cited_rate, 0)} change={delta(geo.own_domain_cited_rate, data.geo.previous?.own_domain_cited_rate)} source="grounded answers only" hint="Share of answers whose citations include your own domain." />
+            <VisibilityRates trend={data.geo.trend} />
             <Metric
               label="Visits from AI assistants"
               value={aiTraffic?.available ? fmtInt(aiTraffic.sessions) : "—"}
@@ -157,28 +157,18 @@ export function Overview() {
               label="AI answers sampled"
               value={fmtInt(geo.samples)}
               source={[geo.prompts != null ? `${fmtInt(geo.prompts)} prompts` : null, `${geo.providers.length} providers`, "latest run"].filter(Boolean).join(" · ")}
-              hint="Number of AI answers collected in the latest run, including repeated samples across prompts and providers. This shows the sample size behind the mention and citation rates."
+              hint="Number of AI answers collected in the latest run, including repeated samples across prompts and providers. The four-week rates include earlier runs."
             />
           </>
         ) : (
           <Card className="col-span-full"><CardContent className="py-6 text-sm text-muted-foreground">No run yet. <Link className="text-primary underline" to="/geo">Run GEO AI Visibility</Link>.</CardContent></Card>
         )}
       </div>
-      {data.geo.runs_history.length > 1 && (
-        <Card className="mb-6">
-          <CardHeader><CardTitle info="Each point is one sampling run across all prompts and providers.">Brand mention rate</CardTitle></CardHeader>
-          <CardContent>
-            <TimeSeriesChart height={180} xKey="t" leftMaxCap={100} leftTickFormatter={(v) => `${v}%`}
-              data={[...data.geo.runs_history].reverse().map((r) => ({ t: r.observed_at ? fmtDay(r.observed_at) : "", rate: Math.round((r.brand_mention_rate ?? 0) * 100) }))}
-              series={[{ key: "rate", label: "Brand mention %", color: "#7c3aed" }]} />
-          </CardContent>
-        </Card>
-      )}
-
+      <VisibilityTrendChart trend={data.geo.trend} />
       {geo && (
         <Card className="mb-6">
           <CardContent className="pt-5">
-            <div className="text-xs font-medium text-muted-foreground">Competitors AI mention rate</div>
+            <div className="text-xs font-medium text-muted-foreground">Competitor mention rates · 4 weeks</div>
             {comps.length ? (
               <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-3">
                 {comps.map(([n, r]) => (
@@ -186,11 +176,11 @@ export function Overview() {
                     <span className="w-32 shrink-0 truncate" data-tooltip={n}>{n}</span>
                     <div className="min-w-0 flex-1 h-2 rounded bg-slate-100 dark:bg-slate-800"><div className="h-2 rounded bg-amber-400" style={{ width: `${r * 100}%` }} /></div>
                     <span className="w-12 shrink-0 text-right tabular-nums">{fmtPct(r, 0)}</span>
-                    {data.geo.previous && data.geo.previous.competitors[n] != null && r - data.geo.previous.competitors[n] >= 0.1 && <span className="inline-flex shrink-0 items-center gap-0.5 text-xs text-amber-700 dark:text-amber-300"><TrendingUp className="h-3 w-3" /> gaining</span>}
+                    {data.geo.trend?.previous && data.geo.trend.previous.competitors[n] != null && r - data.geo.trend.previous.competitors[n] >= 0.1 && <span className="inline-flex shrink-0 items-center gap-0.5 text-xs text-amber-700 dark:text-amber-300"><TrendingUp className="h-3 w-3" /> gaining</span>}
                   </div>
                 ))}
               </div>
-            ) : <p className="text-sm text-muted-foreground mt-2">No competitor mentioned in the latest run.</p>}
+            ) : <p className="text-sm text-muted-foreground mt-2">No competitor mentions recorded in the last four weeks.</p>}
           </CardContent>
         </Card>
       )}

@@ -16,7 +16,7 @@ class PromptIn(BaseModel):
     language: str = "en"
     country: str = "US"
     is_active: bool = True
-    samples_per_run: int = Field(default=3, ge=1, le=10)
+    samples_per_run: int = Field(default=1, ge=1, le=10)
     tags: list[str] = Field(default_factory=list)
 
 

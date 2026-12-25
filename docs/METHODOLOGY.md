@@ -1,7 +1,7 @@
 # AI search visibility — measurement methodology
 
-**What we measure.** For each prompt in a brand we call each configured AI provider's public API *N* times
-(`samples_per_run`, default 3) and store every answer as a separate observation with: provider, model requested, model version
+**What we measure.** Each active prompt runs once per selected source by default. A prompt can request 1–10 samples
+per source per run (`samples_per_run`). We store each result separately, including the provider, model requested, model version
 returned by the API, language/country instruction, requested tools, whether the provider used search grounding,
 citations returned by the API, latency, token usage and the raw payload.
 
@@ -9,6 +9,12 @@ Visibility requests leave temperature unset so each model uses its own default. 
 
 **Mention rate.** Share of samples (per prompt × provider, and aggregated) whose answer text contains the brand name or an alias
 (case-insensitive, whole-word). Same for each competitor.
+
+**Four-week trends.** Each point averages the individual run rates for the 28 UTC calendar days ending on that date.
+Each run has equal weight, including runs made with different sample counts. Failed requests are excluded. A successful
+search without an AI answer counts as a check without a mention. Comparisons with the preceding four weeks require
+valid samples on at least two dates in each period. A missing-mention recommendation requires actual answers on at
+least two dates without a mention for that prompt and provider. The detailed tables retain individual run results.
 
 **Position.** Order of first appearance among tracked entities in the answer (1 = mentioned first). When the entity sits inside
 a numbered or bulleted list we also record its list rank. These are *answer-structure* signals, not search rankings.

@@ -133,10 +133,12 @@ class ToolRunner:
         rows = D.visibility_by_prompt(self.db, self.brand.id, runs[0])
         for r in rows:
             r["record_ids"] = r.pop("observation_ids")
-        return {"summary": D.visibility_summary(self.db, self.brand.id, runs[0]),
+        trend = D.visibility_trend(self.db, self.brand.id)
+        return {"four_week_average": trend["current"], "previous_four_weeks": trend["previous"],
+                "summary": D.visibility_summary(self.db, self.brand.id, runs[0]),
                 "previous_summary": D.visibility_summary(self.db, self.brand.id, runs[1]) if len(runs) > 1 else None,
                 "by_prompt": rows,
-                "methodology": "API sampling; rates = share of samples mentioning the entity; not a consumer-app ranking."}
+                "methodology": "Use four-week averages for trends. One missing mention in a run is insufficient evidence of a decline."}
 
     def tool_get_analytics(self, days: int = 28, limit: int = 25) -> dict[str, Any]:
         out: dict[str, Any] = {"domains": []}

@@ -10,10 +10,14 @@ import { hostedDashboard } from "@/lib/workspace";
 import { AccountUsageNotice } from "@/edition";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
+import { FREQUENCIES, ScheduleFrequency, useScheduleControls } from "@/components/RecurringSchedules";
 import { isFreeJob, JobWorkflow, type CatalogItem } from "@/components/job-workflow";
 
 function JobPicker({ pid, runDisabled, jobsRunning, onDone }: { pid: string; runDisabled: boolean; jobsRunning: boolean; onDone: () => void }) {
   const qc = useQueryClient();
+  const { canManage } = useBrandAccess();
+  const controls = useScheduleControls(canManage);
+  const { setSchedule } = controls;
   const { data: usage, isError: usageFailed } = useAccountUsage();
   // Only store explicit choices. A background catalog refresh must not undo the user's selection.
   const [choices, setChoices] = useState<Record<string, boolean>>({});
@@ -52,10 +56,30 @@ function JobPicker({ pid, runDisabled, jobsRunning, onDone }: { pid: string; run
     items.map((job) => [job.task_type, mode === "all" || (mode === "free" && isFreeJob(job))]),
   ));
 
+  function schedule(job: CatalogItem) {
+    const { task_type: task, scope, schedule_minutes: minutes } = job;
+    const summary = minutes?.length
+      ? minutes.map(m => FREQUENCIES.find(f => f.value === m)?.label ?? `Every ${m} min`).join(", ")
+      : "Never";
+    const rows = controls.rowsFor(task, job.label, scope === "domain");
+    return <div className="mx-3 space-y-1 border-t py-2 text-xs text-muted-foreground">
+      {!canManage || controls.error || !rows.length
+        ? <>Repeat · {summary}</>
+        : controls.loading ? "Loading schedule…" : rows.map(row => (
+          <div key={row.key} className="flex items-center gap-2">
+            <span className="max-w-[45%] truncate" title={row.domain?.hostname}>{row.domain && rows.length > 1 ? row.domain.hostname : "Repeat"}</span>
+            <ScheduleFrequency compact controls={controls} row={row} disabled={run.isPending} />
+          </div>
+        ))}
+    </div>;
+  }
+
   return <>
     <hr className="my-4 shrink-0 border-t" />
     <div className="min-h-0 max-h-[55vh] overflow-y-auto">
       <AccountUsageNotice scope="manual" />
+      {canManage && <p className="mb-3 text-xs text-muted-foreground">Checkboxes select jobs to run now. Repeat changes save immediately and may incur charges.</p>}
+      {canManage && controls.error && <p role="alert" className="mb-3 text-sm text-destructive">Could not load schedule controls. Reopen Run jobs to retry.</p>}
       {expectedChecks != null && <p className="mb-3 text-sm">Estimated AI visibility checks for this run · {expectedChecks.toLocaleString()}
         {checkCredits != null && <> · {creditAmount(checkCredits)}</>}
         {visibility?.source_count != null && visibility.active_prompts != null && <span className="block text-xs text-muted-foreground">
@@ -68,11 +92,14 @@ function JobPicker({ pid, runDisabled, jobsRunning, onDone }: { pid: string; run
       {pageSpeed && usage?.credit_rates && <p className="mb-3 text-sm">Page speed · {creditAmount(usage.credit_rates.provider_requests)} per page · Up to 5 pages per website</p>}
       {isPending ? <p role="status" className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading available jobs…</p>
         : isError ? <div role="alert" className="py-8 text-center text-sm"><p>Could not load available jobs.</p><Button className="mt-3" variant="outline" onClick={() => refetch()}>Try again</Button></div>
-        : items.length ? <JobWorkflow items={items} checked={checked} disabled={run.isPending}
+        : items.length ? <JobWorkflow schedule={schedule} items={items} checked={checked} disabled={run.isPending}
           onChange={(task, value) => setChoices((current) => ({ ...current, [task]: value }))} />
         : <p className="py-12 text-center text-sm text-muted-foreground">No runnable jobs. Add a website or ask your administrator to configure providers.</p>}
     </div>
     <hr className="my-4 shrink-0 border-t" />
+    {setSchedule.isError && <p role="alert" className="mb-3 text-sm text-destructive">Could not save schedule. {setSchedule.error.message}</p>}
+    {setSchedule.isPending && <p role="status" className="mb-3 text-xs">Saving schedule…</p>}
+    {setSchedule.isSuccess && <p role="status" className="mb-3 text-xs">Schedule saved.</p>}
     {blocked && <p role="status" className="mb-3 shrink-0 text-sm text-destructive">{blocked}</p>}
     {run.isError && <p role="alert" className="mt-3 shrink-0 text-sm text-destructive">Could not start jobs. {run.error.message}</p>}
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
@@ -88,9 +115,9 @@ function JobPicker({ pid, runDisabled, jobsRunning, onDone }: { pid: string; run
         </div>
       </div>
       <div className="flex gap-2">
-        <Button variant="outline" onClick={onDone}>Cancel</Button>
+        <Button variant="outline" onClick={onDone}>{setSchedule.isSuccess ? "Done" : "Cancel"}</Button>
         <Button onClick={() => run.mutate(selected.map((job) => job.task_type))}
-          disabled={runDisabled || !selected.length || run.isPending || isError || !!blocked || (hostedDashboard && (!usage?.enabled || usageFailed))}>
+          disabled={runDisabled || setSchedule.isPending || !selected.length || run.isPending || isError || !!blocked || (hostedDashboard && (!usage?.enabled || usageFailed))}>
           {jobsRunning || run.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
           {jobsRunning ? "Running..." : run.isPending ? "Starting…" : `Run ${selected.length} job${selected.length === 1 ? "" : "s"}`}
         </Button>

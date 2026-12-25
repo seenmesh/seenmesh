@@ -1,3 +1,4 @@
+import { VisibilityRates, VisibilityTrendChart, type VisibilityTrend } from "@/components/VisibilityTrend";
 import { useNumericSort } from "@/components/ui/numeric-sort";
 import { HeaderFilter, useColumnFilters } from "@/components/ui/header-filter";
 import { RowSelection, SelectAllRows, SelectRow } from "@/components/ui/row-selection";
@@ -26,7 +27,7 @@ import { CsvExportButton, type CsvColumn } from "@/components/ui/csv-export";
 
 interface PromptRow { prompt_id: string; prompt: string; intent: string | null; topic: string | null; provider: string; samples: number; grounded_samples: number; answer_shown: number; brand_mention_rate: number; brand_mention_rate_when_shown: number | null; brand_avg_position: number | null; own_domain_cited_rate: number; competitors: Record<string, { rate: number; avg_position: number | null }>; top_cited_domains: [string, number][]; models: string[] }
 interface Summary { run_id: string | null; observed_at: string | null; samples: number; prompts?: number; providers: string[]; brand_mention_rate: number | null; answer_shown_rate?: number | null; own_domain_cited_rate: number | null; competitors: Record<string, number> }
-interface Visibility { summary: Summary; previous: Summary | null; by_prompt: PromptRow[]; methodology: Record<string, string> }
+interface Visibility { trend?: VisibilityTrend; summary: Summary; previous: Summary | null; by_prompt: PromptRow[]; methodology: Record<string, string> }
 interface Observation { id: string; prompt_id: string; run_id: string; sample_index: number; provider_key: string; model: string; model_version: string | null; grounded: boolean; grounding_type: string; answer_text: string | null; citations: { url: string; domain: string; title: string | null }[]; brand_mentioned: boolean; brand_position: number | null; sentiment: string | null; latency_ms: number | null; error: string | null; observed_at: string; request_config: Record<string, unknown>; mentions: { entity_type: string; entity_name: string; position: number | null; list_rank: number | null; sentiment: string; context_snippet: string | null }[] }
 interface AITraffic {
   domains: { hostname: string; available: boolean; reason?: string; days: number; sessions: number; previous_sessions: number; conversions: number;
@@ -132,7 +133,6 @@ function VisibilityTab({ pid }: { pid: string }) {
   });
   const { data: brand } = useBrand();
   const { data, isLoading } = useQuery({ queryKey: ["visibility", pid], queryFn: () => api.get<Visibility>(`/brands/${pid}/geo/visibility`), refetchInterval: 15000 });
-  const { data: runs } = useQuery({ queryKey: ["geo-runs", pid], queryFn: () => api.get<Summary[]>(`/brands/${pid}/geo/runs`), refetchInterval: 15000 });
   // Every hook runs before the early returns below, or the hook count changes once data arrives.
   const promptRows = sort.apply(filters.apply(data?.by_prompt, {
     prompt: r => [r.prompt, r.intent, r.topic], provider: r => [r.provider, ...r.models], samples: r => r.samples,
@@ -146,20 +146,6 @@ function VisibilityTab({ pid }: { pid: string }) {
   if (isLoading) return <Loading />;
   if (!data?.summary.run_id) return <EmptyState title="No sampling run yet">Add prompts and run AI visibility. Your administrator manages the available models.</EmptyState>;
   const s = data.summary, p = data.previous;
-  const comps = Object.entries(s.competitors);
-  const competitorSeries = [
-    { key: "brand", label: brand?.brand_name ?? "Your brand", color: "#7c3aed", width: 3 },
-    ...comps.map(([name], index) => ({
-      key: `competitor_${index}`,
-      label: name,
-      color: ["#f59e0b", "#0ea5e9", "#10b981", "#ef4444", "#8b5cf6", "#ec4899", "#14b8a6", "#64748b"][index % 8],
-    })),
-  ];
-  const competitorHistory = [...(runs ?? [])].reverse().map((run) => ({
-    observed_at: run.observed_at ?? "",
-    brand: Math.round((run.brand_mention_rate ?? 0) * 1000) / 10,
-    ...Object.fromEntries(comps.map(([name], index) => [`competitor_${index}`, Math.round((run.competitors[name] ?? 0) * 1000) / 10])),
-  }));
   return (
     <div className="space-y-6">
       <div className="flex justify-end -mb-3 text-xs text-muted-foreground items-center gap-1">
@@ -167,22 +153,14 @@ function VisibilityTab({ pid }: { pid: string }) {
         <InfoHint width="w-80" className="align-middle">{Object.entries(data.methodology).map(([k, v]) => <p key={k} className="mt-1 first:mt-0"><span className="font-medium">{k.replace(/_/g, " ")}:</span> {v}</p>)}</InfoHint>
       </div>
       <div className="workspace-metrics grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Metric label="Brand mention rate" value={fmtPct(s.brand_mention_rate, 0)} change={delta(s.brand_mention_rate, p?.brand_mention_rate)} source={`${s.samples} samples, ${s.prompts} prompts`} hint={`Share of sampled answers mentioning the brand or an alias.${s.answer_shown_rate != null && s.answer_shown_rate < 1 ? ` An answer was shown in ${fmtPct(s.answer_shown_rate, 0)} of samples — scraped surfaces such as Google AI Overview do not appear for every query, and samples with no answer count as "not mentioned".` : ""}`} />
-        <Metric label="Own domain cited" value={fmtPct(s.own_domain_cited_rate, 0)} change={delta(s.own_domain_cited_rate, p?.own_domain_cited_rate)} source="grounded answers" />
-        <Metric label="Providers" value={s.providers.length} source={s.providers.join(", ")} />
-        <Metric label="Run" value={<span className="text-base"><TimeAgo value={s.observed_at} /></span>} source={p?.observed_at ? `previous: ${fmtRelative(p.observed_at)}` : "first run"} />
+        <VisibilityRates trend={data.trend} />
+        <Metric label="Providers · latest run" value={s.providers.length} source={s.providers.join(", ")} />
+        <Metric label="Latest run" value={<span className="text-base"><TimeAgo value={s.observed_at} /></span>} source={p?.observed_at ? `previous: ${fmtRelative(p.observed_at)}` : "first run"} />
       </div>
-      {comps.length > 0 && (
-        <Card><CardHeader><CardTitle info="Mention rate across all prompts and providers for each sampling run.">Competitors in AI answers</CardTitle></CardHeader>
-          <CardContent>
-            <TimeSeriesChart data={competitorHistory} xKey="observed_at" height={180} leftMaxCap={100}
-              xTickFormatter={(value) => String(value).slice(5, 10)} leftTickFormatter={(value) => `${value}%`}
-              tooltipLabelFormatter={(value) => String(value).slice(0, 10)} tooltipFormatter={(value) => [`${value}%`, undefined]}
-              series={competitorSeries} />
-          </CardContent></Card>
-      )}
+      <VisibilityTrendChart trend={data.trend} brand={brand?.brand_name} compare />
+      {s.samples === 0 && <p role="status" className="text-sm text-muted-foreground">The latest run returned no valid samples. Failed requests are excluded from trends.</p>}
       <section className="w-full min-w-0">
-        <CardHeader><CardTitle info="Rates are the share of repeated samples. “Pos.” is the average order of first appearance among tracked entities (1 = mentioned first). “Shown” is how often the surface produced an answer at all — Google runs no AI Overview for many queries, and a brand rate of 0% across answers that never appeared means something different from being left out of one.">By prompt and provider</CardTitle></CardHeader>
+        <CardHeader><CardTitle info="Rates are the share of repeated samples. “Pos.” is the average order of first appearance among tracked entities (1 = mentioned first). “Shown” is how often the surface produced an answer at all — Google runs no AI Overview for many queries, and a brand rate of 0% across answers that never appeared means something different from being left out of one.">By prompt and provider · latest run</CardTitle></CardHeader>
         <RowSelection rows={promptRows} rowKey={r => JSON.stringify([r.prompt_id,r.provider])}><CardContent className="w-full">
           <div className="mb-3 flex justify-end"><CsvExportButton filename="ai-visibility-by-prompt.csv" rows={promptRows} columns={PROMPT_ROW_COLUMNS} /></div>
           <Table>
@@ -410,7 +388,7 @@ function PromptsTab({ pid, prompts }: { pid: string; prompts: Prompt[] }) {
 
 function AddPrompts({ pid, onDone }: { pid: string; onDone: () => void }) {
   const qc = useQueryClient();
-  const [form, setForm] = useState({ text: "", intent: "commercial", topic: "", language: "en", country: "US", samples: 3 });
+  const [form, setForm] = useState({ text: "", intent: "commercial", topic: "", language: "en", country: "US", samples: 1 });
   const add = useMutation({
     mutationFn: () => api.post(`/brands/${pid}/geo/prompts`, form.text.split("\n").map((t) => t.trim()).filter(Boolean).map((text) => ({ text, intent: form.intent, topic: form.topic || null, language: form.language, country: form.country, samples_per_run: form.samples }))),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["prompts", pid] }); onDone(); },
@@ -424,7 +402,7 @@ function AddPrompts({ pid, onDone }: { pid: string; onDone: () => void }) {
         <Field label="Language"><Input value={form.language} onChange={(e) => setForm({ ...form, language: e.target.value })} /></Field>
         <Field label="Country"><Input value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} /></Field>
       </div>
-      <Field label="Samples per provider per run"><Input type="number" min={1} max={10} value={form.samples} onChange={(e) => setForm({ ...form, samples: Number(e.target.value) })} /></Field>
+      <Field label="Samples per source per run"><Input type="number" min={1} max={10} value={form.samples} onChange={(e) => setForm({ ...form, samples: Number(e.target.value) })} /></Field>
       <ErrorBox error={add.error} />
       <Button type="submit" disabled={add.isPending}>Add</Button>
     </form>

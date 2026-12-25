@@ -132,14 +132,14 @@ in front of the hostname. Set `PUBLIC_BASE_URL` to the public hostname so the Go
    * Use **System settings → AI models** to select models. Under **AI visibility sources**, enable search for each supported model. Visibility checks use the model’s default temperature. The one-brand estimate uses editable example counts. A brand’s Run dialog uses its active prompts and actual sample counts. With a SerpApi key configured, choose **Add source → SerpApi** to monitor Google AI Overview, Google AI Mode, Google Gemini or Bing Copilot. Select each service once and save. Removing a row stops monitoring that service after you save. Use the gear beside a provider in **System settings → Data providers** for RSS article limits, crawl settings and other non-secret options.
    * In each brand’s **Settings → Brand monitoring**, enter RSS or Atom URLs one per line. Account admins can import previous account feeds and review them before saving. Optionally enable Google News to search the current brand, competitors and aliases on each run. With no URLs and Google News off, monitoring skips RSS.
 3. **SEO Intelligence** → *Run crawl & audit*, *Run Lighthouse*; set the Search Console property and *Sync Search Console*.
-4. **AI Search Visibility** → add prompts (intent, topic, locale, samples per run) → *Run all active prompts*.
+4. **AI Search Visibility** → add prompts and choose their intent, topic and locale. Each prompt defaults to one sample per source per run. Set 1–10 samples per prompt as needed. Overview and Visibility show four-week averages alongside the latest run details.
 5. **Competitors** → add competitors (names, aliases, website, pricing URLs to watch) → *Check watched pages now*.
 6. **Brand Intelligence** → *Collect mentions now*.
 7. **Growth Plan** → open a task to see its result mode. The scheduler verifies supported fixes from collected evidence. Tasks with target pages or keywords can also show before-and-after metrics once their completion date is known. For manual tasks, mark the work done and record a result note. Use **Only mine** to see tasks assigned to you, or filter by category before exporting tasks as CSV.
 
    Open **Activity** to see when work was recorded, corrected, or undone, including work on deleted tasks. Under **Overview → Scorecard**, choose **Explain changes** on an index to compare a saved date with the previous snapshot. Component changes explain how the score moved. Related tasks and measurements on their targets can suggest which work helped, including when several tasks overlapped. Component comparisons begin once two snapshots contain component data.
 8. **Overview** → open *Landing page analytics* to review or import website analytics.
-9. **Settings** → add recurring schedules (Search Console daily, crawl weekly, AI visibility weekly, mentions daily).
+9. **Run jobs** → use **Repeat** to set a frequency or **Never** to pause. Owners and admins can change a schedule per website or for the entire brand. Changes save immediately. A new schedule waits one interval before running. The checkboxes select jobs for a manual run only. **Jobs → Monitoring settings** lists schedules and next run times.
 
 ## Verify the deployment
 

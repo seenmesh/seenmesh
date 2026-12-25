@@ -21,7 +21,7 @@ class PromptDefinition(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     language: Mapped[str] = mapped_column(String(10), default="en", nullable=False)
     country: Mapped[str] = mapped_column(String(5), default="US", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    samples_per_run: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    samples_per_run: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     tags: Mapped[list[str]] = mapped_column(ARRAY(String), default=list, nullable=False)
 
 

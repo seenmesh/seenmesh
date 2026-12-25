@@ -106,6 +106,64 @@ def latest_runs(db: Session, brand_id: uuid.UUID, n: int = 2) -> list[uuid.UUID]
     return [r[0] for r in db.execute(q)]
 
 
+def visibility_trend(db: Session, brand_id: uuid.UUID, *, today: date | None = None) -> dict[str, Any]:
+    """Equal-weight run averages over 28 UTC days. Never turn a failed request into a miss."""
+    today = today or datetime.now(UTC).date()
+    # Up to 12 weeks of chart dates plus the preceding 27 days for the oldest point.
+    end = datetime.combine(today + timedelta(days=1), datetime.min.time(), tzinfo=UTC)
+    o, m = AIAnswerObservation, AIAnswerMention
+    valid = (o.brand_id == brand_id, o.error.is_(None), o.observed_at >= end - timedelta(days=111),
+             o.observed_at < end)
+    runs = db.execute(select(o.run_id, func.max(o.observed_at).label("observed"), func.count().label("samples"),
+                             func.count().filter(o.brand_mentioned).label("hits"),
+                             func.count().filter(o.own_domain_cited).label("cited"))
+                      .where(*valid).group_by(o.run_id)).all()
+    mentions: dict[uuid.UUID, dict[str, int]] = {}
+    if runs:
+        for run, name, count in db.execute(
+                select(o.run_id, m.entity_name, func.count(func.distinct(o.id)))
+                .join(m, m.observation_id == o.id)
+                .where(*valid, m.brand_id == brand_id, m.entity_type == "competitor")
+                .group_by(o.run_id, m.entity_name)):
+            mentions.setdefault(run, {})[name] = count
+    dated = [(r.observed.astimezone(UTC).date(), r) for r in runs]
+
+    def window(day: date):
+        start = day - timedelta(days=27)
+        rows = [r for d, r in dated if start <= d <= day]
+        if not rows:
+            return None
+        n = len(rows)
+        totals: dict[str, float] = {}
+        for r in rows:
+            for name, hits in mentions.get(r.run_id, {}).items():
+                totals[name] = totals.get(name, 0) + hits / r.samples
+        return {"date": day.isoformat(), "runs": n, "days": len({d for d, _ in dated if start <= d <= day}),
+                "samples": sum(r.samples for r in rows),
+                "brand_mention_rate": round(sum(r.hits / r.samples for r in rows) / n, 4),
+                "own_domain_cited_rate": round(sum(r.cited / r.samples for r in rows) / n, 4),
+                "competitors": {name: round(rate / n, 4) for name, rate in sorted(totals.items(), key=lambda t: -t[1])}}
+
+    current = window(today)
+    previous = window(today - timedelta(days=28))
+    if not current or current["days"] < 2 or not previous or previous["days"] < 2:
+        previous = None
+    dates = sorted({d for d, _ in dated if d > today - timedelta(days=84)})
+    return {"current": current, "previous": previous, "history": [window(day) for day in dates]}
+
+
+def repeated_absences(db: Session, brand_id: uuid.UUID) -> set[tuple[str, str]]:
+    """Require actual answers on multiple days before recommending content for a missing mention."""
+    o = AIAnswerObservation
+    since = datetime.combine(datetime.now(UTC).date() - timedelta(days=27), datetime.min.time(), tzinfo=UTC)
+    rows = db.execute(select(o.prompt_id, o.provider_key).where(
+        o.brand_id == brand_id, o.error.is_(None), o.observed_at >= since, func.trim(o.answer_text) != ""
+    ).group_by(o.prompt_id, o.provider_key).having(
+        func.count(func.distinct(func.date(func.timezone("UTC", o.observed_at)))) >= 2,
+        func.count().filter(o.brand_mentioned) == 0))
+    return {(str(prompt), provider) for prompt, provider in rows}
+
+
 def visibility_by_prompt(db: Session, brand_id: uuid.UUID, run_id: uuid.UUID) -> list[dict[str, Any]]:
     """Per prompt × provider: samples, brand mention rate, avg position, competitor mention rates, citations."""
     obs = db.scalars(select(AIAnswerObservation).where(AIAnswerObservation.brand_id == brand_id,

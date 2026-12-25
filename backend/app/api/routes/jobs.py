@@ -58,7 +58,13 @@ def jobs_catalog(brand: Brand = Depends(get_brand), db: Session = Depends(get_db
     """Available jobs in the sidebar Run dialog, with their cost and configuration requirements."""
     from app.services.job_catalog import build_catalog
     catalog = build_catalog(db, brand)
+    # Editors can run jobs and see their cadence without access to the owner-only schedule payloads.
+    frequencies: dict[str, list[int]] = {}
+    for task, interval in db.execute(select(Schedule.task_type, Schedule.interval_minutes).where(
+            Schedule.brand_id == brand.id, Schedule.is_enabled.is_(True))):
+        frequencies.setdefault(task, []).append(interval)
     for item in catalog:
+        item["schedule_minutes"] = sorted(frequencies.get(item["task_type"], []))
         if item["task_type"] == "run_ai_visibility":
             item.update(visibility_estimate(db, brand.id))
     return catalog
@@ -200,7 +206,7 @@ def create_schedule(body: ScheduleIn, brand: Brand = Depends(get_admin_brand), d
     if body.task_type not in all_tasks():
         raise HTTPException(400, f"Unknown task type {body.task_type}")
     policy = check_schedule(db, brand.id, body.task_type, body.params, body.interval_minutes, saving=True)
-    start = datetime.now(UTC) + timedelta(minutes=body.interval_minutes if policy else 0)
+    start = datetime.now(UTC) + timedelta(minutes=body.interval_minutes)
     # A preset may already exist in a paused state from onboarding. Reuse it
     # under the schedule lock so repeated creates cannot accumulate hidden rows.
     s = db.scalar(select(Schedule).where(

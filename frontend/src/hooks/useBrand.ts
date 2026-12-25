@@ -103,9 +103,9 @@ export function useBrand() {
   return useQuery({ queryKey: ["brand", id], queryFn: () => api.get<Brand>(`/brands/${id}`), enabled: !!id });
 }
 
-export function useDomains() {
+export function useDomains(enabled = true) {
   const id = useBrandId();
-  return useQuery({ queryKey: ["domains", id], queryFn: () => api.get<Domain[]>(`/brands/${id}/domains`), enabled: !!id });
+  return useQuery({ queryKey: ["domains", id], queryFn: () => api.get<Domain[]>(`/brands/${id}/domains`), enabled: enabled && !!id });
 }
 
 export function useCompetitors() {

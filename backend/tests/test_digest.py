@@ -26,5 +26,5 @@ def test_digest_text_with_data():
          "open_fixes": 2, "routines_due": 1, "top_to_do": [], "new_mentions": 5, "competitor_changes": 1}
     text = digest_text(p, d)
     assert "Search clicks: 120 (▲20% WoW)" in text
-    assert "AI mention rate: 40% (was 30%)" in text
+    assert "Four-week AI mention rate 40% (was 30%)" in text
     assert "5 new brand mentions" in text

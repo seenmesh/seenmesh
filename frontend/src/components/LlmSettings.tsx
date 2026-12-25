@@ -81,7 +81,7 @@ function ModelPicker({ purpose, choice, data, onChange, others = [] }: {
 
 function VisibilityEstimate({ sources }: { sources: number }) {
   const [prompts, setPrompts] = useState("20");
-  const [samples, setSamples] = useState("3");
+  const [samples, setSamples] = useState("1");
   const valid = Number(prompts) > 0 && Number(samples) >= 1 && Number(samples) <= 10;
   const checks = sources * Number(prompts) * Number(samples);
   return <div className="space-y-2 rounded-md border bg-muted/30 p-3 text-sm">

@@ -35,9 +35,8 @@ def build_digest(db: Session, brand: Brand) -> dict[str, Any]:
             break
 
     # AI visibility delta
-    runs = D.latest_runs(db, pid, 2)
-    geo = D.visibility_summary(db, pid, runs[0]) if runs else None
-    geo_prev = D.visibility_summary(db, pid, runs[1]) if len(runs) > 1 else None
+    trend = D.visibility_trend(db, pid)
+    geo, geo_prev = trend["current"], trend["previous"]
 
     items = db.scalars(select(PlanItem).where(PlanItem.brand_id == pid)).all()
     open_fix = [i for i in items if i.section in ("fix", "setup", "business") and i.status in ("todo", "in_progress")]
@@ -77,7 +76,7 @@ def digest_text(brand: Brand, d: dict[str, Any]) -> str:
         cur = d["geo"]["brand_mention_rate"]
         prev = d["geo_prev"]["brand_mention_rate"] if d["geo_prev"] else None
         delta = f" (was {prev:.0%})" if prev is not None else ""
-        lines.append(f"AI mention rate: {cur:.0%}{delta}")
+        lines.append(f"Four-week AI mention rate {cur:.0%}{delta}")
     lines += ["", f"{d['open_fixes']} things to fix · {d['routines_due']} routines due this week"]
     if d["new_mentions"] or d["competitor_changes"]:
         lines.append(f"{d['new_mentions']} new brand mentions · {d['competitor_changes']} competitor page changes")

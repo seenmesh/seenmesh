@@ -17,7 +17,8 @@ from app.schemas.geo import MentionOut, ObservationOut, PromptIn, PromptOut, Pro
 router = APIRouter(prefix="/brands/{brand_id}/geo", tags=["geo"])
 
 METHODOLOGY = {
-    "sampling": "Each prompt is sent N times (samples_per_run) to each configured provider through its public API.",
+    "sampling": "Each prompt runs once per source by default. You can increase the sample count for individual prompts.",
+    "trend": "The four-week average gives each run with valid results equal weight. Comparisons require results on at least two days in each four-week period.",
     "mention_rate": "Share of samples in which the entity name or an alias appears (case-insensitive, whole word).",
     "position": "Order of first appearance among tracked entities; list_rank is the rank inside a numbered/bulleted list when present.",
     "grounded": "Whether the provider used a search tool (OpenAI web_search, Gemini Google Search, Perplexity). Non-grounded answers reflect model knowledge only.",
@@ -85,6 +86,7 @@ def visibility(brand: Brand = Depends(get_brand), run_id: uuid.UUID | None = Non
     current = run_id or (runs[0] if runs else None)
     previous = runs[1] if len(runs) > 1 and current == runs[0] else None
     return {"summary": D.visibility_summary(db, brand.id, current), "previous": D.visibility_summary(db, brand.id, previous) if previous else None,
+            "trend": D.visibility_trend(db, brand.id) if run_id is None else None,
             "by_prompt": D.visibility_by_prompt(db, brand.id, current) if current else [], "methodology": METHODOLOGY}
 
 

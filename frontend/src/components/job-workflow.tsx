@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ArrowDown, ArrowRight } from "lucide-react";
 import { InfoHint } from "@/components/ui/info-hint";
 import { jobDetails as details, jobStages as stages, stageOf } from "@/lib/job-stages";
@@ -5,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { hostedDashboard } from "@/lib/workspace";
 
 export interface CatalogItem { task_type: string; label: string; cost: "free" | "paid"; scope: string; default: boolean; estimated_checks?: number | null
-  source_count?: number; active_prompts?: number; prompt_samples?: number; samples_per_prompt?: number | null
+  schedule_minutes?: number[]; source_count?: number; active_prompts?: number; prompt_samples?: number; samples_per_prompt?: number | null
 }
 
 // The catalog's cost flag describes provider fees only. In Cloud, opt in to
@@ -18,12 +19,13 @@ export const isFreeJob = (job: CatalogItem) =>
   job.cost === "free" && (!hostedDashboard || includedJobs.has(job.task_type));
 
 interface WorkflowStageProps {
+  schedule?: (job: CatalogItem) => ReactNode;
   stage: typeof stages[number]; index: number; jobs: CatalogItem[];
   checked: (job: CatalogItem) => boolean; disabled: boolean;
   onChange: (task: string, value: boolean) => void;
 }
 
-function WorkflowStage({ stage, index, jobs, checked, disabled, onChange }: WorkflowStageProps) {
+function WorkflowStage({ stage, index, jobs, checked, disabled, onChange, schedule }: WorkflowStageProps) {
   const Icon = stage.icon;
   return <li className="relative min-w-0">
     {index > 0 && <>
@@ -42,9 +44,10 @@ function WorkflowStage({ stage, index, jobs, checked, disabled, onChange }: Work
         const title = info?.title ?? job.label;
         const id = `workflow-${job.task_type}`;
         const description = `${info?.description ?? job.label}${job.scope === "domain" ? " Runs for each primary website." : ""}`;
-        return <li key={job.task_type} className="relative h-16 before:absolute before:-left-[17px] before:top-6 before:w-4 before:border-t before:border-slate-300 dark:before:border-slate-700">
-          <div className={cn("relative flex h-full items-center rounded-lg border bg-white shadow-sm transition-colors dark:bg-slate-900",
+        return <li key={job.task_type} className="relative before:absolute before:-left-[17px] before:top-6 before:w-4 before:border-t before:border-slate-300 dark:before:border-slate-700">
+          <div className={cn("relative rounded-lg border bg-white shadow-sm transition-colors dark:bg-slate-900",
             checked(job) ? "border-primary/50 ring-1 ring-primary/10" : "border-border hover:border-slate-400")}>
+            <div className="flex min-h-14 items-center">
             <label data-tooltip={description} className={cn("min-w-0 flex-1 cursor-pointer p-3", disabled && "pointer-events-none opacity-60")}>
               <span className="flex items-start gap-2">
                 <input type="checkbox" aria-describedby={`${id}-description`} className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
@@ -64,6 +67,8 @@ function WorkflowStage({ stage, index, jobs, checked, disabled, onChange }: Work
                 </> : job.task_type === "crawl_domain" ? "Each site audit uses credits based on the number of URLs crawled." :
                   "Each page speed check uses credits for a data lookup."}
               </InfoHint>}
+            </div>
+            {schedule?.(job)}
           </div>
         </li>;
       })}
@@ -72,7 +77,8 @@ function WorkflowStage({ stage, index, jobs, checked, disabled, onChange }: Work
   </li>;
 }
 
-export function JobWorkflow({ items, checked, onChange, disabled }: {
+export function JobWorkflow({ items, checked, onChange, disabled, schedule }: {
+  schedule?: WorkflowStageProps["schedule"];
   items: CatalogItem[]; checked: (job: CatalogItem) => boolean;
   onChange: (task: string, value: boolean) => void; disabled: boolean;
 }) {
@@ -80,7 +86,7 @@ export function JobWorkflow({ items, checked, onChange, disabled }: {
     <ol className="grid gap-10 lg:grid-cols-4 lg:gap-8">
       {stages.map((stage, index) => <WorkflowStage key={stage.key} stage={stage} index={index}
         jobs={items.filter((job) => stageOf(job.task_type) === stage.key)}
-        checked={checked} onChange={onChange} disabled={disabled} />)}
+        schedule={schedule} checked={checked} onChange={onChange} disabled={disabled} />)}
     </ol>
   </div>;
 }

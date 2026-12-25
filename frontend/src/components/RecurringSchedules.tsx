@@ -21,7 +21,7 @@ const SCHEDULE_COLUMNS: CsvColumn<Schedule>[] = [
   { key: "next", label: "Next run", value: (r) => r.next_run_at }, { key: "last", label: "Last run", value: (r) => r.last_enqueued_at },
 ];
 const DOMAIN_TASKS = new Set(["crawl_domain", "measure_performance", "sync_search_console", "sync_bing_webmaster", "sync_analytics", "sync_backlinks"]);
-const FREQUENCIES = [
+export const FREQUENCIES = [
   { value: 0, label: "Never" },
   { value: 360, label: "Every 6 hours" },
   { value: 1440, label: "Daily" },
@@ -46,7 +46,7 @@ function estimate(row: ScheduleRow, minutes: number, usage?: AccountUsage) {
     : `${runs} ${runs === 1 ? "run" : "runs"}`;
 }
 
-export function RecurringSchedules() {
+export function useScheduleControls(enabled = true) {
   const pid = useBrandId();
   const qc = useQueryClient();
   const { data: usage, error: usageError, isLoading: usageLoading } = useAccountUsage();
@@ -54,38 +54,70 @@ export function RecurringSchedules() {
   const flexible = !hostedDashboard || Object.values(usage?.schedules ?? {}).some(options => options.length > 1);
   const allowed = (row: ScheduleRow, minutes: number) =>
     !minutes || !hostedDashboard || !!(!usageError && usage?.enabled && usage.schedules[row.taskType]?.includes(minutes));
-  const { data: domains, isLoading: domainsLoading, error: domainsError } = useDomains();
+  const { data: domains, isLoading: domainsLoading, error: domainsError } = useDomains(enabled);
   const { data: schedules, isLoading: schedulesLoading, error: schedulesError } = useQuery({
     queryKey: ["schedules", pid],
     queryFn: () => api.get<Schedule[]>(`/brands/${pid}/schedules`),
-    enabled: !!pid,
+    enabled: !!pid && enabled,
+    retry: false,
     gcTime: 0,
   });
-  const { data: tasks, isLoading: tasksLoading, error: tasksError } = useQuery({ queryKey: ["tasks"], queryFn: () => api.get<Record<string, string>>("/tasks") });
   const setSchedule = useMutation({
     mutationFn: ({ row, interval }: { row: ScheduleRow; interval: number }) => {
       if (!row.schedule && interval === 0) return Promise.resolve();
       const payload = {
         task_type: row.taskType,
         interval_minutes: interval || row.schedule?.interval_minutes || 1440,
-        params: row.domain ? { domain_id: row.domain.id } : (row.schedule?.params ?? {}),
-        label: row.domain ? `${row.taskType} · ${row.domain.hostname}` : row.taskType,
+        params: row.schedule?.params ?? (row.domain ? { domain_id: row.domain.id } : {}),
+        label: row.schedule ? row.schedule.label : row.domain ? `${row.taskType} · ${row.domain.hostname}` : row.taskType,
         is_enabled: interval > 0,
       };
       return row.schedule
         ? api.patch(`/brands/${pid}/schedules/${row.schedule.id}`, payload)
         : api.post(`/brands/${pid}/schedules`, payload);
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["schedules", pid] }),
+    onSuccess: () => Promise.all(["schedules", "job-catalog"].map(key =>
+      qc.invalidateQueries({ queryKey: [key, pid] }))),
   });
-  const primaryDomains = (domains ?? []).filter((domain) => domain.role === "primary");
-  const scheduleMap = new Map((schedules ?? []).map((schedule) => [scheduleKey(schedule.task_type, schedule.params.domain_id as string | undefined), schedule]));
-  const allSchedules: ScheduleRow[] = Object.entries(tasks ?? {}).flatMap(([taskType, description]) => {
-    if (DOMAIN_TASKS.has(taskType)) {
-      return primaryDomains.map((domain) => ({ key: scheduleKey(taskType, domain.id), taskType, description, domain, schedule: scheduleMap.get(scheduleKey(taskType, domain.id)) }));
+  const primaryDomains = (domains ?? []).filter((domain) => domain.role === "primary" && domain.is_active !== false);
+
+  function rowsFor(taskType: string, description: string, perDomain: boolean): ScheduleRow[] {
+    const rows: ScheduleRow[] = [];
+    for (const domain of perDomain ? primaryDomains : [undefined]) {
+      const key = scheduleKey(taskType, domain?.id);
+      const matches = (schedules ?? []).filter(s => s.task_type === taskType && s.params.domain_id === domain?.id);
+      if (!matches.length) rows.push({ key, taskType, description, domain });
+      for (const schedule of matches) rows.push({ key: schedule.id, taskType, description, domain, schedule });
     }
-    return [{ key: scheduleKey(taskType), taskType, description, schedule: scheduleMap.get(scheduleKey(taskType)) }];
-  });
+    return rows;
+  }
+  return { rowsFor, primaryDomains, usage, usageError, flexible, allowed, setSchedule,
+    loading: domainsLoading || schedulesLoading || usageLoading, error: domainsError || schedulesError };
+}
+
+type ScheduleControls = ReturnType<typeof useScheduleControls>;
+
+export function ScheduleFrequency({ row, controls, compact, disabled }: {
+  row: ScheduleRow; controls: ScheduleControls; compact?: boolean; disabled?: boolean;
+}) {
+  const { usage, allowed, setSchedule } = controls;
+  return <Select aria-label={`Frequency for ${taskLabel(row.taskType)}${row.domain ? ` on ${row.domain.hostname}` : ""}`} className={compact ? "h-7 min-w-0 flex-1 pl-2 text-xs shadow-none" : hostedDashboard ? "w-60" : "w-40"} value={row.schedule?.is_enabled ? row.schedule.interval_minutes : 0}
+            disabled={disabled || setSchedule.isPending || (!row.schedule?.is_enabled && !FREQUENCIES.some(f => f.value && allowed(row, f.value)))}
+            onChange={(event) => setSchedule.mutate({ row, interval: Number(event.target.value) })}>
+            {row.schedule?.is_enabled && !FREQUENCIES.some(f => f.value === row.schedule?.interval_minutes && allowed(row, f.value)) &&
+              <option disabled value={row.schedule.interval_minutes}>Unavailable · {row.schedule.interval_minutes} min</option>}
+            {FREQUENCIES.filter(f => allowed(row, f.value)).map(f => <option key={f.value} value={f.value}>
+              {f.label}{!compact && hostedDashboard && f.value > 0 && ` · ${estimate(row, f.value, usage)}`}
+            </option>)}
+          </Select>;
+}
+
+export function RecurringSchedules() {
+  const controls = useScheduleControls();
+  const { rowsFor, primaryDomains, usage, usageError, flexible, allowed, setSchedule } = controls;
+  const { data: tasks, isLoading: tasksLoading, error: tasksError } = useQuery({ queryKey: ["tasks"], queryFn: () => api.get<Record<string, string>>("/tasks") });
+  const allSchedules = Object.entries(tasks ?? {}).flatMap(([task, description]) =>
+    rowsFor(task, description, DOMAIN_TASKS.has(task)));
   const filters = useColumnFilters<ScheduleRow>();
   const visible = allSchedules.filter(row => !hostedDashboard || row.schedule || usage?.schedules[row.taskType]?.length);
   const scheduleRows = filters.apply(visible, {
@@ -95,8 +127,8 @@ export function RecurringSchedules() {
     next: row => row.schedule?.is_enabled ? `${row.schedule.next_run_at} ${fmtRelative(row.schedule.next_run_at)}` : "—",
     last: row => row.schedule?.last_enqueued_at ? `${row.schedule.last_enqueued_at} ${fmtRelative(row.schedule.last_enqueued_at)}` : "Never",
   });
-  if (domainsLoading || schedulesLoading || tasksLoading || usageLoading) return <Loading />;
-  const error = domainsError || schedulesError || tasksError;
+  if (controls.loading || tasksLoading) return <Loading />;
+  const error = controls.error || tasksError;
   if (error) return <ErrorBox error={error} />;
   return (
     <RowSelection rows={scheduleRows} rowKey={r => r.key}><div className="space-y-3">
@@ -120,15 +152,7 @@ export function RecurringSchedules() {
             {hostedDashboard && jobDetails[row.taskType]?.payment && <span className="text-xs text-muted-foreground">Provider charges may apply</span>}
           </TD>
           <TD className="text-xs text-muted-foreground">{row.domain?.hostname ?? "Entire brand"}</TD>
-          <TD><Select aria-label={`Frequency for ${taskLabel(row.taskType)}${row.domain ? ` on ${row.domain.hostname}` : ""}`} className={hostedDashboard ? "w-60" : "w-40"} value={row.schedule?.is_enabled ? row.schedule.interval_minutes : 0}
-            disabled={setSchedule.isPending || (!row.schedule?.is_enabled && !FREQUENCIES.some(f => f.value && allowed(row, f.value)))}
-            onChange={(event) => setSchedule.mutate({ row, interval: Number(event.target.value) })}>
-            {row.schedule?.is_enabled && !FREQUENCIES.some(f => f.value === row.schedule?.interval_minutes && allowed(row, f.value)) &&
-              <option disabled value={row.schedule.interval_minutes}>Unavailable · {row.schedule.interval_minutes} min</option>}
-            {FREQUENCIES.filter(f => allowed(row, f.value)).map(f => <option key={f.value} value={f.value}>
-              {f.label}{hostedDashboard && f.value > 0 && ` · ${estimate(row, f.value, usage)}`}
-            </option>)}
-          </Select></TD>
+          <TD><ScheduleFrequency row={row} controls={controls} /></TD>
           <TD className="text-xs" data-label="Next run"><TimeAgo value={row.schedule?.is_enabled && allowed(row, row.schedule.interval_minutes) ? row.schedule.next_run_at : null} fallback="—" /></TD>
           <TD className="text-xs" data-label="Last run"><TimeAgo value={row.schedule?.last_enqueued_at} fallback="Never" /></TD>
         </TR>
