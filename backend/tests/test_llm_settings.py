@@ -113,7 +113,7 @@ def test_model_catalog_cache_refresh_and_provider_grouping(monkeypatch):
                     routes.model_catalog(source, True, db)
                 assert routes.model_catalog(source, False, db) == ["second"]
                 assert fetch.call_count == 4
-                groups = {row["id"]: row for row in provider_status()}
+                groups = {row["id"]: row for row in provider_status(db)}
                 assert set(groups["Ahrefs"]["provider_keys"]) == {"ahrefs_backlinks", "ahrefs_keywords"}
                 assert groups["OpenAI"]["configured"]
                 assert "gemini" not in groups["Google"]["provider_keys"]

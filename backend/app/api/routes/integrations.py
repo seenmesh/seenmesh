@@ -116,6 +116,8 @@ def _out(conn: ProviderConnection) -> ConnectionOut:
         o.provider_account_id = _google_identifier(connection_credentials(conn), conn.config.get("auth_mode") == "oauth")
     elif conn.provider_key == "bing_webmaster" and conn.config.get("auth_mode") == "oauth":
         o.provider_account_id = bing_oauth.webmaster_id(decrypt_credentials(conn.credentials_encrypted))
+    if conn.provider_key == "rss":
+        o.config = {k: v for k, v in o.config.items() if k != "feeds"}
     o.credential_preview = credential_preview(conn)
     return o
 
@@ -174,7 +176,7 @@ def _provider_groups():
 
 
 @status_router.get("/provider-status", dependencies=[Depends(require_provider_status)])
-def provider_status():
+def provider_status(db: Session = Depends(system_db)):
     report = []
     for group, config in _provider_groups():
         key = group["provider_keys"][0]
@@ -182,7 +184,7 @@ def provider_status():
                        "service": get_adapter_class(key).display_name,
                        "checks": list(provider_checks.credential_checks(key, config))})
     by_id = {row["id"]: row for row in report}
-    for group in provider_settings():
+    for group in provider_settings(db):
         if group["id"] not in by_id:
             row = {**group, "service": group["name"], "configured": True, "environment_variables": [],
                    "environment": [], "paired": False, "checks": []}
@@ -206,8 +208,10 @@ def test_provider_key(key: str, position: int):
 
 
 @system_router.get("/provider-settings")
-def provider_settings():
+def provider_settings(db: Session = Depends(system_db)):
     """Return only editable groups, without the deployment credential report."""
+    # Keep existing configurations manageable after credentials are removed.
+    saved = set(db.scalars(select(SystemProvider.provider_key).distinct()))
     groups = [group for group, _ in _provider_groups()]
     listed = {key for group in groups for key in group["provider_keys"]}
     editable = []
@@ -219,8 +223,8 @@ def provider_settings():
             cls = get_adapter_class(key)
             if not (cls.config_fields or cls.requires_connection):
                 continue
-            if not group["configured"] and (key in {"bing_webmaster", "custom_source"}
-                                            or any(field.required for field in cls.credential_fields)):
+            if (key not in saved and not group["configured"]
+                    and (key == "custom_source" or any(field.required for field in cls.credential_fields))):
                 continue
             keys.append(key)
         if keys:
@@ -335,7 +339,7 @@ def validate_fields(cls, config):
 
 @system_router.get("/system-connections")
 def system_connections(db: Session = Depends(system_db)):
-    editable = {key for group in provider_settings() for key in group["provider_keys"]}
+    editable = {key for group in provider_settings(db) for key in group["provider_keys"]}
     rows = db.scalars(select(SystemProvider).where(SystemProvider.provider_key.in_(editable))
                       .order_by(SystemProvider.created_at, SystemProvider.id))
     return [{"id": c.id, "provider_key": c.provider_key, "display_name": c.display_name,
@@ -346,7 +350,7 @@ def system_connections(db: Session = Depends(system_db)):
 
 @system_router.put("/configurations", status_code=204)
 def save_configurations(changes: list[ConfigurationChange], db: Session = Depends(system_db)):
-    editable = {key for group in provider_settings() for key in group["provider_keys"]}
+    editable = {key for group in provider_settings(db) for key in group["provider_keys"]}
     try:
         for change in sorted(changes, key=lambda row: str(row.connection_id or "")):
             if change.provider_key not in editable:

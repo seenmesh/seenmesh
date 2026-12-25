@@ -1,4 +1,6 @@
 """Only the deployment administrator can inspect shared credentials."""
+from unittest.mock import MagicMock
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -12,6 +14,7 @@ def test_system_settings_require_deployment_admin(monkeypatch):
     app = FastAPI()
     app.include_router(integrations.router)
     app.include_router(integrations.status_router)
+    app.dependency_overrides[integrations.system_db] = lambda: MagicMock()
     user = User(role="member")
     principal = Principal(user=user, account_role="admin")
     app.dependency_overrides[get_principal] = lambda: principal
@@ -59,6 +62,7 @@ def test_pair_status_uses_original_positions_and_invalidates_changed_credentials
     monkeypatch.setattr(get_adapter_class("dataforseo_labs"), "health_check", check)
     app = FastAPI()
     app.include_router(integrations.status_router)
+    app.dependency_overrides[integrations.system_db] = lambda: MagicMock()
     user = User(role="member")
     app.dependency_overrides[get_principal] = lambda: Principal(user=user, account_role="admin")
     with TestClient(app) as client:
@@ -136,6 +140,7 @@ def test_check_uses_only_operator_endpoint(monkeypatch, tmp_path):
     monkeypatch.setattr(get_adapter_class("openai_compatible"), "health_check", check)
     app = FastAPI()
     app.include_router(integrations.status_router)
+    app.dependency_overrides[integrations.system_db] = lambda: MagicMock()
     app.dependency_overrides[get_principal] = lambda: Principal(user=User(role="admin"), account_role="member")
     with TestClient(app) as client:
         path = "/integrations/provider-status/openai_compatible/1/test"
@@ -158,3 +163,20 @@ def test_dataforseo_checks_application_errors_even_on_http_success(monkeypatch):
     monkeypatch.setattr(httpx, "get", lambda *a, **kw: httpx.Response(200, json=next(replies)))
     adapter = get_adapter_class("dataforseo_labs")(credentials={"login": "user", "password": "test"})
     assert [adapter.health_check().ok for _ in range(3)] == [False, False, True]
+
+
+def test_saved_settings_can_be_reviewed_and_disabled_without_credentials(monkeypatch):
+    from app.models.provider import SystemProvider
+    db = MagicMock()
+    db.scalars.return_value = ["dataforseo_labs"]
+    monkeypatch.setattr(get_settings(), "dataforseo_login", "")
+    monkeypatch.setattr(get_settings(), "dataforseo_password", "")
+    row = next(g for g in integrations.provider_status(db) if g["id"] == "DataForSEO")
+    assert not row["configured"]
+    assert row["editable"]["provider_keys"] == ["dataforseo_labs"]
+    saved = SystemProvider(provider_key="dataforseo_labs", config={}, is_enabled=True)
+    db.get.return_value = saved
+    from uuid import uuid4
+    integrations.save_configurations([integrations.ConfigurationChange(
+        connection_id=uuid4(), provider_key="dataforseo_labs", config={}, is_enabled=False)], db)
+    assert saved.is_enabled is False

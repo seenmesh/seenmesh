@@ -1,6 +1,7 @@
 """Deployment keys are shared, but never forwarded to a tenant-selected URL."""
 import uuid
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi import HTTPException
@@ -19,7 +20,7 @@ def test_deployment_keys_rotate_across_accounts_and_ignore_database(monkeypatch,
     monkeypatch.setattr(providers, "_turns", {("SERPAPI_API_KEY",): iter(range(5))})
     first = providers.build_connectionless_adapter("serpapi_serp", account_id=uuid.uuid4())
     assert first.credentials == {"api_key": "one"}
-    rows = integrations.provider_status()
+    rows = integrations.provider_status(MagicMock())
     row, = [r for r in rows if r["id"] == "SerpApi"]
     assert row["configured"] and "serpapi_ai" in row["provider_keys"]
     assert row["environment"] == row["environment_variables"] == ["SERPAPI_API_KEY"]
