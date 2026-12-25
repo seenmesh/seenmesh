@@ -67,6 +67,7 @@ export const NAV: NavItem[] = [
 export const ENTRY_NAV: NavItem[] = [
   { to: "/", label: "Brands", icon: Building2, end: true },
   { to: "/integrations", label: "Integrations", icon: Plug, adminOnly: true },
+  { to: "/system-settings", label: "System settings", icon: Settings },
   { to: "/team", label: "Team", icon: UserCog, dividerBefore: true },
   { to: "/account", label: "Account", icon: UserRound },
 ];

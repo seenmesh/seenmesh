@@ -12,7 +12,8 @@ from sqlalchemy.dialects.postgresql import insert
 from app.adapters.base import ProviderError
 from app.adapters.backlinks.common import link_hash
 from app.adapters.registry import provider_features, providers_with_feature
-from app.models import Backlink, BacklinkProfileSnapshot, Domain, ProviderConnection, ReferringDomain
+from app.models.provider import SystemProvider
+from app.models import Backlink, BacklinkProfileSnapshot, Domain, ReferringDomain
 from app.services.policy import get_policy, reserve
 from app.services.usage import BudgetExceeded
 from app.services.providers import ProviderNotConfigured, connection_features, get_adapter, record_usage
@@ -27,13 +28,12 @@ APIFY_PRIMARIES = {"ahrefs_backlinks", "semrush_backlinks"}
 def connected_providers(db, brand_id: uuid.UUID) -> list[str]:
     """Prefer the direct Semrush API; keep Apify as the last fallback.
 
-    Other providers retain brand/creation order. Within each provider, get_adapter resolves the brand's
-    connection before a global one. Deduplication avoids retrying the same credentials under two scopes.
+    Other providers retain installation creation order.
     """
-    conns = [c for c in db.scalars(select(ProviderConnection).where(ProviderConnection.category == "backlinks")).all()
-             if c.brand_id in (None, brand_id) and c.is_enabled]
+    conns = [c for c in db.scalars(select(SystemProvider).where(SystemProvider.category == "backlinks")).all()
+             if c.is_enabled]
     priority = {"semrush_backlinks": 0, "apify_semrush_backlinks": 2}
-    conns.sort(key=lambda c: (priority.get(c.provider_key, 1), c.brand_id is None, c.created_at))
+    conns.sort(key=lambda c: (priority.get(c.provider_key, 1), c.created_at))
     providers = list(dict.fromkeys(c.provider_key for c in conns if FEATURE in connection_features(c)))
     if APIFY_BACKUP in providers and APIFY_PRIMARIES.isdisjoint(providers):
         providers.remove(APIFY_BACKUP)
@@ -98,7 +98,7 @@ def sync_backlinks(ctx: TaskContext) -> dict[str, Any]:
     elif requested == APIFY_BACKUP:
         providers = [key for key in providers if key in APIFY_PRIMARIES or key == APIFY_BACKUP]
     if not providers:
-        raise ValueError("No backlink provider is connected — add one under Integrations → Provider settings")
+        raise ValueError("No backlink provider is connected — add one under System settings → Data providers")
     if requested and FEATURE not in provider_features(requested):
         raise ValueError(f"{requested} cannot list referring domains. Providers that can: "
                          f"{', '.join(providers_with_feature(FEATURE))}.")

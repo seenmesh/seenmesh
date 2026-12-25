@@ -3,6 +3,7 @@
 Two rows for the same provider with the same settings are one connection added twice: every collection task
 enumerates both and the vendor bills for both sets of identical calls.
 """
+import os
 import uuid
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
@@ -10,7 +11,7 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi import HTTPException
 
-from app.api.routes.integrations import create_connection, update_connection, _same_settings
+from app.api.routes.integrations import create_connection, update_connection, delete_connection
 from app.models import ProviderConnection
 from app.schemas.integrations import ConnectionIn, ConnectionUpdate
 
@@ -32,51 +33,49 @@ def _db(rows: list[ProviderConnection]) -> MagicMock:
     return db
 
 
-def test_same_settings_matches_only_identical_config():
+def test_customer_routes_cannot_create_or_modify_non_website_connections():
     existing = _conn(SERP_CONFIG)
     db = _db([existing])
-    assert _same_settings(db, "serpapi_serp", dict(SERP_CONFIG)) is existing
-    assert _same_settings(db, "serpapi_serp", {**SERP_CONFIG, "engine": "bing"}) is None
-    assert _same_settings(db, "serpapi_serp", dict(SERP_CONFIG), exclude_id=existing.id) is None
-
-
-def test_adding_an_identical_connection_reuses_the_existing_row():
-    existing = _conn(SERP_CONFIG)
-    db = _db([existing])
-    out = create_connection(ConnectionIn(provider_key="serpapi_serp", display_name="Renamed", config=SERP_CONFIG), db)
-    assert out.id == existing.id
-    assert existing.display_name == "SerpApi"
-    db.add.assert_not_called()
-
-
-def test_differing_settings_still_create_a_second_connection(monkeypatch):
-    from app.api.routes import integrations
-    monkeypatch.setattr(integrations, "_out", lambda row: row)   # the new row has no DB-assigned defaults yet
-    db = _db([_conn({"surface": "google_ai_overview"}, "serpapi_ai")])
-    monkeypatch.setattr(integrations.get_settings(), "serpapi_api_key", "k")
-    create_connection(ConnectionIn(provider_key="serpapi_ai",
-                                   config={"surface": "bing_copilot"}), db)
-    db.add.assert_called_once()
-
-
-def test_editing_a_connection_onto_another_settings_is_rejected():
-    overview, copilot = _conn({"surface": "google_ai_overview"}, "serpapi_ai"), _conn({"surface": "bing_copilot"}, "serpapi_ai")
-    db = _db([overview, copilot])
-    db.get.return_value = copilot
+    db.get.return_value = existing
     with pytest.raises(HTTPException) as exc:
-        update_connection(copilot.id, ConnectionUpdate(config={"surface": "google_ai_overview"}), db)
-    assert exc.value.status_code == 409
+        create_connection(ConnectionIn(provider_key="serpapi_serp", config=SERP_CONFIG), db)
+    assert exc.value.status_code == 403
+    with pytest.raises(HTTPException) as exc:
+        update_connection(existing.id, ConnectionUpdate(display_name="Renamed"), db)
+    assert exc.value.status_code == 404
+    with pytest.raises(HTTPException) as exc:
+        delete_connection(existing.id, db)
+    assert exc.value.status_code == 404
+    db.commit.assert_not_called()
 
 
-def test_updating_provider_settings_preserves_the_saved_name():
-    conn = _conn(SERP_CONFIG)
-    db = _db([conn])
-    db.get.return_value = conn
-    from app.api.routes import integrations
-    from unittest.mock import patch
-    with patch.object(integrations, "_out", lambda row: row):
-        update_connection(conn.id, ConnectionUpdate(display_name="Renamed"), db)
-    assert conn.display_name == "SerpApi"
+@pytest.mark.skipif(os.getenv("RUN_DB_TESTS") != "1", reason="requires disposable PostgreSQL")
+def test_system_surfaces_have_unique_settings(monkeypatch):
+    from app.api.routes.integrations import ConfigurationChange, save_configurations
+    from app.core.config import get_settings
+    from app.core.db import get_engine
+    from app.models.provider import SystemProvider
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    monkeypatch.setattr(get_settings(), "serpapi_api_key", "fixture")
+    with get_engine().connect() as sql:
+        transaction = sql.begin()
+        try:
+            with Session(sql, join_transaction_mode="create_savepoint") as db:
+                overview, copilot = [ConfigurationChange(provider_key="serpapi_ai", config={"surface": name})
+                                     for name in ("google_ai_overview", "bing_copilot")]
+                save_configurations([overview, copilot], db)
+                rows = list(db.scalars(select(SystemProvider)))
+                assert len(rows) == 2
+                for change in [overview, overview.model_copy(update={"connection_id": next(
+                        r.id for r in rows if r.config == copilot.config)})]:
+                    with pytest.raises(HTTPException) as exc:
+                        save_configurations([change], db)
+                    assert exc.value.status_code == 409
+                assert {r.config["surface"] for r in db.scalars(select(SystemProvider))} == {"bing_copilot", "google_ai_overview"}
+        finally:
+            transaction.rollback()
 
 
 def test_website_grants_match_provider_identity_only():

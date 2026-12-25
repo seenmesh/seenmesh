@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 
 from app.adapters.ai.common import ChatTurn
 from app.intelligence.tools import TOOL_SPECS, ToolRunner
-from app.models import Brand, ProviderConnection
+from app.models.provider import SystemProvider
+from app.models import Brand
 from app.services.policy import get_policy, reserve
 from app.services.usage import BudgetExceeded, check_budget
 from app.services.providers import ProviderNotConfigured, build_adapter, is_preferred_analyst, list_connections_for, record_usage, usage_tokens
@@ -54,8 +55,8 @@ Connect strategic programs to existing weekly publishing and measurement routine
 Only after the add_plan_item calls have returned, reply with one short paragraph naming what you added."""
 
 
-def pick_analyst_connection(db: Session, brand_id: uuid.UUID) -> ProviderConnection:
-    """Use the selected account analyst, falling back to the first enabled analyst."""
+def pick_analyst_connection(db: Session, brand_id: uuid.UUID) -> SystemProvider:
+    """Use the selected system analyst, falling back to the first enabled analyst."""
     conns = [c for c in list_connections_for(db, None, "ai") if c.provider_key in ANALYST_PROVIDERS]
     if not conns:
         raise ProviderNotConfigured("No AI provider suitable for analysis is configured (OpenAI, Claude, Gemini, OpenRouter or OpenAI-compatible).")

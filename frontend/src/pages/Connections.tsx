@@ -13,7 +13,7 @@ import { hostedDashboard } from "@/lib/workspace";
 import { AiModels } from "@/components/LlmSettings";
 import { useProviderStatusAccess } from "@/components/layout/AccountSwitcher";
 import { useAppStore } from "@/store/app";
-import { DataProviderStatus, ProviderSettings } from "./Providers";
+import { DataProviderStatus } from "./Providers";
 
 interface TestResult { ok: boolean; message: string }
 interface OAuthStatus { configured: boolean; redirect_uri: string }
@@ -32,39 +32,42 @@ const oauthChannel = "seenmesh-website-connections";
 const returnFlowKey = "seenmesh-oauth-return";
 const pendingFlowKey = (flow: string) => `seenmesh-oauth-pending-${flow}`;
 
-const integrationTabs = [
-  { id: "accounts", label: "Website data sources", Panel: WebsiteDataSources },
-  { id: "settings", label: "Provider settings", Panel: ProviderSettings },
+const systemTabs = [
+  { id: "providers", label: "Data providers", Panel: DataProviderStatus },
   { id: "models", label: "AI models", Panel: AiModels },
-  { id: "providers", label: "Data provider status", Panel: DataProviderStatus },
 ] as const;
 
 export function IntegrationsPage({ tab }: { tab?: string }) {
   const { pathname, search, hash } = useLocation();
   const params = new URLSearchParams(search);
   const user = useAppStore(s => s.user);
-  const accountAdmin = !user || user.role === "admin";
   const { allowed, isLoading } = useProviderStatusAccess();
   const selected = tab ?? params.get("tab");
-  if (isLoading && (!accountAdmin || selected === "providers")) return <Loading />;
-  const tabs = integrationTabs.filter(tab => tab.id === "providers" ? allowed : accountAdmin);
-  if (!tabs.length) return <Navigate to="/" replace />;
-  const active = tabs.find(item => item.id === selected) ?? tabs[0];
-  const target = integrationPaths[active.id];
+  const system = ["settings", "models", "providers"].includes(selected ?? "");
+  if (system && isLoading) return <Loading />;
+  const active = system && allowed && !hostedDashboard
+    ? systemTabs.find(item => item.id === selected) ?? systemTabs[0] : null;
+  if (!active && user && user.role !== "admin") return <Navigate to="/" replace />;
+  const target = integrationPaths[active?.id ?? "accounts"];
   if (pathname !== target || params.has("tab")) {
     params.delete("tab");
     return <Navigate replace to={{ pathname: target, search: params.toString(), hash }} />;
   }
-  return <>
+  if (!active) return <>
     <PageHeader title="Integrations" />
-    <nav aria-label="Integrations" className="mb-5 flex flex-wrap gap-x-5 gap-y-2 border-b text-sm font-medium">
-      {tabs.map(tab => <Link key={tab.id}
-        to={integrationPaths[tab.id]}
-        aria-current={tab === active ? "page" : undefined}
-        className={`border-b-2 pb-2 ${tab === active ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
-        {tab.label}
+    <h2 className="mb-3 text-base font-semibold">Website data sources</h2>
+    <WebsiteDataSources />
+  </>;
+  return <>
+    <PageHeader title="System settings" />
+    <nav aria-label="System settings" className="mb-5 flex flex-wrap gap-x-5 gap-y-2 border-b text-sm font-medium">
+      {systemTabs.map(item => <Link key={item.id} to={integrationPaths[item.id]}
+        aria-current={item === active ? "page" : undefined}
+        className={`border-b-2 pb-2 ${item === active ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+        {item.label}
       </Link>)}
     </nav>
+    <p className="mb-4 text-sm text-muted-foreground">Changes apply to all accounts on this installation.</p>
     <active.Panel />
   </>;
 }

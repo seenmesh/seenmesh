@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { ErrorBox, Loading } from "@/components/ui/misc";
 import { Table, TableRefreshButton, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 
-interface ProviderGroup {
+export interface ProviderGroup {
   id: string;
   name: string;
   provider_keys: string[];
@@ -30,6 +30,7 @@ interface KeyCheck {
 }
 
 interface ProviderStatus extends ProviderGroup {
+  editable?: ProviderGroup;
   service: string;
   checks: KeyCheck[];
   paired: boolean;
@@ -70,12 +71,13 @@ const surfaceLabels: Record<string, string> = {
 };
 
 type Config = Record<string, unknown>;
-interface ConfigurationChange { provider_key: string; connection_id?: string; config: Config }
+interface ConfigurationChange { provider_key: string; connection_id?: string; is_enabled?: boolean; config: Config }
 
 function ProviderConfiguration({ group, refresh, close }: { group: ProviderGroup; refresh: () => Promise<unknown>; close: () => void }) {
   const providers = useQuery({ queryKey: ["providers"], queryFn: () => api.get<{ providers: ProviderMeta[] }>("/integrations/providers") });
-  const connections = useQuery({ queryKey: ["connections"], queryFn: () => api.get<Connection[]>("/integrations/connections") });
+  const connections = useQuery({ queryKey: ["system-connections"], queryFn: () => api.get<Connection[]>("/integrations/system-connections") });
   const [drafts, setDrafts] = useState<Record<string, Config>>({});
+  const [enabled, setEnabled] = useState<Record<string, boolean>>({});
   const [addingSurface, setAddingSurface] = useState(false);
   const save = useMutation({
     mutationFn: (changes: ConfigurationChange[]) => api.put("/integrations/configurations", changes),
@@ -87,7 +89,7 @@ function ProviderConfiguration({ group, refresh, close }: { group: ProviderGroup
     .sort((a, b) => a.display_name.localeCompare(b.display_name));
   const sections = items.flatMap(provider => {
     const existing = connections.data.filter(c => c.provider_key === provider.key && c.config.auth_mode !== "oauth");
-    const forms: (Connection | undefined)[] = provider.key === "rss" ? existing.filter(c => c.is_enabled).slice(0, 1) : [...existing];
+    const forms: (Connection | undefined)[] = [...existing];
     const surfaces = provider.key === "serpapi_ai";
     if (!forms.length || (surfaces && addingSurface)) forms.push(undefined);
     return forms.map(conn => {
@@ -107,8 +109,8 @@ function ProviderConfiguration({ group, refresh, close }: { group: ProviderGroup
     event.preventDefault();
     const changes = sections.flatMap(({ key, provider, conn, config, canCancel }) => {
       const edits = drafts[key];
-      if (conn ? !edits || !Object.keys(edits).length : !edits && sections.length > 1 && !canCancel) return [];
-      return [{ provider_key: provider.key, connection_id: conn?.id, config: conn ? edits : config }];
+      if (conn ? enabled[key] === undefined && (!edits || !Object.keys(edits).length) : !edits && sections.length > 1 && !canCancel) return [];
+      return [{ provider_key: provider.key, connection_id: conn?.id, is_enabled: enabled[key], config: conn ? edits ?? {} : config }];
     });
     if (changes.length) save.mutate(changes);
     else close();
@@ -123,6 +125,10 @@ function ProviderConfiguration({ group, refresh, close }: { group: ProviderGroup
       {sections.map(({ key, conn, heading, detail, fields, initial, config, canAdd, canCancel }) => <section key={key} className="min-w-0 space-y-3 border-t py-4">
         <h3 className="font-semibold">{heading}</h3>
         {detail && <p className="break-all text-xs text-muted-foreground">{String(detail)}</p>}
+        {conn && <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={enabled[key] ?? conn.is_enabled} onChange={event =>
+            setEnabled({ ...enabled, [key]: event.target.checked })} />Use saved settings for {heading}
+        </label>}
         {!conn && sections.length > 1 && !canCancel && <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={!!drafts[key]} onChange={event => {
             const checked = event.target.checked;
@@ -244,11 +250,14 @@ export function DataProviderStatus() {
       {groupProviders(status.data).map(([title, rows]) => <TBody key={title} aria-label={title}>
         <TR><TH scope="rowgroup" colSpan={4} className="bg-muted text-foreground">{title}</TH></TR>
         {rows.map(group => <TR key={group.id}>
-          <TD><ProviderLabel id={group.id} name={group.name} /></TD>
-          <TD>{group.environment_variables.map(name =>
+          <TD><div className="flex items-center gap-1">
+            <ProviderLabel id={group.id} name={group.name} />
+            {group.editable && <ConfigureProvider group={group.editable} />}
+          </div></TD>
+          <TD>{!group.environment_variables.length && "—"}{group.environment_variables.map(name =>
             <div key={name} className="flex items-center gap-2 py-0.5"><StatusIcon ready={group.environment.includes(name)} />
               <code className="break-all text-xs">{name}</code></div>)}</TD>
-          <TD>{group.configured ? "Configured" : "Not configured"}</TD>
+          <TD>{!group.environment_variables.length ? "Built in" : group.configured ? "Configured" : "Not configured"}</TD>
           <TD className="min-w-48">{group.checks?.length
             ? group.checks.map(check => <CredentialCheck key={check.position} group={group} check={check} />)
             : <span className="text-muted-foreground">—</span>}</TD>
@@ -258,26 +267,20 @@ export function DataProviderStatus() {
   </div>;
 }
 
-export function ProviderSettings() {
+export function ConfigureProvider({ group }: { group: ProviderGroup }) {
   const qc = useQueryClient();
-  const { data: editable, error } = useQuery({
-    queryKey: ["provider-settings"], queryFn: () => api.get<ProviderGroup[]>("/integrations/provider-settings"),
-  });
-  const [active, setActive] = useState<ProviderGroup | null>(null);
-  const refresh = () => Promise.all(["provider-settings", "providers", "connections", "llm-settings", "llm-models", "analyst-options", "job-catalog"].map(key => qc.invalidateQueries({ queryKey: [key] })));
-  if (error) return <ErrorBox error={error} />;
-  if (!editable) return <Loading />;
-  return <section aria-label="Provider settings" className="w-full rounded-lg border bg-card px-5 py-2">
-    {!editable.length && <p className="py-3 text-sm text-muted-foreground">No providers have settings available.</p>}
-    <div className="divide-y">{editable.map(group =>
-      <div className="flex items-center justify-between py-1" key={group.id}>
-        <ProviderLabel id={group.id} name={group.name} />
-        <Button variant="ghost" size="icon" aria-label={`Configure ${group.name}`} onClick={() => setActive(group)}><Settings className="h-4 w-4" /></Button>
-      </div>)}</div>
-    <Dialog open={!!active} onOpenChange={open => !open && setActive(null)}>
-      {active && <DialogContent title={`Configure ${active.name}`} drawer>
-        <ProviderConfiguration key={active.id} group={active} refresh={refresh} close={() => setActive(null)} />
-      </DialogContent>}
-    </Dialog>
-  </section>;
+  const [open, setOpen] = useState(false);
+  const refresh = () => Promise.all(["system-connections", "llm-settings", "job-catalog", "overview"].map(key =>
+    qc.invalidateQueries({ queryKey: [key] })));
+  return <Dialog open={open} onOpenChange={setOpen}>
+    <DialogTrigger asChild>
+      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Configure ${group.name}`} data-tooltip="Configure provider">
+        <Settings className="h-4 w-4" />
+      </Button>
+    </DialogTrigger>
+    <DialogContent title={`Configure ${group.name}`} drawer
+      description="Changes apply to all accounts on this installation.">
+      <ProviderConfiguration group={group} refresh={refresh} close={() => setOpen(false)} />
+    </DialogContent>
+  </Dialog>;
 }

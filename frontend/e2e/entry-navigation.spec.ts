@@ -115,7 +115,7 @@ test("entry pages remain available with no brands", async ({ page }, testInfo) =
   await expect(page.getByRole("heading", { name: "Brands", exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("empty.png") });
   await expect(page.getByText("No brands yet")).toBeVisible();
-  await expect(page.locator("aside nav").getByRole("link")).toHaveText(["Brands", "Integrations", "Team", "Account"]);
+  await expect(page.locator("aside nav").getByRole("link")).toHaveText(["Brands", "Integrations", "System settings", "Team", "Account"]);
   const add = page.getByRole("button", { name: "Add", exact: true });
   await expect(add).toBeVisible();
   await add.press("Tab");
@@ -518,22 +518,23 @@ test("plan items show automatic verification and allow a manual result to be rec
   await expect(drawer.getByRole("region", { name: "Task results" })).toContainText("Partner approved the listing");
 });
 
-test("Integrations tabs have distinct paths and preserve legacy bookmarks and OAuth results", async ({ page }) => {
+test("Integrations and System settings have distinct paths and preserve legacy bookmarks and OAuth results", async ({ page }) => {
   await mockApp(page);
   await page.route("**/api/integrations/llm-settings", r => r.fulfill({ json: {
     options: [], analyst: null, chat: null, visibility: [],
   } }));
   const paths = [
-    ["Website data sources", "/integrations/website-data-sources"],
-    ["Provider settings", "/integrations/provider-settings"],
-    ["AI models", "/integrations/ai-models"],
-    ["Data provider status", "/integrations/data-provider-status"],
+    ["AI models", "/system-settings/ai-models"],
+    ["Data providers", "/system-settings/data-providers"],
   ];
   await page.goto("/");
-  const sidebar = page.locator('aside a[href="/integrations"]');
+  await page.locator('aside a[href="/integrations"]').click();
+  await expect(page).toHaveURL("/integrations/website-data-sources");
+  await expect(page.getByRole("heading", {name:"Website data sources"})).toBeVisible();
+  const sidebar = page.locator('aside a[href="/system-settings"]');
   await sidebar.click();
-  await expect(page).toHaveURL(/\/integrations\/website-data-sources$/);
-  const nav = page.getByRole("navigation", { name: "Integrations" });
+  await expect(page).toHaveURL("/system-settings/data-providers");
+  const nav = page.getByRole("navigation", { name: "System settings" });
   for (const [name, path] of paths) {
     const link = nav.getByRole("link", { name, exact: true });
     await expect(link).toHaveAttribute("href", path);
@@ -544,19 +545,19 @@ test("Integrations tabs have distinct paths and preserve legacy bookmarks and OA
     await expect(sidebar).toHaveAttribute("aria-current", "page");
   }
   await page.goBack();
-  await expect(page).toHaveURL("/integrations/ai-models");
+  await expect(page).toHaveURL("/system-settings/ai-models");
   await page.goForward();
-  await expect(page).toHaveURL("/integrations/data-provider-status");
+  await expect(page).toHaveURL("/system-settings/data-providers");
 
   for (const [old, target] of [
     ["/connections", "/integrations/website-data-sources"],
     ["/integrations/connections", "/integrations/website-data-sources"],
     ["/integrations/connections?connected=google_analytics_4#google_analytics_4",
       "/integrations/website-data-sources?connected=google_analytics_4#google_analytics_4"],
-    ["/connections?tab=settings", "/integrations/provider-settings"],
-    ["/connections?tab=models", "/integrations/ai-models"],
-    ["/connections?tab=providers", "/integrations/data-provider-status"],
-    ["/providers", "/integrations/data-provider-status"],
+    ["/connections?tab=settings", "/system-settings/data-providers"],
+    ["/connections?tab=models", "/system-settings/ai-models"],
+    ["/connections?tab=providers", "/system-settings/data-providers"],
+    ["/providers", "/system-settings/data-providers"],
     ["/connections?tab=accounts&connected=google_search_console#google_search_console",
       "/integrations/website-data-sources?connected=google_search_console#google_search_console"],
   ]) {
@@ -1238,7 +1239,7 @@ test("Team toolbar searches brand assignments and the Person header searches nam
   await expect(page.getByRole("button", { name: "Export 1 row" })).toBeVisible();
 });
 
-test("RSS URLs and Google News belong to each brand while article limits stay in Integrations", async ({ page }) => {
+test("RSS URLs and Google News belong to each brand while article limits stay in System settings", async ({ page }) => {
   const requests = await mockApp(page);
   const rss = { key: "rss", vendor: "RSS", vendor_url: "", display_name: "RSS feed", category: "brand",
     description: "Collect feed entries", scope: "account", requires_connection: false, credential_fields: [],
@@ -1274,9 +1275,10 @@ test("RSS URLs and Google News belong to each brand while article limits stay in
   await expect(googleNews).toBeChecked();
   expect(requests.some(r => r.path === "/integrations/connections")).toBe(false);
 
-  await page.route("**/api/integrations/provider-settings", route => route.fulfill({ json: [
-    { id: "rss", name: "RSS feed", provider_keys: ["rss"] },
-  ] }));
+  await page.route("**/api/integrations/provider-status", route => {
+    const editable = { id: "rss", name: "RSS feed", provider_keys: ["rss"] };
+    return route.fulfill({ json: [{ ...editable, editable, configured: true, environment_variables: [], environment: [], checks: [] }] });
+  });
   await page.goto("/integrations/provider-settings");
   await page.getByRole("button", { name: "Configure RSS feed" }).click();
   const dialog = page.getByRole("dialog", { name: "Configure RSS feed" });
@@ -1344,7 +1346,7 @@ test("brand rows highlight configured sources and warn only for GA4 and GSC", as
   await expect(headings).toHaveText(["Website data sources", "Revenue model"]);
 });
 
-test("account administrators choose a website's Google connection and the shared analyst", async ({ page }) => {
+test("administrators manage website logins separately from the shared analyst", async ({ page }) => {
   await mockApp(page);
   const modelOptions = ["openai", "gemini"].map(id => ({
     id, provider: id, label: id, available: true, can_analyze: true, model: id + "-visibility", analysis_model: id + "-analysis",
@@ -1395,7 +1397,7 @@ test("account administrators choose a website's Google connection and the shared
   await page.goto("/account");
   await expect(page.getByText("AI analyst", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "LLM settings" })).toHaveCount(0);
-  await page.getByRole("link", { name: "Integrations", exact: true }).click();
+  await page.getByRole("link", { name: "System settings", exact: true }).click();
   await page.getByRole("link", { name: "AI models" }).click();
   const form = page.getByRole("form", { name: "AI models" });
   const selector = form.getByLabel("Analysis provider");
@@ -1417,7 +1419,7 @@ test("account administrators choose a website's Google connection and the shared
   await expect(form.getByText("Saved", { exact: true })).toBeVisible();
   expect(models.visibility).toHaveLength(2);
   const previousReads = catalogReads;
-  await page.getByRole("link", { name: "Data provider status" }).click();
+  await page.getByRole("link", { name: "Data providers" }).click();
   await page.getByRole("link", { name: "AI models" }).click();
   await expect(form.getByText("custom-analysis", { exact: true })).toBeVisible();
   expect(catalogReads).toBe(previousReads);
@@ -1444,8 +1446,8 @@ test("account administrators choose a website's Google connection and the shared
   await expect(page.getByRole("table")).toHaveCount(0);
   await expect(page.getByRole("combobox")).toHaveCount(0);
   const property = page.getByRole("combobox", { name: "Search Console property for mockreal.com" });
-  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Google Search Console", "Google Analytics 4", "Bing Webmaster Tools"]);
-  for (const heading of await page.getByRole("heading", { level: 2 }).all()) {
+  await expect(page.getByRole("region").getByRole("heading", { level: 2 })).toHaveText(["Google Search Console", "Google Analytics 4", "Bing Webmaster Tools"]);
+  for (const heading of await page.getByRole("region").getByRole("heading", { level: 2 }).all()) {
     await expect(heading.locator("img")).toHaveAttribute("src", /^\/assets\/logos\/dashboard-icons\/(google-search-console|google-analytics|microsoft-bing)\.svg$/);
     await expect.poll(() => heading.locator("img").evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
     const fillsHeading = await heading.evaluate(el => Math.abs(el.firstElementChild!.getBoundingClientRect().width - el.clientWidth) < 1);
@@ -1481,6 +1483,7 @@ test("account administrators choose a website's Google connection and the shared
   await expect(accounts.getByRole("listitem").first()).not.toContainText("GSC");
   await expect(page.getByText("Hireland · mockreal.com", { exact: true })).toHaveCount(0);
   await expect(accounts.getByRole("button", { name: "Add", exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "System settings", exact: true }).click();
   await page.getByRole("link", { name: "AI models" }).click();
   await expect(selector).toHaveValue("gemini");
   await expect(form.getByLabel("Chat provider")).toHaveValue("openai");
@@ -1788,14 +1791,15 @@ test("SerpApi lists each AI connection by surface under one vendor heading", asy
   await page.route("**/api/integrations/providers", r => r.fulfill({ json: { providers: [provider,
     { ...provider, key: "serpapi_youtube", config_fields: [], category: "brand", display_name: "YouTube search (SerpApi)" }], categories: {}, planned: [] } }));
   const base = { provider_key: provider.key, status: "healthy", is_enabled: true };
-  await page.route("**/api/integrations/connections", r => r.fulfill({ json: [
+  await page.route("**/api/integrations/system-connections", r => r.fulfill({ json: [
     { ...base, id: "a", display_name: "SerpApi AI surfaces (AI Overview / AI Mode / Copilot)", config: { surface: "bing_copilot" } },
     { ...base, id: "b", display_name: "SerpApi — Google Gemini", config: { surface: "google_gemini" } },
     { ...base, id: "c", provider_key: "serpapi_youtube", display_name: "Campaign (SerpApi)", config: {} },
   ] }));
-  await page.route("**/api/integrations/provider-settings", route => route.fulfill({ json: [
-    { id: "SerpApi", name: "SerpApi", provider_keys: [provider.key, "serpapi_youtube"] },
-  ] }));
+  await page.route("**/api/integrations/provider-status", route => {
+    const editable = { id: "SerpApi", name: "SerpApi", provider_keys: [provider.key, "serpapi_youtube"] };
+    return route.fulfill({ json: [{ ...editable, editable, configured: true, environment_variables: [], environment: [], checks: [] }] });
+  });
   await page.goto("/integrations/provider-settings");
   await page.getByRole("button", { name: "Configure SerpApi" }).click();
   const drawer = page.getByRole("dialog");
@@ -1851,10 +1855,10 @@ test("personal account ownership alone does not expose provider status", async (
   ] }));
   await page.goto("/integrations/data-provider-status");
   await expect(page).toHaveURL(/\/integrations\/website-data-sources$/);
-  const nav = page.getByRole("navigation", { name: "Integrations" });
-  await expect(nav.getByRole("link")).toHaveText(["Website data sources", "Provider settings", "AI models"]);
-  await nav.getByText("Provider settings").click();
-  await expect(page.getByText("No providers have settings available.")).toBeVisible();
+  await expect(page.getByRole("heading", {name: "Website data sources"})).toBeVisible();
+  await expect(page.getByRole("link", {name: /System settings|AI models|Provider settings/})).toHaveCount(0);
+  await page.goto("/system-settings/ai-models");
+  await expect(page).toHaveURL("/integrations/website-data-sources");
   expect(requests.some(r => r.path === "/integrations/provider-status")).toBe(false);
 });
 
@@ -1872,9 +1876,9 @@ test("Data provider status lets admins test credentials without editing them", a
     return route.fulfill({ json: { position: 1, status: "passed", checked_at: "2026-12-23T13:01:00Z", elapsed_ms: 87 } });
   });
   await page.goto("/integrations/data-provider-status");
-  await expect(page.getByRole("heading", { name: "Integrations" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Integrations" }).getByRole("link")).toHaveText([
-    "Website data sources", "Provider settings", "AI models", "Data provider status",
+  await expect(page.getByRole("heading", { name: "System settings" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "System settings" }).getByRole("link")).toHaveText([
+    "Data providers", "AI models",
   ]);
   const table = page.getByRole("table");
   await expect(table.getByText("OPENAI_API_KEY")).toBeVisible();
@@ -1892,8 +1896,8 @@ test("Data provider status lets admins test credentials without editing them", a
   await expect(dialog.getByText(/87 ms/)).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(table.getByText("Passed")).toBeVisible();
-  await page.getByRole("link", { name: "Website data sources" }).click();
-  await expect(page.getByRole("link", { name: "Website data sources" })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("link", { name: "Integrations" }).click();
+  await expect(page.getByRole("link", { name: "Integrations" })).toHaveAttribute("aria-current", "page");
 });
 
 test("Ahrefs drawer saves both services together and preserves edits on failure", async ({ page }) => {
@@ -1904,11 +1908,12 @@ test("Ahrefs drawer saves both services together and preserves edits on failure"
   ].map(p => ({ ...p, vendor: "Ahrefs", credential_fields: [],
     config_fields: [{ key: p.field, label: p.label, type: "number", default: 500, options: [] }] }));
   const connections: { id: string; provider_key: string; config: Record<string, number> }[] = [{ id: "backlinks", provider_key: providers[0].key, config: { limit: 100 } }];
-  await page.route("**/api/integrations/provider-settings", route => route.fulfill({ json: [
-    { id: "Ahrefs", name: "Ahrefs", provider_keys: providers.map(p => p.key) },
-  ] }));
+  await page.route("**/api/integrations/provider-status", route => {
+    const editable = { id: "Ahrefs", name: "Ahrefs", provider_keys: providers.map(p => p.key) };
+    return route.fulfill({ json: [{ ...editable, editable, configured: true, environment_variables: [], environment: [], checks: [] }] });
+  });
   await page.route("**/api/integrations/providers", route => route.fulfill({ json: { providers } }));
-  await page.route("**/api/integrations/connections", route => route.fulfill({ json: connections }));
+  await page.route("**/api/integrations/system-connections", route => route.fulfill({ json: connections }));
   let attempts = 0;
   await page.route("**/api/integrations/configurations", route => {
     const changes = route.request().postDataJSON();
@@ -1977,11 +1982,10 @@ test("search providers follow the configured order and LinkedIn search can use A
     config_fields: [{ key: "max_posts", type: "number", label: "Maximum posts", default: 25 }] }));
   await page.route("**/api/integrations/providers", r => r.fulfill({ json: { providers } }));
   await page.route("**/api/integrations/provider-status", r => r.fulfill({ json: [...names].reverse().map(name => ({
+    editable: name === "Apify" ? { id: name, name, provider_keys: providers.map(p => p.key) } : undefined,
     id: name, name, provider_keys: name === "Apify" ? providers.map(p => p.key) : [], configured: true, environment_variables: [], environment: [],
   })) }));
-  await page.route("**/api/integrations/provider-settings", r => r.fulfill({ json: [
-    { id: "Apify", name: "Apify", provider_keys: providers.map(p => p.key) },
-  ] }));
+
   let saved: unknown;
   await page.route("**/api/integrations/configurations", r => {
     saved = r.request().postDataJSON();
@@ -2282,8 +2286,8 @@ test("AI models owns sampling controls separately from Data provider status", as
     return r.fulfill({ json: { options, analyst: null, chat: null, visibility: [] } });
   });
   await page.goto("/integrations/provider-settings");
-  await expect(page.getByText("No providers have settings available.")).toBeVisible();
-  await page.getByRole("link", { name: "Data provider status" }).click();
+  await expect(page.getByRole("button", {name: "Configure gemini"})).toHaveCount(0);
+  await page.getByRole("link", { name: "Data providers" }).click();
   await expect(page.getByRole("table").getByText("gemini", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "AI models" }).click();
   await expect(page.getByRole("spinbutton")).toHaveCount(keys.length);

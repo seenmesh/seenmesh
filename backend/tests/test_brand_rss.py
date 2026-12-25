@@ -70,14 +70,12 @@ def test_news_is_opt_in_and_tracks_current_names_without_duplicates():
 
 def test_provider_preferences_cannot_set_or_collect_legacy_urls():
     db = MagicMock()
-    conn = SimpleNamespace(id=1, provider_key="rss", config={"feeds": OLD})
-    db.scalars.return_value.all.return_value = []
-    with pytest.raises(HTTPException, match="brand settings"):
-        integrations._create_connection(ConnectionIn(provider_key="rss", config={"feeds": FEED}), db)
-    with pytest.raises(HTTPException, match="brand settings"):
-        integrations._update_connection(conn, ConnectionUpdate(config={"feeds": FEED}), db)
-    integrations._update_connection(conn, ConnectionUpdate(config={"max_article_fetches": 3}), db)
-    assert conn.config == {"feeds": OLD, "max_article_fetches": 3}
+    change = integrations.ConfigurationChange
+    with pytest.raises(HTTPException, match="deployment-managed"):
+        integrations.save_configurations([change(provider_key="rss", config={"feeds": FEED})], db)
+    integrations.save_configurations([change(provider_key="rss", config={"max_article_fetches": 3})], db)
+    conn = db.add.call_args.args[0]
+    assert conn.config == {"max_article_fetches": 3}
     adapter = RSSAdapter(config=conn.config)
     assert {f.key for f in adapter.config_fields} == {"fetch_full_text", "max_article_fetches"}
     assert adapter.estimate_usage({}).requests == 0

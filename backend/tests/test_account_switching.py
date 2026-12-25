@@ -28,8 +28,8 @@ def test_account_selection_memberships_and_connections():
                 (owner.personal_account_id, "Shared", slug), (guest.personal_account_id, "Personal", slug),
                 (owner.personal_account_id, "Private", str(uuid4()))]]
         db.add_all([shared, personal, hidden])
-        connection = ProviderConnection(account_id=owner.personal_account_id, provider_key="openai",
-                                        display_name="Owner key", category="ai", config={})
+        connection = ProviderConnection(account_id=owner.personal_account_id, provider_key="google_search_console",
+                                        display_name="Owner login", category="search_performance", config={})
         db.add(connection)
         owner_token, guest_token = str(uuid4()), str(uuid4())
         for user, token in [(owner, owner_token), (guest, guest_token)]:

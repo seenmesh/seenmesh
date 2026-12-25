@@ -31,7 +31,7 @@ export function ProviderIcon({ id, brand }: { id: string; brand?: string }) {
   const dashboard = dashboardIcons[key] ?? dashboardIcons[vendor];
   const file = dashboard ? `dashboard-icons/${dashboard}.svg` : localLogos[key] ?? localLogos[vendor];
   const Icon = genericIcons.get(key) ?? genericIcons.get(vendor);
-  return file ? <img src={`/assets/logos/${file}`} alt=""
+  return file ? <img src={`${import.meta.env.BASE_URL}assets/logos/${file}`} alt=""
       className={`h-4 w-4 shrink-0 object-contain ${dashboard && darkInvert.has(dashboard) ? "dark:invert" : file === "siteone-crawler.svg" ? "invert dark:invert-0" : ""}`} />
       : Icon && <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />;
 }

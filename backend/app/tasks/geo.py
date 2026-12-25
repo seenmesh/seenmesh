@@ -93,7 +93,7 @@ def run_ai_visibility(ctx: TaskContext) -> dict[str, Any]:
     connections = [c for c in list_connections_for(ctx.db, brand.id, "ai")
                    if can_sample(c) and c.visibility_models != [] and (not wanted or c.provider_key in wanted)]
     if not connections:
-        raise ProviderNotConfigured("Select a visibility model under Integrations → AI models or configure an AI search surface.")
+        raise ProviderNotConfigured("Select a visibility model under System settings → AI models or configure an AI search surface.")
     connections, superseded = prefer_surfaces(connections, keep_all=bool(wanted) or bool(ctx.params.get("include_superseded")))
     if superseded:
         ctx.log(f"Not sampling {', '.join(superseded)}: the same assistant is being measured through its SerpApi "
@@ -135,7 +135,7 @@ def run_ai_visibility(ctx: TaskContext) -> dict[str, Any]:
             done += 1
             ctx.progress(int(95 * done / total), f"{c.provider_key}: {p.text[:60]} (sample {i + 1})")
             obs = AIAnswerObservation(brand_id=brand.id, prompt_id=p.id, job_id=ctx.job.id, run_id=run_id,
-                                      sample_index=i, provider_key=c.provider_key, connection_id=c.id,
+                                      sample_index=i, provider_key=c.provider_key, system_provider_id=c.id,
                                       model=answer.model if answer else (model or c.config.get("model") or "unknown"),
                                       model_version=answer.model_version if answer else None,
                                       language=p.language, country=p.country)

@@ -1,4 +1,3 @@
-import { integrationPaths } from "@/lib/integrationPaths";
 import { RowSelection, SelectAllRows, SelectRow } from "@/components/ui/row-selection";
 import { SearchChanges } from "@/components/SearchChanges";
 import { useNumericSort } from "@/components/ui/numeric-sort";
@@ -632,7 +631,7 @@ function BacklinksTab({ pid, domain }: { pid: string; domain: Domain }) {
       <EmptyState title="No backlink data yet">
         {data?.connected_provider
           ? <>Connected to <b>{data.connected_provider}</b>. Use <b>Run</b> in the sidebar to fetch referring domains.</>
-          : <>Connect a provider under <Link className="text-primary underline" to={integrationPaths.settings}>Integrations → Provider settings</Link> (DataForSEO, Ahrefs or Semrush), then sync.</>}
+          : <>Ask your administrator to configure a provider (DataForSEO, Ahrefs or Semrush), then sync.</>}
       </EmptyState>
     );
   }
@@ -854,7 +853,7 @@ function RankingsTab({ pid, domain, engine, onEngineChange }: { pid: string; dom
     return <EmptyState title="No rank checks yet">
       {data?.connected_provider
         ? <>Connected to <b>{data.connected_provider}</b>. Click “Check rankings” — one SERP call per keyword, capped at 50 per run.</>
-        : <>Connect a provider under <Link className="text-primary underline" to={integrationPaths.settings}>Integrations → Provider settings</Link>, then check rankings.</>}
+        : <>Ask your administrator to configure a provider, then check rankings.</>}
     </EmptyState>;
   }
   const t = data?.available && !isPlaceholderData ? data.totals : null;

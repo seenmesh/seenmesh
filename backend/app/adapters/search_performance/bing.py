@@ -50,6 +50,7 @@ _METHOD = {DAILY: "GetRankAndTrafficStats", QUERIES: "GetQueryStats", PAGES: "Ge
 
 
 class BingWebmasterAdapter(ProviderAdapter):
+    scope: ClassVar[str] = "account"
     key: ClassVar[str] = "bing_webmaster"
     category: ClassVar[str] = "search_performance"
     vendor: ClassVar[str] = "Microsoft"

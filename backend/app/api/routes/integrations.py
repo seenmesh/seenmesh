@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -22,23 +23,26 @@ from app.api.deps import can_view_provider_status, get_principal, require_admin
 from app.api.routes.llm_settings import PROVIDERS as LLM_PROVIDERS, router as llm_settings_router
 from app.core.config import get_settings
 from app.core.db import get_db
+from app.api.system_db import system_db
+from app.models.provider import SystemProvider
 from app.services.policy import reserve
 from app.core.secrets import decrypt_credentials, encrypt_credentials
 from app.services import bing_oauth, provider_checks
 from app.models.account import INITIAL_ACCOUNT
 from app.models import ProviderUsage, CrawlRun, Domain, OAuthState, Brand, ProviderConnection
 from app.schemas.integrations import ConnectionIn, ConnectionOut, ConnectionUpdate
-from app.services.providers import (GOOGLE_PROVIDERS, connection_credentials, build_adapter, build_connectionless_adapter, credential_preview,
+from app.services.providers import (GOOGLE_PROVIDERS, WEBSITE_PROVIDERS, connection_credentials, build_adapter, build_connectionless_adapter, credential_preview,
                                      ENV_CREDENTIALS, is_preferred_analyst, env_credential_vars, google_client_credentials,
                                      run_health_check, upsert_credentials, resolved_credentials)
 
 router = APIRouter(prefix="/integrations", tags=["integrations"], dependencies=[Depends(require_admin)])
-router.include_router(llm_settings_router)
+system_router = APIRouter()
+system_router.include_router(llm_settings_router)
 status_router = APIRouter(prefix="/integrations", tags=["integrations"], dependencies=[Depends(get_principal)])
 # Google redirects the user's browser here, so this endpoint cannot require a session. It is protected instead by the
 # one-time `state` token: random, stored hashed-by-value in the database, single use and valid for 15 minutes.
 public_router = APIRouter(prefix="/integrations", tags=["integrations"])
-NAMED_WEBSITE_CONNECTIONS = {*GOOGLE_PROVIDERS, "bing_webmaster"}
+NAMED_WEBSITE_CONNECTIONS = WEBSITE_PROVIDERS
 OAUTH_STATE_TTL = timedelta(minutes=15)
 
 
@@ -112,25 +116,8 @@ def _out(conn: ProviderConnection) -> ConnectionOut:
         o.provider_account_id = _google_identifier(connection_credentials(conn), conn.config.get("auth_mode") == "oauth")
     elif conn.provider_key == "bing_webmaster" and conn.config.get("auth_mode") == "oauth":
         o.provider_account_id = bing_oauth.webmaster_id(decrypt_credentials(conn.credentials_encrypted))
-    if conn.provider_key == "rss":
-        o.config = {k: v for k, v in o.config.items() if k != "feeds"}
     o.credential_preview = credential_preview(conn)
     return o
-
-
-def _same_settings(db: Session, provider_key: str, config: dict[str, Any],
-                   exclude_id: uuid.UUID | None = None) -> ProviderConnection | None:
-    """An existing account connection for the same provider and the same settings, if there is one.
-
-    What a connection *is* is the provider plus what it was set up to do — which AI surface, which SERP engine. Two
-    rows that agree on both are not two connections, they are one added twice: every collection task would run them
-    both and the account would be billed twice for identical calls.
-    """
-    if provider_key in NAMED_WEBSITE_CONNECTIONS:
-        return None
-    rows = db.scalars(select(ProviderConnection).where(ProviderConnection.provider_key == provider_key,
-                                                       ProviderConnection.brand_id.is_(None))).all()
-    return next((c for c in rows if c.id != exclude_id and (c.config or {}) == config), None)
 
 
 def _check_scope(brand_id: uuid.UUID | None) -> None:
@@ -138,11 +125,11 @@ def _check_scope(brand_id: uuid.UUID | None) -> None:
         raise HTTPException(400, "Set up provider connections at the account level under Integrations.")
 
 
-@router.get("/providers")
-def list_providers(db: Session = Depends(get_db)):
+@system_router.get("/providers")
+def list_providers(db: Session = Depends(system_db)):
     catalog = list(ADAPTERS.values())
-    if get_settings().ollama_base_url or db.scalar(select(ProviderConnection.id).where(
-            ProviderConnection.provider_key == "ollama").limit(1)):
+    if get_settings().ollama_base_url or db.scalar(select(SystemProvider.id).where(
+            SystemProvider.provider_key == "ollama").limit(1)):
         catalog.append(get_adapter_class("ollama"))
     return {"categories": CATEGORIES, "providers": [cls.describe() for cls in catalog], "planned": PLANNED_ADAPTERS}
 
@@ -194,6 +181,14 @@ def provider_status():
         report.append({**group, "paired": len(ENV_CREDENTIALS[key]) > 1,
                        "service": get_adapter_class(key).display_name,
                        "checks": list(provider_checks.credential_checks(key, config))})
+    by_id = {row["id"]: row for row in report}
+    for group in provider_settings():
+        if group["id"] not in by_id:
+            row = {**group, "service": group["name"], "configured": True, "environment_variables": [],
+                   "environment": [], "paired": False, "checks": []}
+            report.append(row)
+            by_id[group["id"]] = row
+        by_id[group["id"]]["editable"] = group
     return report
 
 
@@ -210,7 +205,7 @@ def test_provider_key(key: str, position: int):
     raise HTTPException(404, "Provider credential not found")
 
 
-@router.get("/provider-settings")
+@system_router.get("/provider-settings")
 def provider_settings():
     """Return only editable groups, without the deployment credential report."""
     groups = [group for group, _ in _provider_groups()]
@@ -219,7 +214,7 @@ def provider_settings():
     for group in groups:
         keys = []
         for key in group["provider_keys"]:
-            if key in LLM_PROVIDERS:
+            if key in LLM_PROVIDERS or key in NAMED_WEBSITE_CONNECTIONS:
                 continue
             cls = get_adapter_class(key)
             if not (cls.config_fields or cls.requires_connection):
@@ -250,13 +245,15 @@ def _validate_input(key, credentials, config):
 
 @router.get("/connections", response_model=list[ConnectionOut])
 def list_connections(brand_id: uuid.UUID | None = None, db: Session = Depends(get_db)):
-    stmt = select(ProviderConnection).order_by(ProviderConnection.category, ProviderConnection.created_at, ProviderConnection.id)
+    stmt = select(ProviderConnection).where(ProviderConnection.provider_key.in_(NAMED_WEBSITE_CONNECTIONS)).order_by(ProviderConnection.category, ProviderConnection.created_at, ProviderConnection.id)
     conns = db.scalars(stmt).all()
     return [_out(c) for c in conns if brand_id is None or c.brand_id in (None, brand_id)]
 
 
 @router.post("/connections", response_model=ConnectionOut, status_code=201)
 def create_connection(body: ConnectionIn, db: Session = Depends(get_db)):
+    if body.provider_key not in NAMED_WEBSITE_CONNECTIONS:
+        raise HTTPException(403, "Only website logins can be managed here.")
     conn = _create_connection(body, db)
     db.commit()
     db.refresh(conn)
@@ -264,40 +261,19 @@ def create_connection(body: ConnectionIn, db: Session = Depends(get_db)):
 
 
 def _create_connection(body: ConnectionIn, db: Session):
-    try:
-        cls = get_adapter_class(body.provider_key)
-    except KeyError as exc:
-        raise HTTPException(400, str(exc)) from exc
     _check_scope(body.brand_id)
-    _validate_input(cls.key, body.credentials, body.config)
-    if cls.key in GOOGLE_PROVIDERS or (cls.key == "bing_webmaster" and body.config.get("auth_mode") == "oauth"):
+    _validate_input(body.provider_key, body.credentials, body.config)
+    if body.provider_key != "bing_webmaster" or body.config:
         raise HTTPException(400, "Connect this account using OAuth.")
-    config = {k: v for k, v in (body.config or {}).items() if k != "use_for_analysis"}
-    if cls.key in {"ollama", "openai_compatible"}:
-        endpoint = getattr(get_settings(), cls.key + "_base_url").strip().rstrip("/")
-        if endpoint:
-            config["base_url"] = endpoint
-    if cls.key == "custom_source" and get_settings().custom_source_url.strip():
-        config["request_url"] = get_settings().custom_source_url.strip()
-    existing = _same_settings(db, cls.key, config)
-    if cls.key == "bing_webmaster":
-        existing = next((c for c in db.scalars(select(ProviderConnection).where(
-            ProviderConnection.provider_key == cls.key)).all() if (c.config or {}).get("auth_mode") != "oauth"), None)
+    cls = get_adapter_class(body.provider_key)
+    existing = next((c for c in db.scalars(select(ProviderConnection).where(
+        ProviderConnection.provider_key == cls.key)).all() if (c.config or {}).get("auth_mode") != "oauth"), None)
     if existing is not None:
         return existing
-    shared = resolved_credentials(db, cls, db.info.get("account_id"), config, rotate=False)
-    missing = [f.key for f in cls.credential_fields
-               if f.required and f.key not in shared]
-    if missing:
-        raise HTTPException(400, f"Missing required credentials: {', '.join(missing)}")
-    # The category comes from the config, not the class: a custom endpoint is filed under the job it was set up
-    # for, which is what decides who collects from it.
-    # Provider configuration names come from the catalog. Website connections can have account-specific labels.
-    name = body.display_name if cls.key in NAMED_WEBSITE_CONNECTIONS else None
-    conn = ProviderConnection(brand_id=body.brand_id, provider_key=cls.key,
-                              category=cls.category_for_config(config),
-                              display_name=name or cls.display_name, config=config,
-                              visibility_models=[] if cls.key in LLM_PROVIDERS else None)
+    if not resolved_credentials(db, cls, db.info.get("account_id"), {}, rotate=False):
+        raise HTTPException(400, "Bing credentials are unavailable.")
+    conn = ProviderConnection(provider_key=cls.key, category=cls.category,
+                              display_name=body.display_name or cls.display_name, config={})
     db.add(conn)
     return conn
 
@@ -305,7 +281,7 @@ def _create_connection(body: ConnectionIn, db: Session):
 @router.patch("/connections/{connection_id}", response_model=ConnectionOut)
 def update_connection(connection_id: uuid.UUID, body: ConnectionUpdate, db: Session = Depends(get_db)):
     conn = db.get(ProviderConnection, connection_id, with_for_update=True)
-    if conn is None:
+    if conn is None or conn.provider_key not in NAMED_WEBSITE_CONNECTIONS:
         raise HTTPException(404, "Connection not found")
     _update_connection(conn, body, db)
     db.commit()
@@ -314,46 +290,81 @@ def update_connection(connection_id: uuid.UUID, body: ConnectionUpdate, db: Sess
 
 
 def _update_connection(conn: ProviderConnection, body: ConnectionUpdate, db: Session):
-    # Legacy RSS URLs remain available to import, but cannot be edited here.
-    config = body.config if conn.provider_key == "rss" else {**(conn.config or {}), **(body.config or {})}
-    _validate_input(conn.provider_key, body.credentials, config)
-    if conn.provider_key in NAMED_WEBSITE_CONNECTIONS and body.display_name is not None:
+    _check_scope(body.brand_id)
+    _validate_input(conn.provider_key, body.credentials, {**(conn.config or {}), **(body.config or {})})
+    if body.config:
+        raise HTTPException(400, "Reconnect the website login to change authorization.")
+    if body.display_name is not None:
         conn.display_name = body.display_name
-    changes = {k: v for k, v in (body.config or {}).items() if k != "use_for_analysis"}
-    merged_config = {**(conn.config or {}), **changes}
-    if merged_config != (conn.config or {}):
-        if _same_settings(db, conn.provider_key, merged_config, exclude_id=conn.id) is not None:
-            raise HTTPException(409, "Another connection for this provider already uses these settings. "
-                                     "Edit that one, or remove this duplicate.")
-        if merged_config != conn.config and conn.provider_key in NAMED_WEBSITE_CONNECTIONS:
-            conn.property_options = None
-        conn.config = merged_config
-        # Changing what the endpoint returns moves the connection to the matching category, and so hands it to a
-        # different collection task. Re-derived here rather than left stale on the row.
-        conn.category = get_adapter_class(conn.provider_key).category_for_config(conn.config)
-        conn.status = "unverified"
     if body.is_enabled is not None:
         conn.is_enabled = body.is_enabled
-    _check_scope(body.brand_id)
 
 
 class ConfigurationChange(BaseModel):
     provider_key: str
     connection_id: uuid.UUID | None = None
     config: dict[str, Any]
+    is_enabled: bool | None = None
 
 
-@router.put("/configurations", status_code=204)
-def save_configurations(changes: list[ConfigurationChange], db: Session = Depends(get_db)):
+DEPLOYMENT_FIELDS = {"base_url", "pds", "request_url", "headers_json", "body_template", "method",
+                     "auth_header", "links_url", "feeds"}
+
+
+def _editable_fields(cls):
+    return {field.key: field for field in cls.config_fields if field.key not in DEPLOYMENT_FIELDS}
+
+
+def validate_fields(cls, config):
+    fields = _editable_fields(cls)
+    for name, value in config.items():
+        field = fields.get(name)
+        if not field:
+            raise HTTPException(422, "Unknown or deployment-managed provider setting.")
+        if field.type == "boolean":
+            valid = type(value) is bool
+        elif field.type == "number":
+            valid = type(value) in (int, float) and -1e12 < value < 1e12 and math.isfinite(value)
+        elif field.type == "select":
+            valid = value in field.options
+        else:
+            valid = isinstance(value, str) and len(value) <= 4096
+        if not valid:
+            raise HTTPException(422, f"Invalid setting for {field.label}.")
+
+
+@system_router.get("/system-connections")
+def system_connections(db: Session = Depends(system_db)):
+    editable = {key for group in provider_settings() for key in group["provider_keys"]}
+    rows = db.scalars(select(SystemProvider).where(SystemProvider.provider_key.in_(editable))
+                      .order_by(SystemProvider.created_at, SystemProvider.id))
+    return [{"id": c.id, "provider_key": c.provider_key, "display_name": c.display_name,
+             "is_enabled": c.is_enabled, "config": {k: v for k, v in c.config.items()
+                                                   if k in _editable_fields(get_adapter_class(c.provider_key))}}
+            for c in rows]
+
+
+@system_router.put("/configurations", status_code=204)
+def save_configurations(changes: list[ConfigurationChange], db: Session = Depends(system_db)):
+    editable = {key for group in provider_settings() for key in group["provider_keys"]}
     try:
         for change in sorted(changes, key=lambda row: str(row.connection_id or "")):
+            if change.provider_key not in editable:
+                raise HTTPException(403, "This provider is unavailable for configuration.")
+            cls = get_adapter_class(change.provider_key)
+            validate_fields(cls, change.config)
             if change.connection_id is None:
-                _create_connection(ConnectionIn(provider_key=change.provider_key, config=change.config), db)
+                conn = SystemProvider(provider_key=cls.key, display_name=cls.display_name, config={})
+                db.add(conn)
             else:
-                conn = db.get(ProviderConnection, change.connection_id, with_for_update=True)
-                if conn is None or conn.provider_key != change.provider_key:
+                conn = db.get(SystemProvider, change.connection_id, with_for_update=True)
+                if conn is None or conn.provider_key != cls.key:
                     raise HTTPException(404, "Provider connection unavailable.")
-                _update_connection(conn, ConnectionUpdate(config=change.config), db)
+            conn.config = {**conn.config, **change.config}
+            conn.category = cls.category_for_config(conn.config)
+            conn.status = "unverified"
+            if change.is_enabled is not None:
+                conn.is_enabled = change.is_enabled
             db.flush()
         db.commit()
     except IntegrityError as exc:
@@ -367,7 +378,7 @@ def save_configurations(changes: list[ConfigurationChange], db: Session = Depend
 @router.delete("/connections/{connection_id}", status_code=204)
 def delete_connection(connection_id: uuid.UUID, db: Session = Depends(get_db)):
     conn = db.get(ProviderConnection, connection_id)
-    if conn is None:
+    if conn is None or conn.provider_key not in NAMED_WEBSITE_CONNECTIONS:
         raise HTTPException(404, "Connection not found")
     if conn.provider_key == "bing_webmaster":
         db.execute(update(Domain).where(Domain.bing_connection_id == conn.id)
@@ -384,7 +395,7 @@ def delete_connection(connection_id: uuid.UUID, db: Session = Depends(get_db)):
 @router.post("/connections/{connection_id}/check")
 def check_connection(connection_id: uuid.UUID, db: Session = Depends(get_db)):
     conn = db.get(ProviderConnection, connection_id)
-    if conn is None:
+    if conn is None or conn.provider_key not in NAMED_WEBSITE_CONNECTIONS:
         raise HTTPException(404, "Connection not found")
     if conn.provider_key not in NAMED_WEBSITE_CONNECTIONS:
         raise HTTPException(400, "Only connected accounts can be tested.")
@@ -776,13 +787,13 @@ def set_binding(domain_id: uuid.UUID, body: BindingUpdate, db: Session = Depends
 
 def _analyst_connections(db, lock=False):
     from app.intelligence.analyst import ANALYST_PROVIDERS
-    stmt = select(ProviderConnection).where(ProviderConnection.provider_key.in_(ANALYST_PROVIDERS)).order_by(
-        ProviderConnection.created_at, ProviderConnection.id)
+    stmt = select(SystemProvider).where(SystemProvider.provider_key.in_(ANALYST_PROVIDERS)).order_by(
+        SystemProvider.created_at, SystemProvider.id)
     return db.scalars(stmt.with_for_update() if lock else stmt).all()
 
 
-@router.get("/analyst-options")
-def analyst_options(db: Session = Depends(get_db)):
+@system_router.get("/analyst-options")
+def analyst_options(db: Session = Depends(system_db)):
     return [{"id": c.id, "display_name": c.display_name, "model": c.analysis_model_choice or c.config.get("analysis_model") or c.config.get("model"),
              "is_default": is_preferred_analyst(c)} for c in _analyst_connections(db) if c.is_enabled]
 
@@ -791,8 +802,8 @@ class AnalystChoice(BaseModel):
     connection_id: uuid.UUID | None
 
 
-@router.put("/analyst", status_code=204)
-def set_analyst(body: AnalystChoice, db: Session = Depends(get_db)):
+@system_router.put("/analyst", status_code=204)
+def set_analyst(body: AnalystChoice, db: Session = Depends(system_db)):
     connections = _analyst_connections(db, lock=True)
     if body.connection_id and not any(c.id == body.connection_id and c.is_enabled for c in connections):
         raise HTTPException(400, "Choose an enabled AI analyst connection")
@@ -803,3 +814,6 @@ def set_analyst(body: AnalystChoice, db: Session = Depends(get_db)):
         else:
             c.analysis_model_choice = ""
     db.commit()
+
+
+status_router.include_router(system_router, dependencies=[Depends(require_provider_status)])

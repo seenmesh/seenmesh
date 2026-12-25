@@ -125,7 +125,7 @@ def setup_items(db: Session, brand: Brand) -> list[Draft]:
                          impact=75, effort=1, suggestions={"prompts": sugg}))
     if not list_connections_for(db, brand.id, "ai"):
         out.append(Draft("setup:ai_provider", "setup", "ai_visibility", "Connect an AI provider (OpenAI or Gemini)",
-                         "Needed to run AI visibility prompts and the AI analyst.", ["Integrations → AI models → choose an available model"], impact=75, effort=1))
+                         "Needed to run AI visibility prompts and the AI analyst.", ["System settings → AI models → choose an available model"], impact=75, effort=1))
     return out
 
 
@@ -399,7 +399,7 @@ def _coverage_rules(db: Session, brand: Brand, domain) -> list[Draft]:
                          f"Raise the crawl limit — the audit stopped after {crawl_limit} URLs",
                          "The site is bigger than the current crawl limit, so parts of it are never audited and the plan can only "
                          "judge what it has seen.",
-                         [f"Integrations → Provider settings → SiteOne Crawler → raise Max URLs above {crawl_limit}",
+                         [f"System settings → Data providers → SiteOne Crawler → raise Max URLs above {crawl_limit}",
                           "Re-run the audit from SEO Performance",
                           "If the extra URLs are low-value (filters, parameters, duplicates), exclude them instead"],
                          impact=45, effort=1,

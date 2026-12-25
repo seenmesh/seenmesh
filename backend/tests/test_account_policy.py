@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core import account_scope  # noqa: F401 - install account scoping
+from app.models.provider import SystemProvider
 from app.models import AccountPolicy, Brand, PromptDefinition, ProviderConnection, Schedule, UsageEntry
 from app.queue.postgres import PostgresTaskQueue
 from app.services.policy import account_usage, check_new_brand, require_active, reserve
@@ -37,6 +38,7 @@ def account():
             yield db, key, brand, policy
         finally:
             db.rollback()
+            db.execute(delete(SystemProvider).where(SystemProvider.id == key))
             db.execute(delete(ProviderConnection).where(ProviderConnection.account_id == key))
             db.execute(delete(Brand).where(Brand.account_id == key))
             db.execute(delete(AccountPolicy).where(AccountPolicy.account_id == key))
@@ -125,7 +127,7 @@ def test_full_sample_cost_checked_before_queueing(account):
     first = PromptDefinition(brand_id=brand.id, text="One", samples_per_run=1)
     db.add_all([first, PromptDefinition(brand_id=brand.id, text="Two", samples_per_run=3),
                 PromptDefinition(brand_id=brand.id, text="Disabled", is_active=False),
-                ProviderConnection(account_id=key, provider_key="openai", display_name="Models",
+                SystemProvider(id=key, provider_key="openai", display_name="Models",
                                    category="ai", visibility_models=["model-1", "model-2"])])
     db.commit()
     assert estimated_checks(db, brand.id) == 8

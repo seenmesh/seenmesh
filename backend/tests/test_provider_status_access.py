@@ -8,7 +8,7 @@ from app.core.config import get_settings
 from app.models import User
 
 
-def test_status_uses_database_role_and_settings_are_separate(monkeypatch):
+def test_system_settings_require_deployment_admin(monkeypatch):
     app = FastAPI()
     app.include_router(integrations.router)
     app.include_router(integrations.status_router)
@@ -22,15 +22,18 @@ def test_status_uses_database_role_and_settings_are_separate(monkeypatch):
     with TestClient(app) as client:
         status = "/integrations/provider-status"
         assert client.get(status).status_code == 403
-        groups = client.get("/integrations/provider-settings").json()
-        assert all(set(group) == {"id", "name", "provider_keys"} for group in groups)
-        assert {"rss", "SerpApi"} <= {group["id"] for group in groups}
+        for path in ("provider-settings", "providers", "system-connections", "llm-settings", "analyst-options"):
+            assert client.get("/integrations/" + path).status_code == 403
+        assert client.put("/integrations/configurations", json=[]).status_code == 403
+        assert client.put("/integrations/llm-settings", json={"analyst": None, "visibility": []}).status_code == 403
         assert "api_key_configured" not in client.get("/integrations/google/status").json()
         user.role = "admin"
         assert client.get(status).status_code == 200
         principal.account_role = "member"
         assert client.get(status).status_code == 200
-        assert client.get("/integrations/provider-settings").status_code == 403
+        groups = client.get("/integrations/provider-settings").json()
+        assert all(set(group) == {"id", "name", "provider_keys"} for group in groups)
+        assert {"rss", "SerpApi"} <= {group["id"] for group in groups}
         monkeypatch.setattr(settings, "shared_cloud", True)
         assert client.get(status).status_code == 403
         monkeypatch.setattr(settings, "shared_cloud", False)

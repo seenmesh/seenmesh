@@ -368,9 +368,9 @@ def test_account_dataforseo_serves_all_brands():
         assert connected_provider(db, brand_id, "keyword_metrics") == "dataforseo_labs"
 
 
-def test_a_disabled_or_foreign_connection_is_not_selected():
+def test_a_disabled_system_connection_is_not_selected():
     from app.tasks.search_data import connected_provider
-    db = FakeDB([FakeConn("serpapi_serp", is_enabled=False), FakeConn("dataforseo_labs", brand_id="other")])
+    db = FakeDB([FakeConn("serpapi_serp", is_enabled=False)])
     assert connected_provider(db, "p", "rank_tracking") is None
 
 

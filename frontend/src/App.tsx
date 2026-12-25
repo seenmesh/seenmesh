@@ -114,6 +114,10 @@ function Gate() {
         <Route path="/integrations" element={<IntegrationsPage />} />
         {Object.entries(integrationPaths).map(([tab, path]) =>
           <Route key={tab} path={path} element={<IntegrationsPage tab={tab} />} />)}
+        <Route path="/system-settings" element={<IntegrationsPage tab="providers" />} />
+        <Route path="/integrations/data-provider-status" element={<IntegrationsPage tab="providers" />} />
+        <Route path="/integrations/provider-settings" element={<IntegrationsPage tab="providers" />} />
+        <Route path="/integrations/ai-models" element={<IntegrationsPage tab="models" />} />
         <Route path="/integrations/connections" element={<IntegrationsPage tab="accounts" />} />
         <Route path="/connections" element={<IntegrationsPage />} />
         <Route path="/providers" element={<IntegrationsPage tab="providers" />} />

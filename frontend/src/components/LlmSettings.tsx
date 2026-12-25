@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import CreatableSelect from "react-select/creatable";
 import { Plus, RefreshCw, X } from "lucide-react";
-import { useAppStore } from "@/store/app";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { ProviderLabel } from "@/components/ProviderLabel";
@@ -21,12 +20,11 @@ function ModelPicker({ purpose, choice, data, onChange }: {
   purpose: "Analysis" | "Chat" | "Visibility"; choice: Choice | null; data: SettingsData; onChange: (value: Choice | null) => void;
 }) {
   const qc = useQueryClient();
-  const account = useAppStore(s => s.accountId);
   const visibility = purpose === "Visibility";
   const emptyLabel = { Analysis: "Automatic", Chat: "Use analysis model", Visibility: "Choose provider" }[purpose];
   const options = data.options.filter(o => visibility || o.can_analyze);
   const selected = options.find(o => o.id === choice?.source);
-  const queryKey = ["llm-models", account, selected?.id];
+  const queryKey = ["llm-models", selected?.id];
   const path = "/integrations/llm-settings/models?" + new URLSearchParams({ source: selected?.id ?? "" });
   const catalog = useQuery({ queryKey, queryFn: () => api.get<string[]>(path), enabled: !!selected,
     staleTime: query => query.state.data?.length ? Infinity : 0, gcTime: Infinity, refetchOnWindowFocus: false, retry: false });
@@ -34,7 +32,7 @@ function ModelPicker({ purpose, choice, data, onChange }: {
     .filter((model): model is string => !!model));
   const refresh = useMutation({
     mutationFn: (source: string) => api.get<string[]>("/integrations/llm-settings/models?" + new URLSearchParams({ source, refresh: "true" })),
-    onSuccess: (models, source) => qc.setQueryData(["llm-models", account, source], models),
+    onSuccess: (models, source) => qc.setQueryData(["llm-models", source], models),
   });
   const refreshing = refresh.isPending && refresh.variables === selected?.id;
   return <div className="grid min-w-0 flex-1 grid-cols-1 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start gap-2">
@@ -97,7 +95,7 @@ function SettingsForm({ data, reset, saved }: { data: SettingsData; reset: (save
       return api.put("/integrations/llm-settings", { analyst, chat, visibility: visibility.map(row => row.choice), sampling });
     },
     onSuccess: async () => {
-      await Promise.all(["llm-settings", "connections", "analyst-options", "job-catalog"].map(key =>
+      await Promise.all(["llm-settings", "system-connections", "analyst-options", "job-catalog"].map(key =>
         qc.invalidateQueries({ queryKey: [key] })));
       reset(true);
     },
@@ -156,13 +154,12 @@ function SettingsForm({ data, reset, saved }: { data: SettingsData; reset: (save
 }
 
 export function AiModels() {
-  const account = useAppStore(s => s.accountId);
   const [form, setForm] = useState({ revision: 0, saved: false });
-  const query = useQuery({ queryKey: ["llm-settings", account], queryFn: () => api.get<SettingsData>("/integrations/llm-settings") });
+  const query = useQuery({ queryKey: ["llm-settings"], queryFn: () => api.get<SettingsData>("/integrations/llm-settings") });
   if (query.error) return <ErrorBox error={query.error} />;
   if (!query.data) return <Loading />;
   return <div className="w-full rounded-lg border bg-card p-5">
-    <SettingsForm key={`${account}-${form.revision}`} data={query.data} saved={form.saved}
+    <SettingsForm key={form.revision} data={query.data} saved={form.saved}
       reset={saved => setForm(previous => ({ revision: previous.revision + 1, saved }))} />
   </div>;
 }

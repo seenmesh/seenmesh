@@ -26,8 +26,9 @@ from app.adapters.registry import ADAPTERS
 from app.api.routes.integrations import _check_scope
 
 
-def test_all_providers_use_account_setup():
-    assert {cls.scope for cls in ADAPTERS.values()} == {"account"}
+def test_only_website_logins_use_account_setup():
+    assert {key for key, cls in ADAPTERS.items() if cls.scope == "account"} == {
+        "google_search_console", "google_analytics_4", "bing_webmaster"}
     _check_scope(None)
     with pytest.raises(HTTPException) as exc:
         _check_scope(uuid.uuid4())
@@ -66,17 +67,11 @@ def test_brand_owner_cannot_manage_integrations():
             assert client.request(method, path, json=body).status_code == 403
 
 
-@pytest.mark.parametrize(("config", "expected"), [
-    ({"row_limit": 5000}, "healthy"),
-    ({"row_limit": 4000}, "unverified"),
-])
-def test_edit_preserves_health_until_saved_values_change(monkeypatch, config, expected):
+def test_website_patch_cannot_change_authentication_mode():
     from app.api.routes import integrations
-    conn = SimpleNamespace(id=uuid.uuid4(), provider_key="bing_webmaster", status="healthy", brand_id=None,
-                           config={"row_limit": 5000, "auth_mode": "oauth"}, credentials_encrypted="ciphertext")
+    conn = SimpleNamespace(id=uuid.uuid4(), provider_key="bing_webmaster", config={"auth_mode": "oauth"})
     db = MagicMock()
     db.get.return_value = conn
-    monkeypatch.setattr(integrations, "_out", lambda row: row)
-    integrations.update_connection(conn.id, ConnectionUpdate(config=config), db)
-    assert conn.status == expected
-    assert conn.credentials_encrypted == "ciphertext"
+    with pytest.raises(HTTPException, match="Reconnect"):
+        integrations.update_connection(conn.id, ConnectionUpdate(config={"auth_mode": "key"}), db)
+    assert conn.config == {"auth_mode": "oauth"}

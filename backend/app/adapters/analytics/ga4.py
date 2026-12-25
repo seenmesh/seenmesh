@@ -20,6 +20,7 @@ PAGE_SIZE = 100_000
 
 
 class GoogleAnalytics4Adapter(ProviderAdapter):
+    scope: ClassVar[str] = "account"
     key: ClassVar[str] = "google_analytics_4"
     category: ClassVar[str] = "analytics"
     vendor: ClassVar[str] = "Google"

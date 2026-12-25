@@ -12,7 +12,8 @@ from sqlalchemy.dialects.postgresql import insert
 from app.adapters.base import ProviderError
 from app.adapters.registry import provider_features, providers_with_feature
 from app.adapters.search_data.common import clean_keyword
-from app.models import (Competitor, Domain, Keyword, KeywordMetric, Brand, ProviderConnection, RankedKeyword,
+from app.models.provider import SystemProvider
+from app.models import (Competitor, Domain, Keyword, KeywordMetric, Brand, RankedKeyword,
                         RankObservation)
 from app.services.policy import get_policy, reserve
 from app.services.usage import BudgetExceeded
@@ -32,11 +33,11 @@ FEATURE_LABELS = {
 }
 
 
-def search_data_connections(db, brand_id: uuid.UUID | None) -> list[ProviderConnection]:
-    """Enabled search-data connections visible to this brand, brand-scoped first, then oldest."""
-    conns = [c for c in db.scalars(select(ProviderConnection).where(ProviderConnection.category == "search_data")).all()
-             if c.brand_id in (None, brand_id) and c.is_enabled]
-    conns.sort(key=lambda c: (c.brand_id is None, c.created_at))
+def search_data_connections(db, brand_id: uuid.UUID | None) -> list[SystemProvider]:
+    """Enabled installation providers, oldest first."""
+    conns = [c for c in db.scalars(select(SystemProvider).where(SystemProvider.category == "search_data")).all()
+             if c.is_enabled]
+    conns.sort(key=lambda c: c.created_at)
     return conns
 
 
@@ -56,7 +57,7 @@ def _no_provider(ctx: TaskContext, brand_id: uuid.UUID, feature: str) -> None:
         able = providers_with_feature(feature, category="search_data")
         raise ValueError(f"None of the connected keyword providers ({', '.join(connected)}) can {label}. "
                          f"Providers that can: {', '.join(able)}.")
-    raise ValueError("No keyword provider is connected — add one under Integrations → Provider settings")
+    raise ValueError("No keyword provider is connected — add one under System settings → Data providers")
 
 
 def _provider(ctx: TaskContext, brand_id: uuid.UUID, feature: str):

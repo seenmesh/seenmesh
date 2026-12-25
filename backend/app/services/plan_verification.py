@@ -10,8 +10,9 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.intelligence import data as D
+from app.models.provider import SystemProvider
 from app.models import (AuditFinding, Brand, CollectionJob, Competitor, Domain, Keyword, PageSnapshot,
-                        PlanItem, PromptDefinition, ProviderConnection, SearchObservation)
+                        PlanItem, PromptDefinition, SearchObservation)
 from app.services.plan_tracking import complete_actions_for_item, plan_targets
 from app.services.plan_activity import record_activity
 
@@ -175,14 +176,12 @@ class _Evidence:
             if job and job.finished_at and (job.result or {}).get("rows", 0) > 0:
                 return "Analytics collected landing-page data from the website’s selected GA4 property.", job.finished_at, job.id
         if rule == "setup:ai_provider":
-            account_id = self.db.scalar(select(Brand.account_id).where(Brand.id == self.brand_id))
-            conn = self.db.scalar(select(ProviderConnection).where(
-                ProviderConnection.account_id == account_id, ProviderConnection.category == "ai",
-                or_(ProviderConnection.brand_id == self.brand_id, ProviderConnection.brand_id.is_(None)),
-                ProviderConnection.is_enabled.is_(True), ProviderConnection.status == "healthy",
-            ).order_by(ProviderConnection.last_checked_at.desc().nullslast()).limit(1))
+            conn = self.db.scalar(select(SystemProvider).where(
+                SystemProvider.category == "ai",
+                SystemProvider.is_enabled.is_(True), SystemProvider.status == "healthy",
+            ).order_by(SystemProvider.last_checked_at.desc().nullslast()).limit(1))
             if conn:
-                return "The account has an enabled AI provider with a successful connection check.", conn.last_checked_at or self.now, conn.id
+                return "The system has an enabled AI provider with a successful connection check.", conn.last_checked_at or self.now, conn.id
         counts = {"setup:competitors": (Competitor, 3, "competitors"), "setup:keywords": (Keyword, 10, "target keywords"),
                   "setup:prompts": (PromptDefinition, 10, "active customer prompts")}
         if rule in counts:

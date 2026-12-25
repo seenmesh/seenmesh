@@ -1,10 +1,8 @@
-import { integrationPaths } from "@/lib/integrationPaths";
 import { useNumericSort } from "@/components/ui/numeric-sort";
 import { HeaderFilter, useColumnFilters } from "@/components/ui/header-filter";
 import { RowSelection, SelectAllRows, SelectRow } from "@/components/ui/row-selection";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BrandLink as Link } from "@/components/BrandLink";
 import { Plus } from "lucide-react";
 import { api, type Competitor, type Prompt } from "@/lib/api";
 import { useCompetitors, useBrand, useBrandId } from "@/hooks/useBrand";
@@ -146,7 +144,7 @@ function VisibilityTab({ pid }: { pid: string }) {
   }));
   const pagedPrompts = usePaged(promptRows);
   if (isLoading) return <Loading />;
-  if (!data?.summary.run_id) return <EmptyState title="No sampling run yet">Add prompts, choose a model under <Link className="text-primary underline" to={integrationPaths.models}>Integrations → AI models</Link>, then run them.</EmptyState>;
+  if (!data?.summary.run_id) return <EmptyState title="No sampling run yet">Add prompts and run AI visibility. Your administrator manages the available models.</EmptyState>;
   const s = data.summary, p = data.previous;
   const comps = Object.entries(s.competitors);
   const competitorSeries = [

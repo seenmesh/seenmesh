@@ -16,6 +16,9 @@ from app.services.credential_lists import credential_group
 from app.core.config import get_settings
 from app.core.secrets import decrypt_credentials, encrypt_credentials
 from app.models import ProviderConnection, ProviderUsage
+from app.models.provider import SystemProvider
+
+Provider = ProviderConnection | SystemProvider
 
 
 class ProviderNotConfigured(RuntimeError):
@@ -23,6 +26,8 @@ class ProviderNotConfigured(RuntimeError):
 
 
 GOOGLE_PROVIDERS = ("google_search_console", "google_analytics_4")
+
+WEBSITE_PROVIDERS = {*GOOGLE_PROVIDERS, "bing_webmaster"}
 
 # Only these deployment variables may supply provider credentials.
 # Never pass shared credentials to an account-selected destination.
@@ -139,22 +144,35 @@ def is_preferred_analyst(conn) -> bool:
     return bool(choice) if choice is not None else bool((conn.config or {}).get("use_for_analysis"))
 
 
-def connection_credentials(conn: ProviderConnection) -> dict:
+def connection_credentials(conn: Provider) -> dict:
     if conn.provider_key in GOOGLE_PROVIDERS or (
             conn.provider_key == "bing_webmaster" and (conn.config or {}).get("auth_mode") == "oauth"):
         return decrypt_credentials(conn.credentials_encrypted)
     return {}
 
 
-def build_adapter(conn: ProviderConnection) -> ProviderAdapter:
+def deployment_config(key: str, config: dict) -> dict:
+    """Endpoint addresses follow the current deployment, never saved input."""
+    if key in {"ollama", "openai_compatible"}:
+        endpoint = getattr(get_settings(), key + "_base_url").strip().rstrip("/")
+        if endpoint:
+            return {**config, "base_url": endpoint}
+    if key == "custom_source":
+        return {**config, "request_url": get_settings().custom_source_url.strip()}
+    return config
+
+
+def build_adapter(conn: Provider) -> ProviderAdapter:
     cls = get_adapter_class(conn.provider_key)
     creds = connection_credentials(conn)
     if conn.provider_key in GOOGLE_PROVIDERS:
         creds = {**creds, **google_client_credentials()}
-    creds = resolved_credentials(None, cls, conn.account_id, conn.config, creds)
+    config = conn.config or {}
+    if isinstance(conn, SystemProvider):
+        config = deployment_config(conn.provider_key, config)
+    creds = resolved_credentials(None, cls, getattr(conn, "account_id", None), config, creds)
     if cls.category == "ai" and getattr(get_settings(), "shared_cloud", False) and not creds.get("api_key"):
         raise ProviderNotConfigured(f"{cls.display_name} is unavailable. Contact your administrator.")
-    config = conn.config or {}
     if getattr(conn, "analysis_model_choice", None):
         config = {**config, "analysis_model": conn.analysis_model_choice}
     adapter = cls(credentials=creds, config=config)
@@ -180,7 +198,7 @@ def build_connectionless_adapter(provider_key: str, config: dict[str, Any] | Non
     return cls(credentials=resolved_credentials(db, cls, account_id, config), config=config or {})
 
 
-def connection_features(conn: ProviderConnection) -> set[str]:
+def connection_features(conn: Provider) -> set[str]:
     """What this particular connection can do.
 
     Read from the connection's own config rather than from the class, because a provider that is a blank slate is
@@ -201,29 +219,22 @@ def connection_features(conn: ProviderConnection) -> set[str]:
         return set(cls.declared_features())
 
 
-def find_connection(db: Session, brand_id: uuid.UUID | None, provider_key: str, enabled_only: bool = True) -> ProviderConnection | None:
-    """Brand-scoped connection first, then a global one (brand_id NULL)."""
-    stmt = select(ProviderConnection).where(ProviderConnection.provider_key == provider_key)
+def find_connection(db: Session, brand_id: uuid.UUID | None, provider_key: str, enabled_only: bool = True) -> Provider | None:
+    model = ProviderConnection if provider_key in WEBSITE_PROVIDERS else SystemProvider
+    stmt = select(model).where(model.provider_key == provider_key)
     if enabled_only:
-        stmt = stmt.where(ProviderConnection.is_enabled.is_(True))
-    conns = db.scalars(stmt.order_by(ProviderConnection.created_at, ProviderConnection.id)).all()
-    for c in conns:
-        if brand_id and c.brand_id == brand_id:
-            return c
-    for c in conns:
-        if c.brand_id is None:
-            return c
-    return None
+        stmt = stmt.where(model.is_enabled.is_(True))
+    return db.scalar(stmt.order_by(model.created_at, model.id).limit(1))
 
 
-def get_adapter(db: Session, brand_id: uuid.UUID | None, provider_key: str) -> tuple[ProviderAdapter, ProviderConnection | None]:
+def get_adapter(db: Session, brand_id: uuid.UUID | None, provider_key: str) -> tuple[ProviderAdapter, Provider | None]:
     conn = find_connection(db, brand_id, provider_key)
     if conn is not None:
         return build_adapter(conn), conn
     cls = get_adapter_class(provider_key)
     if not cls.requires_connection:
         return build_connectionless_adapter(provider_key, account_id=db.info.get("account_id"), db=db), None
-    raise ProviderNotConfigured(f"Provider '{cls.display_name}' is not configured. Check Integrations → Provider settings.")
+    raise ProviderNotConfigured(f"Provider '{cls.display_name}' is not configured. Check System settings → Data providers.")
 
 
 def website_adapter(db: Session, provider_key: str, connection_id: uuid.UUID | None):
@@ -235,10 +246,15 @@ def website_adapter(db: Session, provider_key: str, connection_id: uuid.UUID | N
     return build_adapter(conn), conn
 
 
-def list_connections_for(db: Session, brand_id: uuid.UUID | None, category: str) -> list[ProviderConnection]:
-    stmt = select(ProviderConnection).where(ProviderConnection.category == category, ProviderConnection.is_enabled.is_(True))
-    conns = db.scalars(stmt.order_by(ProviderConnection.created_at, ProviderConnection.id)).all()
-    return [c for c in conns if c.brand_id is None or c.brand_id == brand_id]
+def list_connections_for(db: Session, brand_id: uuid.UUID | None, category: str) -> list[Provider]:
+    rows = list(db.scalars(select(SystemProvider).where(
+        SystemProvider.category == category, SystemProvider.is_enabled.is_(True)
+    ).order_by(SystemProvider.created_at, SystemProvider.id)).all())
+    if category in {"search_performance", "analytics"}:
+        rows.extend(db.scalars(select(ProviderConnection).where(
+            ProviderConnection.provider_key.in_(WEBSITE_PROVIDERS), ProviderConnection.category == category,
+            ProviderConnection.is_enabled.is_(True)).order_by(ProviderConnection.created_at, ProviderConnection.id)).all())
+    return rows
 
 
 def upsert_credentials(conn: ProviderConnection, new_values: dict[str, Any]) -> bool:
@@ -281,7 +297,9 @@ def run_health_check(db: Session, conn: ProviderConnection) -> dict[str, Any]:
 def record_usage(db: Session, *, brand_id: uuid.UUID | None, provider_key: str, operation: str,
                  connection_id: uuid.UUID | None = None, job_id: uuid.UUID | None = None, units: float = 1,
                  unit_type: str = "requests", tokens_in: int = 0, tokens_out: int = 0, details: dict[str, Any] | None = None) -> None:
-    db.add(ProviderUsage(brand_id=brand_id, connection_id=connection_id, provider_key=provider_key, operation=operation,
+    website = provider_key in WEBSITE_PROVIDERS
+    db.add(ProviderUsage(brand_id=brand_id, connection_id=connection_id if website else None,
+                         system_provider_id=None if website else connection_id, provider_key=provider_key, operation=operation,
                          units=units, unit_type=unit_type, tokens_in=tokens_in, tokens_out=tokens_out, job_id=job_id,
                          details=details or {}))
 

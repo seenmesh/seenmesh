@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from app.adapters.base import ProviderError
 from app.intelligence.analyst import ANALYST_PROVIDERS, pick_analyst_connection
 from app.intelligence.tools import TOOL_SPECS, ToolRunner
-from app.models import ProviderConnection, AnalyticsEvent, Brand, BrandMention, Domain, Keyword, PlanItem
+from app.models.provider import SystemProvider
+from app.models import AnalyticsEvent, Brand, BrandMention, Domain, Keyword, PlanItem
 from app.schemas.chat import ChatPageContext
 from app.services.policy import reserve
 from app.services.providers import build_adapter, record_usage, usage_tokens
@@ -159,11 +160,10 @@ class ChatReports(ToolRunner):
 
 
 def chat_connection_and_adapter(db: Session, brand: Brand):
-    conn = db.scalar(select(ProviderConnection).where(
-        ProviderConnection.account_id == brand.account_id,
-        ProviderConnection.provider_key.in_(ANALYST_PROVIDERS),
-        ProviderConnection.is_enabled.is_(True),
-        ProviderConnection.chat_model_choice.is_not(None),
+    conn = db.scalar(select(SystemProvider).where(
+        SystemProvider.provider_key.in_(ANALYST_PROVIDERS),
+        SystemProvider.is_enabled.is_(True),
+        SystemProvider.chat_model_choice.is_not(None),
     ))
     if conn is None:
         conn = pick_analyst_connection(db, brand.id)

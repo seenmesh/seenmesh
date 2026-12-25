@@ -111,7 +111,8 @@ def install(conn):
     run("SELECT pg_advisory_xact_lock(714216300)")
     migrate_legacy_names(conn)
     metadata = inspect(conn)
-    tables = sorted(set(Base.metadata.tables) - {"organizations", "account_policies"})
+    system_tables = ("system_providers", "system_model_catalogs")
+    tables = sorted(set(Base.metadata.tables) - {"organizations", "account_policies", *system_tables})
     # New roles are non-owner logins. Runtime has no grants on private console tables.
     for role, password in roles.items():
         if not run("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,)).scalar():
@@ -146,6 +147,16 @@ def install(conn):
     run("CREATE POLICY provision ON account_policies TO seenmesh_directory USING(true) WITH CHECK(true)")
     run("GRANT SELECT ON account_policies TO seenmesh_runtime")
     run("GRANT SELECT, INSERT, UPDATE ON account_policies TO seenmesh_directory")
+    # Customer sessions and workers may resolve providers but cannot edit the installation.
+    for table in system_tables:
+        run(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
+        run(f"REVOKE ALL ON {table} FROM PUBLIC, seenmesh_runtime")
+        run(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO seenmesh_directory")
+        run(f"DROP POLICY IF EXISTS manage ON {table}")
+        run(f"CREATE POLICY manage ON {table} TO seenmesh_directory USING(true) WITH CHECK(true)")
+    run("GRANT SELECT ON system_providers TO seenmesh_runtime")
+    run("DROP POLICY IF EXISTS resolve ON system_providers")
+    run("CREATE POLICY resolve ON system_providers FOR SELECT TO seenmesh_runtime USING(true)")
     for table in tables:
         columns = {c["name"] for c in metadata.get_columns(table)}
         if "tenant_id" not in columns:

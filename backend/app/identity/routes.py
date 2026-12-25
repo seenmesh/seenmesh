@@ -64,7 +64,7 @@ def local_target(value):
         return "/"
     section = path.split("/", 2)[1]
     if section not in ("", "account", "accounts", "billing", "brand", "brands", "connections", "integrations", "notifications",
-                       "profile", "providers", "setup", "staff", "team", "usage"):
+                       "profile", "providers", "setup", "staff", "system-settings", "team", "usage"):
         return "/"
     return value
 

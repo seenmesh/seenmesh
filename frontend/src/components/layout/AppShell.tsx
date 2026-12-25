@@ -88,7 +88,7 @@ export function AppShell({ entry = false, children }: { entry?: boolean; childre
   const accountAdmin = cloudPage ? !!cloudPage.dataset.owner : !user || user.role === "admin";
   const { allowed: providerStatus } = useProviderStatusAccess();
   const menu = entry
-    ? [...ENTRY_NAV, ...accountPages].filter(item => accountAdmin || !item.adminOnly || (item.to === "/integrations" && providerStatus))
+    ? [...ENTRY_NAV, ...accountPages].filter(item => item.to === "/system-settings" ? providerStatus && !hostedDashboard : accountAdmin || !item.adminOnly)
     : NAV.filter(item => item.to === "/jobs" ? canEdit : canManage || !ADMIN_PAGES.has(item.to));
   const [navOpen, setNavOpen] = useState(false);
 

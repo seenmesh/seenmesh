@@ -37,6 +37,7 @@ class AIAnswerObservation(UUIDPrimaryKeyMixin, Base):
     run_id: Mapped[uuid.UUID] = mapped_column(nullable=False)  # groups all samples of one "run prompts" job
     sample_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     provider_key: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    system_provider_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("system_providers.id", ondelete="SET NULL"))
     connection_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("provider_connections.id", ondelete="SET NULL"))
     model: Mapped[str] = mapped_column(String(120), nullable=False)
     model_version: Mapped[str | None] = mapped_column(String(120))  # as reported by the API response

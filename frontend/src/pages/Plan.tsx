@@ -164,8 +164,7 @@ const APP_PAGES: { label: string; route: (step: string) => string }[] = [
   { label: "SEO Intelligence", route: (s) => (/search console|search performance|property|sync/i.test(s) ? "/seo/search-performance"
       : /lighthouse|page performance|core web vitals/i.test(s) ? "/seo/page-performance" : "/seo/audit-and-pages") },
   { label: "Connections", route: () => integrationPaths.accounts },
-  { label: "Providers", route: () => integrationPaths.settings },
-  { label: "Integrations", route: s => /AI models/i.test(s) ? integrationPaths.models : /Provider settings/i.test(s) ? integrationPaths.settings : integrationPaths.accounts },
+  { label: "Integrations", route: () => integrationPaths.accounts },
   { label: "Account", route: () => "/account" },
   { label: "Competitors", route: (s) => (/change/i.test(s) ? "/competitors/page-changes" : "/competitors/competitors") },
   { label: "Settings", route: () => "/settings" },
@@ -743,7 +742,7 @@ function ContentPanel({ pid, item }: { pid: string; item: PlanItem }) {
             </Select>
           )}
           <Textarea readOnly={!canEdit} rows={2} placeholder="Anything specific to include? (optional)" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
-          {writers && writers.writers.length === 0 && <p className="text-xs text-amber-700 dark:text-amber-300">No AI provider configured. Choose a model under Integrations → AI models.</p>}
+          {writers && writers.writers.length === 0 && <p className="text-xs text-amber-700 dark:text-amber-300">No AI provider configured. Ask your administrator to configure a writing model.</p>}
           <Button size="sm" onClick={() => generate.mutate()} disabled={generate.isPending || !form.topic || insufficient}><SparkIcon className="h-3 w-3" /> {generate.isPending ? "Writing…" : "Generate draft"}
             {draftCost != null && <> · {creditAmount(draftCost)}</>}
           </Button>

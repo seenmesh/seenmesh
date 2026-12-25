@@ -13,7 +13,7 @@ from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 
 class ProviderConnection(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """A configured external provider (API keys are encrypted at rest)."""
+    """Account website login or historical record from before system settings."""
     __tablename__ = "provider_connections"
     account_id: Mapped[uuid.UUID] = mapped_column(index=True, default=INITIAL_ACCOUNT)
     # A connection is the provider plus what it was set up to do; two rows agreeing on both are one connection
@@ -42,10 +42,37 @@ class ProviderConnection(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     is_enabled: Mapped[bool] = mapped_column(default=True, nullable=False)
 
 
+class SystemProvider(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One installation's non-secret collection settings and AI model choices."""
+    __tablename__ = "system_providers"
+    __table_args__ = (
+        CheckConstraint("provider_key NOT IN ('google_search_console','google_analytics_4','bing_webmaster')",
+                        name="ck_system_provider_key"),
+        Index("uq_system_provider_config", "provider_key", text("md5(config::text)"), unique=True),
+    )
+    provider_key: Mapped[str] = mapped_column(String(60), nullable=False)   # e.g. openai, gemini, gsc
+    category: Mapped[str] = mapped_column(String(40), nullable=False)                   # ai, search_performance, ...
+    display_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    chat_model_choice: Mapped[str | None] = mapped_column(String(120))
+    analysis_model_choice: Mapped[str | None] = mapped_column(String(120))
+    visibility_models: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
+    config: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)  # non-secret settings
+    status: Mapped[str] = mapped_column(String(30), default="unverified", nullable=False)  # unverified|healthy|error|disabled
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    is_enabled: Mapped[bool] = mapped_column(default=True, nullable=False)
+
+
+class SystemModelCatalog(Base):
+    __tablename__ = "system_model_catalogs"
+    fingerprint: Mapped[str] = mapped_column(String(64), primary_key=True)
+    models: Mapped[list[str]] = mapped_column(JSONB)
+
+
 class ProviderUsage(UUIDPrimaryKeyMixin, Base):
     __tablename__ = "provider_usage"
 
     brand_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("brands.id", ondelete="CASCADE"), index=True)
+    system_provider_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("system_providers.id", ondelete="SET NULL"))
     connection_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("provider_connections.id", ondelete="SET NULL"))
     provider_key: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
     operation: Mapped[str] = mapped_column(String(80), nullable=False)

@@ -1,4 +1,3 @@
-import { integrationPaths } from "@/lib/integrationPaths";
 import { useNumericSort } from "@/components/ui/numeric-sort";
 import { HeaderFilter, useColumnFilters } from "@/components/ui/header-filter";
 import { fmtRelative } from "@/lib/time";
@@ -399,7 +398,7 @@ function KeywordGap({ pid }: { pid: string }) {
     return <EmptyState title="No ranking data yet">
       {data?.connected_provider
         ? <>Connected to <b>{data.connected_provider}</b>. Click “Sync ranked keywords” — one call per site.</>
-        : <>Connect a provider under <Link className="text-primary underline" to={integrationPaths.settings}>Integrations → Provider settings</Link>, then sync.</>}
+        : <>Ask your administrator to configure a provider, then sync.</>}
     </EmptyState>;
   }
   const t = data.totals!;

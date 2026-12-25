@@ -21,6 +21,7 @@ API_V1 = "https://searchconsole.googleapis.com/webmasters/v3"
 
 
 class GoogleSearchConsoleAdapter(ProviderAdapter):
+    scope: ClassVar[str] = "account"
     key: ClassVar[str] = "google_search_console"
     category: ClassVar[str] = "search_performance"
     vendor: ClassVar[str] = "Google"

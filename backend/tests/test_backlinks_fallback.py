@@ -18,7 +18,7 @@ def connection(key, brand_id=None, *, enabled=True, age=0):
                            created_at=datetime(2026, 1, 1, tzinfo=UTC) + timedelta(days=age))
 
 
-def test_semrush_precedes_older_and_brand_scoped_apify_connections():
+def test_semrush_precedes_older_apify_connections():
     pid = uuid4()
     db = Mock()
     db.scalars.return_value.all.return_value = [
@@ -34,7 +34,7 @@ def test_disabled_unrelated_and_incapable_connections_are_not_used():
     pid = uuid4()
     db = Mock()
     db.scalars.return_value.all.return_value = [
-        connection("semrush_backlinks", enabled=False), connection("semrush_backlinks", uuid4()),
+        connection("semrush_backlinks", enabled=False),
         connection("custom_source", pid),  # default custom capability is mentions, not backlinks
         connection("apify_semrush_backlinks"),
     ]

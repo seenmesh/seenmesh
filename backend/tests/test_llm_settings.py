@@ -1,4 +1,4 @@
-"""Exercise the drawer's account settings and worker together, with no outbound calls."""
+"""Exercise the installation settings and worker together, with no outbound calls."""
 import os
 import uuid
 from types import SimpleNamespace
@@ -15,7 +15,8 @@ from app.core import account_scope
 from app.core.db import get_engine
 from app.intelligence.analyst import pick_analyst_connection
 from app.intelligence.brand_chat import chat_connection_and_adapter
-from app.models import AIAnswerObservation, Brand, PromptDefinition, ProviderConnection
+from app.models import AIAnswerObservation, Brand, PromptDefinition
+from app.models.provider import SystemProvider
 from app.services.providers import build_adapter
 from app.tasks import geo
 
@@ -35,9 +36,9 @@ def test_model_choices_round_trip_and_execute_only_selected_models(monkeypatch):
                 monkeypatch.setattr("app.services.policy._independent", lambda source: Session(
                     sql, join_transaction_mode="create_savepoint", info=source.info))
                 brand = Brand(account_id=account, name="Test", brand_name="Test", slug=uuid.uuid4().hex)
-                conn = ProviderConnection(account_id=account, category="ai", provider_key="openai",
+                conn = SystemProvider(category="ai", provider_key="openai",
                                           display_name="OpenAI", config={"model": "legacy", "use_for_analysis": True})
-                chat_conn = ProviderConnection(account_id=account, category="ai", provider_key="gemini",
+                chat_conn = SystemProvider(category="ai", provider_key="gemini",
                                                display_name="Gemini", config={}, visibility_models=[])
                 db.add_all([brand, conn, chat_conn])
                 db.flush()
@@ -78,10 +79,8 @@ def test_model_choices_round_trip_and_execute_only_selected_models(monkeypatch):
                 selected, chat_adapter = chat_connection_and_adapter(db, brand)
                 assert selected.id == conn.id and chat_adapter.config["analysis_model"] == "analysis"
                 db.info["account_id"] = uuid.uuid4()
-                assert llm_settings(db)["analyst"] is None
-                with pytest.raises(HTTPException) as exc:
-                    save_llm_settings(choices, db)
-                assert exc.value.status_code == 409
+                assert llm_settings(db)["analyst"] == choices.analyst.model_dump()
+                assert db.get(Brand, brand.id, populate_existing=True) is None
         finally:
             transaction.rollback()
 
@@ -98,7 +97,7 @@ def test_model_catalog_cache_refresh_and_provider_grouping(monkeypatch):
         try:
             with Session(sql, join_transaction_mode="create_savepoint") as db:
                 account = db.info["account_id"] = uuid.uuid4()
-                conn = ProviderConnection(account_id=account, category="ai", provider_key="openai",
+                conn = SystemProvider(category="ai", provider_key="openai",
                                           display_name="OpenAI", config={})
                 db.add(conn)
                 db.commit()
@@ -119,8 +118,8 @@ def test_model_catalog_cache_refresh_and_provider_grouping(monkeypatch):
                 assert groups["OpenAI"]["configured"]
                 assert "gemini" not in groups["Google"]["provider_keys"]
                 db.info["account_id"] = uuid.uuid4()
-                with pytest.raises(HTTPException, match="unavailable"):
-                    routes.model_catalog(source, False, db)
+                assert routes.model_catalog(source, False, db) == ["second"]
+                assert fetch.call_count == 4
         finally:
             transaction.rollback()
 
@@ -135,12 +134,12 @@ def test_drawer_save_rolls_back_all_changes_on_failure():
             with Session(sql, join_transaction_mode="create_savepoint") as db:
                 db.info["account_id"] = uuid.uuid4()
                 changes = [ConfigurationChange(provider_key="rss", config={"fetch_full_text": False}),
-                           ConfigurationChange(provider_key="hackernews", config={"limit": 5})]
+                           ConfigurationChange(provider_key="hackernews", config={"hits_per_query": 5})]
                 with pytest.raises(HTTPException):
                     save_configurations([changes[0], ConfigurationChange(provider_key="unknown", config={})], db)
-                assert not db.scalars(select(ProviderConnection)).all()
+                assert not db.scalars(select(SystemProvider)).all()
                 save_configurations(changes, db)
-                assert {row.provider_key for row in db.scalars(select(ProviderConnection))} == {"rss", "hackernews"}
+                assert {row.provider_key for row in db.scalars(select(SystemProvider))} == {"rss", "hackernews"}
         finally:
             transaction.rollback()
 
@@ -154,7 +153,7 @@ def test_sampling_choices_round_trip_without_overwriting_models_or_other_config(
     db.info = {"account_id": account}
     monkeypatch.setattr(get_settings(), "gemini_api_key", "example")
     monkeypatch.setattr(get_settings(), "openai_api_key", "example")
-    rows = [ProviderConnection(id=uuid.uuid4(), provider_key="gemini", display_name="Google Gemini",
+    rows = [SystemProvider(id=uuid.uuid4(), provider_key="gemini", display_name="Google Gemini",
                                config={"model": "existing", "other": True}, is_enabled=True, visibility_models=[])]
     monkeypatch.setattr(routes, "_connections", lambda *args, **kwargs: rows)
     options = {item["provider"]: item for item in llm_settings(db)["options"]}
