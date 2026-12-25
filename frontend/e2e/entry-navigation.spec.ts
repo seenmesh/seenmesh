@@ -1988,6 +1988,7 @@ test("scrolling the configurations table keeps the sidebar anchored to the viewp
       fields: [], entries: [], environment: [], environment_variables: [] })) }));
   await page.goto("/integrations/data-provider-status");
   await expect(page.getByText("Provider 44", { exact: true })).toBeAttached();
+  await expect(page.getByRole("rowgroup", { name: "Built in" }).locator("th")).toHaveText("Built in");
   const main = page.getByRole("main");
   await expect(main).toHaveCSS("overscroll-behavior-y", "contain");
   await expect(page.locator("html")).toHaveCSS("overscroll-behavior-y", "none");

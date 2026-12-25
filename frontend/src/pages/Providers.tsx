@@ -61,7 +61,7 @@ function groupProviders(lists: ProviderStatus[]) {
     if (rows.length) sections.push([title, rows]);
   }
   const other = [...byProvider.values()].flat();
-  if (other.length) sections.push(["Other providers", other]);
+  if (other.length) sections.push(["Built in", other]);
   return sections;
 }
 
