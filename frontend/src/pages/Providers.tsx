@@ -65,49 +65,12 @@ function groupProviders(lists: ProviderStatus[]) {
   return sections;
 }
 
-const surfaceLabels: Record<string, string> = {
-  google_ai_overview: "Google AI Overview", google_ai_mode: "Google AI Mode", google_gemini: "Google Gemini", bing_copilot: "Bing Copilot",
-};
-
 function useProviderStatus() {
   return useQuery({ queryKey: ["provider-status"], queryFn: () => api.get<ProviderStatus[]>("/integrations/provider-status") });
 }
 
 function useSystemConnections() {
   return useQuery({ queryKey: ["system-connections"], queryFn: () => api.get<Connection[]>("/integrations/system-connections") });
-}
-
-// SerpApi samples search and assistant interfaces. Each has a separate provider
-// connection and must stay out of the model and temperature settings payload.
-export function SerpApiVisibility() {
-  const status = useProviderStatus();
-  const connections = useSystemConnections();
-  if (status.error || connections.error) return <ErrorBox error={status.error || connections.error} />;
-  if (!status.data || !connections.data) return <Loading />;
-  const provider = status.data.find(row => row.provider_keys.includes("serpapi_ai"));
-  if (!provider) return null;
-  const editable = provider.editable?.provider_keys.includes("serpapi_ai");
-  const surfaces = connections.data.filter(c => c.provider_key === "serpapi_ai");
-  return <section aria-label="SerpApi" className="rounded-md border px-3 py-2 text-sm">
-    <div className="flex items-center gap-1 font-medium">
-      <ProviderLabel id="serpapi" name="SerpApi" />
-      {editable && <ConfigureProvider group={{ id: provider.id, name: provider.name, provider_keys: ["serpapi_ai"] }} />}
-    </div>
-    <p className="mb-2 text-xs text-muted-foreground">{provider.configured
-      ? "These services answer the same monitoring prompts. Their settings are saved separately."
-      : "Set SERPAPI_API_KEY to monitor these services."}</p>
-    <dl className="divide-y">
-      {Object.entries(surfaceLabels).map(([key, label]) => {
-        const saved = surfaces.filter(c => (c.config.surface || "google_ai_overview") === key);
-        return <div key={key} className="flex flex-wrap items-center justify-between gap-x-3 py-1.5">
-          <dt>{label}</dt>
-          <dd className="text-xs text-muted-foreground">{!saved.length ? "Not added"
-            : !saved.some(c => c.is_enabled) ? "Disabled" : !provider.configured ? "Key required"
-            : <span className="font-medium text-emerald-700 dark:text-emerald-400">Enabled</span>}</dd>
-        </div>;
-      })}
-    </dl>
-  </section>;
 }
 
 type Config = Record<string, unknown>;
@@ -118,7 +81,6 @@ function ProviderConfiguration({ group, refresh, close }: { group: ProviderGroup
   const connections = useSystemConnections();
   const [drafts, setDrafts] = useState<Record<string, Config>>({});
   const [enabled, setEnabled] = useState<Record<string, boolean>>({});
-  const [addingSurface, setAddingSurface] = useState(false);
   const save = useMutation({
     mutationFn: (changes: ConfigurationChange[]) => api.put("/integrations/configurations", changes),
     onSuccess: async () => { await refresh(); close(); },
@@ -130,28 +92,22 @@ function ProviderConfiguration({ group, refresh, close }: { group: ProviderGroup
   const sections = items.flatMap(provider => {
     const existing = connections.data.filter(c => c.provider_key === provider.key && c.config.auth_mode !== "oauth");
     const forms: (Connection | undefined)[] = [...existing];
-    const surfaces = provider.key === "serpapi_ai";
-    if (!forms.length || (surfaces && addingSurface)) forms.push(undefined);
+    if (!forms.length) forms.push(undefined);
     return forms.map(conn => {
       const key = conn?.id ?? provider.key;
-      const heading = surfaces ? "AI surfaces" : shortName(cleanProviderName(provider.display_name), provider.vendor, items.length);
+      const heading = shortName(cleanProviderName(provider.display_name), provider.vendor, items.length);
       const fields = provider.config_fields.filter(f => !["base_url", "pds", "request_url", "headers_json", "body_template", "method", "auth_header", "links_url"].includes(f.key));
       const initial = Object.fromEntries(fields.map(f => [f.key, conn?.config[f.key] ?? f.default]));
       const config = { ...initial, ...drafts[key] };
-      const surface = String(config.surface || "google_ai_overview");
-      const detail = (surfaces && conn && (surfaceLabels[surface] || surface)) || (forms.length > 1 && conn?.display_name);
-      return { provider, conn, key, heading, fields, initial, config, detail,
-        canAdd: surfaces && !!conn && conn === existing[existing.length - 1] && !addingSurface,
-        canCancel: surfaces && !conn && addingSurface };
+      const detail = forms.length > 1 && conn?.display_name;
+      return { provider, conn, key, heading, fields, initial, config, detail };
     });
   });
   return <form onSubmit={event => {
     event.preventDefault();
-    // The drawer can also open inside the AI models editor. Only save this provider.
-    event.stopPropagation();
-    const changes = sections.flatMap(({ key, provider, conn, config, canCancel }) => {
+    const changes = sections.flatMap(({ key, provider, conn, config }) => {
       const edits = drafts[key];
-      if (conn ? enabled[key] === undefined && (!edits || !Object.keys(edits).length) : !edits && sections.length > 1 && !canCancel) return [];
+      if (conn ? enabled[key] === undefined && (!edits || !Object.keys(edits).length) : !edits && sections.length > 1) return [];
       return [{ provider_key: provider.key, connection_id: conn?.id, is_enabled: enabled[key], config: conn ? edits ?? {} : config }];
     });
     if (changes.length) save.mutate(changes);
@@ -164,14 +120,14 @@ function ProviderConfiguration({ group, refresh, close }: { group: ProviderGroup
       {group.id === "Apify" && <p className="mb-3 text-sm text-muted-foreground">
         Apify runs only when a configured primary fails to fetch backlinks or LinkedIn posts.
       </p>}
-      {sections.map(({ key, conn, heading, detail, fields, initial, config, canAdd, canCancel }) => <section key={key} className="min-w-0 space-y-3 border-t py-4">
+      {sections.map(({ key, conn, heading, detail, fields, initial, config }) => <section key={key} className="min-w-0 space-y-3 border-t py-4">
         <h3 className="font-semibold">{heading}</h3>
         {detail && <p className="break-all text-xs text-muted-foreground">{String(detail)}</p>}
         {conn && <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={enabled[key] ?? conn.is_enabled} onChange={event =>
             setEnabled({ ...enabled, [key]: event.target.checked })} />Use saved settings for {heading}
         </label>}
-        {!conn && sections.length > 1 && !canCancel && <label className="flex items-center gap-2 text-sm">
+        {!conn && sections.length > 1 && <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={!!drafts[key]} onChange={event => {
             const checked = event.target.checked;
             setDrafts(previous => {
@@ -184,11 +140,6 @@ function ProviderConfiguration({ group, refresh, close }: { group: ProviderGroup
         </label>}
         <ConfigFieldInputs fields={fields} config={config} onChange={next =>
           setDrafts(previous => ({ ...previous, [key]: Object.fromEntries(Object.entries(next).filter(([field, value]) => initial[field] !== value)) }))} />
-        {canAdd && <Button type="button" size="sm" variant="link" className="px-0" onClick={() => setAddingSurface(true)}>Add surface</Button>}
-        {canCancel && <Button type="button" size="sm" variant="ghost" onClick={() => {
-          setAddingSurface(false);
-          setDrafts(previous => { const next = { ...previous }; delete next[key]; return next; });
-        }}>Cancel surface</Button>}
       </section>)}
       <ErrorBox error={save.error} />
       <div className="flex justify-end gap-2 border-t pt-4">

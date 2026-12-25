@@ -74,6 +74,26 @@ def test_model_choices_round_trip_and_execute_only_selected_models(monkeypatch):
                 save_llm_settings(ModelChoices(analyst=choices.analyst, visibility=[]), db)
                 with pytest.raises(geo.ProviderNotConfigured):
                     geo.run_ai_visibility(ctx)
+                # SerpApi uses the same prompts and estimates, without a model override.
+                from app.services.policy_jobs import estimated_checks
+                monkeypatch.setattr(get_settings(), "serpapi_api_key", "fixture")
+                services = ["google_ai_mode", "bing_copilot"]
+                save_llm_settings(ModelChoices(analyst=choices.analyst, visibility=[
+                    ModelChoice(source="serpapi_ai", model=m) for m in services]), db)
+                assert estimated_checks(db, brand.id) == 2
+                def fake_adapter(c):
+                    assert c.provider_key == "serpapi_ai"
+                    fake = MagicMock()
+                    fake.collect.side_effect = lambda req: SimpleNamespace(raw=req)
+                    fake.normalize.side_effect = lambda res: AIAnswer("Answer", c.config["surface"], None, True,
+                                                                     "provider_search", [], {}, 1)
+                    return fake
+                monkeypatch.setattr(geo, "build_adapter", fake_adapter)
+                assert geo.run_ai_visibility(ctx)["samples_saved"] == 2
+                assert set(db.scalars(select(AIAnswerObservation.model).where(
+                    AIAnswerObservation.provider_key == "serpapi_ai"))) == set(services)
+                save_llm_settings(ModelChoices(analyst=choices.analyst, visibility=[], manage_serpapi=True), db)
+                assert estimated_checks(db, brand.id) == 0
                 assert llm_settings(db)["chat"] == choices.chat.model_dump()  # Older clients omit this field.
                 save_llm_settings(ModelChoices(analyst=choices.analyst, chat=None, visibility=[]), db)
                 selected, chat_adapter = chat_connection_and_adapter(db, brand)
@@ -189,3 +209,33 @@ def test_sampling_rejects_credentials_and_unsupported_grounding(monkeypatch):
         save_llm_settings(ModelChoices(analyst=None, visibility=[], sampling={
             source: {"temperature": 1, "grounding": True}}), db)
     db.add.assert_not_called()
+
+
+def test_serpapi_visibility_catalog_and_duplicate_validation(monkeypatch):
+    from app.api.routes import llm_settings as routes
+    from app.core.config import get_settings
+
+    db = MagicMock()
+    monkeypatch.setattr(routes, "_connections", lambda *args, **kwargs: [])
+    monkeypatch.setattr(get_settings(), "serpapi_api_key", "")
+    assert not any(o["provider"] == "serpapi_ai" for o in llm_settings(db)["options"])
+    choice = ModelChoice(source="serpapi_ai", model="google_ai_mode")
+    with pytest.raises(HTTPException, match="unavailable"):
+        save_llm_settings(ModelChoices(analyst=None, visibility=[choice]), db)
+    monkeypatch.setattr(get_settings(), "serpapi_api_key", "test")
+    options = [o for o in llm_settings(db)["options"] if o["provider"] == "serpapi_ai"]
+    assert len(options) == 1 and not options[0]["can_analyze"] and "sampling" not in options[0]
+    assert list(options[0]["fixed_models"].values()) == [
+        "Google AI Overview", "Google AI Mode", "Google Gemini", "Bing Copilot"]
+    bad = ModelChoice(source=choice.source, model="custom")
+    for body in [ModelChoices(analyst=None, visibility=[bad]), ModelChoices(analyst=choice, visibility=[]),
+                 ModelChoices(analyst=None, chat=choice, visibility=[]),
+                 ModelChoices(analyst=None, visibility=[], sampling={choice.source: {"temperature": 1}})]:
+        with pytest.raises(HTTPException) as exc:
+            save_llm_settings(body, db)
+        assert exc.value.status_code == 422
+    model = ModelChoice(source="new:openai", model="example")
+    with pytest.raises(HTTPException, match="once"):
+        save_llm_settings(ModelChoices(analyst=None, visibility=[model, model]), db)
+    db.add.assert_not_called()
+    db.commit.assert_not_called()

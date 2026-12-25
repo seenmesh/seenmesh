@@ -63,17 +63,38 @@ def test_system_surfaces_have_unique_settings(monkeypatch):
         transaction = sql.begin()
         try:
             with Session(sql, join_transaction_mode="create_savepoint") as db:
-                overview, copilot = [ConfigurationChange(provider_key="serpapi_ai", config={"surface": name})
-                                     for name in ("google_ai_overview", "bing_copilot")]
-                save_configurations([overview, copilot], db)
-                rows = list(db.scalars(select(SystemProvider)))
-                assert len(rows) == 2
-                for change in [overview, overview.model_copy(update={"connection_id": next(
-                        r.id for r in rows if r.config == copilot.config)})]:
-                    with pytest.raises(HTTPException) as exc:
-                        save_configurations([change], db)
-                    assert exc.value.status_code == 409
-                assert {r.config["surface"] for r in db.scalars(select(SystemProvider))} == {"bing_copilot", "google_ai_overview"}
+                from app.api.routes.llm_settings import ModelChoices, llm_settings, save_llm_settings
+
+                def choose(*names):
+                    save_llm_settings(ModelChoices(analyst=None, manage_serpapi=True, visibility=[
+                        {"source": "serpapi_ai", "model": name} for name in names]), db)
+
+                overview, copilot = "google_ai_overview", "bing_copilot"
+                with pytest.raises(HTTPException) as exc:
+                    save_configurations([ConfigurationChange(provider_key="serpapi_ai", config={"surface": copilot})], db)
+                assert exc.value.status_code == 403
+                legacy = SystemProvider(provider_key="serpapi_ai", category="ai", display_name="SerpApi",
+                                        config={"surface": overview, "location": "Austin", "timeout_seconds": 91})
+                db.add(legacy)
+                db.commit()
+                original_id = legacy.id
+                assert llm_settings(db)["visibility"] == [{"source": "serpapi_ai", "model": overview}]
+                choose(overview, copilot)
+                choose(overview, copilot)
+                assert len(list(db.scalars(select(SystemProvider)))) == 2
+                with pytest.raises(HTTPException, match="once"):
+                    choose(copilot, copilot)
+                choose(copilot)
+                assert not legacy.is_enabled
+                assert llm_settings(db)["visibility"] == [{"source": "serpapi_ai", "model": copilot}]
+                choose()
+                assert not db.scalars(select(SystemProvider).where(SystemProvider.is_enabled)).all()
+                choose(overview)
+                assert legacy.is_enabled and legacy.id == original_id
+                assert legacy.config == {"surface": overview, "location": "Austin", "timeout_seconds": 91}
+                save_llm_settings(ModelChoices(analyst=None, visibility=[]), db)
+                assert legacy.is_enabled  # Forms opened before the rollout do not manage SerpApi.
+                assert len(list(db.scalars(select(SystemProvider)))) == 2
         finally:
             transaction.rollback()
 

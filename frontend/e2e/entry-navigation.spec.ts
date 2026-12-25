@@ -1797,7 +1797,7 @@ test("switching accounts shows only that account's brands and survives refresh",
   await expect(mobileSwitcher).toHaveCount(0);
 });
 
-test("SerpApi lists each AI connection by surface under one vendor heading", async ({ page }) => {
+test("SerpApi configuration only shows non-visibility products", async ({ page }) => {
   await mockApp(page);
   const provider = { key: "serpapi_ai", display_name: "SerpApi AI surfaces (AI Overview / AI Mode / Gemini / Copilot)",
     vendor: "SerpApi", category: "ai", features: [], requires_connection: true, credential_fields: [],
@@ -1811,18 +1811,15 @@ test("SerpApi lists each AI connection by surface under one vendor heading", asy
     { ...base, id: "c", provider_key: "serpapi_youtube", display_name: "Campaign (SerpApi)", config: {} },
   ] }));
   await page.route("**/api/integrations/provider-status", route => {
-    const editable = { id: "SerpApi", name: "SerpApi", provider_keys: [provider.key, "serpapi_youtube"] };
+    const editable = { id: "SerpApi", name: "SerpApi", provider_keys: ["serpapi_youtube"] };
     return route.fulfill({ json: [{ ...editable, editable, configured: true, environment_variables: [], environment: [], checks: [] }] });
   });
   await page.goto("/integrations/provider-settings");
   await page.getByRole("button", { name: "Configure SerpApi" }).click();
   const drawer = page.getByRole("dialog");
-  await expect(drawer.getByRole("heading", { name: "AI surfaces" })).toHaveCount(2);
-  await expect(drawer.getByText("Bing Copilot", { exact: true })).toBeVisible();
-  await expect(drawer.getByText("Google Gemini", { exact: true })).toBeVisible();
-  await expect(drawer.getByRole("heading", { name: "YouTube search" })).toBeVisible();
-  await drawer.getByRole("button", { name: "Add surface" }).click();
-  await expect(drawer.getByRole("heading", { name: "AI surfaces" })).toHaveCount(3);
+  await expect(drawer.getByRole("heading", { name: /AI surfaces/ })).toHaveCount(0);
+  await expect(drawer.getByRole("button", { name: "Add surface" })).toHaveCount(0);
+  await expect(drawer.getByRole("heading", { name: /YouTube search/ })).toBeVisible();
 });
 
 test("the notification bell opens the paginated feed and updates its unread count", async ({ page }) => {
@@ -2432,54 +2429,58 @@ test("on mobile System settings expands before selecting a page", async ({ page 
   await expect(menu).toHaveAttribute("aria-expanded", "false");
 });
 
-test("AI visibility shows SerpApi services separately and saves them without changing model choices", async ({ page }) => {
+test("AI visibility selects SerpApi and disables duplicate pairs in the shared model picker", async ({ page }) => {
   await mockApp(page);
-  const group = { id: "SerpApi", name: "SerpApi", provider_keys: ["serpapi_ai", "serpapi_serp"] };
-  const services = ["google_ai_overview", "google_gemini", "bing_copilot"];
-  const connections = services.map(surface => ({
-    id: surface, provider_key: "serpapi_ai", config: { surface }, is_enabled: true,
-  }));
-  const writes: string[] = [];
-  await page.route("**/api/integrations/provider-status", r => r.fulfill({ json: [{ ...group, configured: true, editable: group }] }));
-  await page.route("**/api/integrations/system-connections", r => r.fulfill({ json: connections }));
-  await page.route("**/api/integrations/providers", r => r.fulfill({ json: { providers: [{
-    key: "serpapi_ai", display_name: "SerpApi AI surfaces", vendor: "SerpApi",
-    config_fields: [{ key: "surface", label: "Surface", type: "select", options: [...services, "google_ai_mode"] }],
-  }] } }));
-  await page.route("**/api/integrations/configurations", r => {
-    writes.push("surfaces");
-    expect(r.request().postDataJSON()).toEqual([{
-      connection_id: "google_ai_overview", provider_key: "serpapi_ai", config: {}, is_enabled: false,
-    }]);
-    connections[0].is_enabled = false;
-    return r.fulfill({ status: 204 });
+  const fixed_models = { google_ai_overview: "Google AI Overview", google_ai_mode: "Google AI Mode",
+    google_gemini: "Google Gemini", bing_copilot: "Bing Copilot" };
+  const router = { source: "router", model: "perplexity/sonar" };
+  const serp = { source: "serpapi_ai", model: "google_gemini" };
+  let visibility = [router, serp];
+  const catalogs: string[] = [];
+  await page.route("**/api/integrations/llm-settings/models?*", r => {
+    catalogs.push(new URL(r.request().url()).searchParams.get("source")!);
+    return r.fulfill({ json: [router.model, "another-model"] });
   });
-  const choice = { source: "router", model: "perplexity/sonar" };
-  await page.route("**/api/integrations/llm-settings/models?*", r => r.fulfill({ json: [choice.model] }));
   await page.route("**/api/integrations/llm-settings", r => {
     if (r.request().method() === "PUT") {
-      writes.push("models");
-      expect(r.request().postDataJSON().visibility).toEqual([choice]);
+      const body = r.request().postDataJSON();
+      expect(body.manage_serpapi).toBe(true);
+      expect(body.sampling).toEqual({});
+      visibility = body.visibility;
       return r.fulfill({ status: 204 });
     }
-    return r.fulfill({ json: { analyst: null, chat: null, visibility: [choice], options: [
-      { id: "router", provider: "openrouter", label: "OpenRouter", model: choice.model, available: true, sampling: { temperature: 1 } },
+    return r.fulfill({ json: { analyst: null, chat: null, visibility, options: [
+      { id: "router", provider: "openrouter", label: "OpenRouter", model: router.model, available: true, sampling: { temperature: 1 } },
+      { id: serp.source, provider: serp.source, label: "SerpApi", model: "", available: true, can_analyze: false, fixed_models },
     ] } });
   });
   await page.goto("/system-settings/ai-models");
-  const panel = page.getByRole("region", { name: "SerpApi" });
-  await expect(panel.locator("dt")).toHaveText(["Google AI Overview", "Google AI Mode", "Google Gemini", "Bing Copilot"]);
-  await expect(panel.locator("dd")).toHaveText(["Enabled", "Not added", "Enabled", "Enabled"]);
-  await expect(page.getByText(/For Perplexity, choose OpenRouter/)).toBeVisible();
-  await panel.getByRole("button", { name: "Configure SerpApi" }).click();
-  const drawer = page.getByRole("dialog");
-  await expect(drawer.getByRole("heading", { name: "AI surfaces" })).toHaveCount(3);
-  await drawer.getByRole("checkbox").first().uncheck();
-  await drawer.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(drawer).toHaveCount(0);
-  await expect(panel.locator("dd").first()).toHaveText("Disabled");
-  expect(writes).toEqual(["surfaces"]);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
-  expect(writes).toEqual(["surfaces", "models"]);
+  const form = page.getByRole("form", { name: "AI models" });
+  await expect(form.getByText("Google Gemini", { exact: true })).toBeVisible();
+  await expect(form.getByLabel("Analysis provider").getByText("SerpApi")).toHaveCount(0);
+  await expect(form.getByLabel("Chat provider").getByText("SerpApi")).toHaveCount(0);
+  await form.getByRole("button", { name: "Add model" }).click();
+  const provider = form.getByLabel("Visibility provider").last();
+  const model = form.getByLabel("Visibility model", { exact: true }).last();
+  await provider.selectOption("router");
+  await model.click();
+  await expect(form.getByRole("option", { name: router.model })).toHaveAttribute("aria-disabled", "true");
+  await model.press("Escape");
+  await provider.selectOption(serp.source);
+  await model.click();
+  await expect(form.getByRole("listbox").getByRole("option")).toHaveText(["Google AI Overview", "Google AI Mode", "Google Gemini (already selected)", "Bing Copilot"]);
+  await expect(form.getByRole("option", { name: "Google Gemini" })).toHaveAttribute("aria-disabled", "true");
+  await model.fill("unknown");
+  await expect(form.getByRole("listbox").getByRole("option")).toHaveCount(0);
+  await model.fill("Mode");
+  await form.getByRole("option", { name: "Google AI Mode" }).click();
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(form.getByText("Saved", { exact: true })).toBeVisible();
+  expect(visibility).toEqual([router, serp, { source: serp.source, model: "google_ai_mode" }]);
+  await form.getByLabel("Remove visibility model 3").click();
+  await form.getByLabel("Remove visibility model 2").click();
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(form.getByText("Saved", { exact: true })).toBeVisible();
+  expect(visibility).toEqual([router]);
+  expect(catalogs).toEqual(["router"]);
 });

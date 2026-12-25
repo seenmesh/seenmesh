@@ -13,6 +13,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.adapters.ai.serpapi_surfaces import SURFACES, SerpApiAISurfacesAdapter
 from app.adapters.base import ProviderError
 from app.adapters.registry import get_adapter_class
 from app.core.config import get_settings
@@ -25,7 +26,9 @@ from app.services.model_catalog import list_models
 from app.tasks.geo import prefer_surfaces
 
 router = APIRouter()
-PROVIDERS = ("openai", "claude", "gemini", "openrouter", "perplexity", "openai_compatible", "ollama")
+SERPAPI = SerpApiAISurfacesAdapter.key
+MODEL_APIS = ("openai", "claude", "gemini", "openrouter", "perplexity", "openai_compatible", "ollama")
+PROVIDERS = (*MODEL_APIS, SERPAPI)
 ModelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 
@@ -47,6 +50,8 @@ class ModelChoices(BaseModel):
     analyst: ModelChoice | None
     chat: ModelChoice | None = None
     visibility: list[ModelChoice]
+    # Older forms and installations without a key omit SerpApi entirely.
+    manage_serpapi: StrictBool = False
     sampling: dict[str, SamplingSettings] = Field(default_factory=dict)
 
 
@@ -61,7 +66,7 @@ class Source:
 
 def _sources(db, connections):
     sources = {}
-    for key in PROVIDERS:
+    for key in MODEL_APIS:
         cls = get_adapter_class(key)
         name = "Gemini" if key == "gemini" else cls.vendor
         saved = [c for c in connections if c.provider_key == key]
@@ -95,6 +100,32 @@ def _connections(db, lock=False):
     return db.scalars(stmt.with_for_update() if lock else stmt).all()
 
 
+def _serpapi_available(db):
+    return bool(resolved_credentials(db, SerpApiAISurfacesAdapter, None, {}, rotate=False))
+
+
+def _surface(conn):
+    return conn.config.get("surface") or "google_ai_overview"
+
+
+def _save_surfaces(db, connections, selected):
+    # Reuse existing rows, including their location, timeout and observation history.
+    # Prefer an active row when legacy settings have several rows for one surface.
+    remaining = set(selected)
+    for conn in sorted(connections, key=lambda c: not c.is_enabled):
+        if conn.provider_key != SERPAPI:
+            continue
+        surface = _surface(conn)
+        conn.is_enabled = surface in remaining
+        if conn.is_enabled:
+            conn.visibility_models = None  # One sample per surface, no model override.
+            remaining.remove(surface)
+    for surface in selected:
+        if surface in remaining:
+            db.add(SystemProvider(provider_key=SERPAPI, category="ai",
+                                  display_name=SerpApiAISurfacesAdapter.display_name, config={"surface": surface}))
+
+
 @router.get("/llm-settings")
 def llm_settings(db: Session = Depends(system_db)):
     connections = _connections(db)
@@ -118,6 +149,12 @@ def llm_settings(db: Session = Depends(system_db)):
         if conn and is_preferred_analyst(conn):
             analyst = {"source": source, "model": analysis}
         visibility.extend({"source": source, "model": m} for m in selected)
+    if _serpapi_available(db):
+        options.append({"id": SERPAPI, "provider": SERPAPI, "label": SerpApiAISurfacesAdapter.vendor,
+                        "available": True, "can_analyze": False, "model": "", "analysis_model": "",
+                        "fixed_models": SURFACES})
+        enabled = {_surface(c) for c in active if c.provider_key == SERPAPI and c.visibility_models != []}
+        visibility.extend({"source": SERPAPI, "model": key} for key in SURFACES if key in enabled)
     return {"options": options, "analyst": analyst, "chat": chat, "visibility": visibility}
 
 
@@ -162,6 +199,14 @@ def save_llm_settings(body: ModelChoices, db: Session = Depends(system_db)):
         if choice.model in models[choice.source]:
             raise HTTPException(422, "Choose each visibility model once per provider connection.")
         models[choice.source].append(choice.model)
+    surfaces = models.pop(SERPAPI, [])
+    if surfaces or body.manage_serpapi:
+        if not _serpapi_available(db):
+            raise HTTPException(409, "SerpApi is unavailable. Reopen AI models.")
+        if any(key not in SURFACES for key in surfaces):
+            raise HTTPException(422, "Choose a supported SerpApi service.")
+    if SERPAPI in body.sampling or any(c and c.source == SERPAPI for c in (body.analyst, body.chat)):
+        raise HTTPException(422, "SerpApi is only available for AI visibility.")
     chosen = set(models) | set(body.sampling)
     for choice in (body.analyst, body.chat):
         if choice:
@@ -195,11 +240,13 @@ def save_llm_settings(body: ModelChoices, db: Session = Depends(system_db)):
             conn.chat_model_choice = body.chat.model if body.chat and body.chat.source == source else None
         conn.visibility_models = models[source]
     for conn in connections:
-        if not conn.is_enabled and conn.provider_key in PROVIDERS:
+        if not conn.is_enabled and conn.provider_key in MODEL_APIS:
             conn.analysis_model_choice = ""
             if "chat" in body.model_fields_set:
                 conn.chat_model_choice = None
             conn.visibility_models = []
+    if surfaces or body.manage_serpapi:
+        _save_surfaces(db, connections, surfaces)
     try:
         db.commit()
     except IntegrityError as exc:
