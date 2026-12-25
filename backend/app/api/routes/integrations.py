@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, undefer
 from app.adapters.base import ProviderError
 from app.adapters.registry import ADAPTERS, CATEGORIES, PLANNED_ADAPTERS, get_adapter_class
 from app.adapters.google_auth import build_auth_url, exchange_code, fetch_userinfo
-from app.api.deps import can_view_provider_status, get_principal, require_admin
+from app.api.deps import get_principal, require_admin, require_system_admin
 from app.api.routes.llm_settings import PROVIDERS as LLM_PROVIDERS, router as llm_settings_router
 from app.core.config import get_settings
 from app.core.db import get_db
@@ -38,7 +38,7 @@ from app.services.providers import (GOOGLE_PROVIDERS, WEBSITE_PROVIDERS, connect
 router = APIRouter(prefix="/integrations", tags=["integrations"], dependencies=[Depends(require_admin)])
 system_router = APIRouter()
 system_router.include_router(llm_settings_router)
-status_router = APIRouter(prefix="/integrations", tags=["integrations"], dependencies=[Depends(get_principal)])
+status_router = APIRouter(prefix="/integrations", tags=["integrations"], dependencies=[Depends(get_principal), Depends(require_system_admin)])
 # Google redirects the user's browser here, so this endpoint cannot require a session. It is protected instead by the
 # one-time `state` token: random, stored hashed-by-value in the database, single use and valid for 15 minutes.
 public_router = APIRouter(prefix="/integrations", tags=["integrations"])
@@ -124,7 +124,7 @@ def _out(conn: ProviderConnection) -> ConnectionOut:
 
 def _check_scope(brand_id: uuid.UUID | None) -> None:
     if brand_id is not None:
-        raise HTTPException(400, "Set up provider connections at the account level under Integrations.")
+        raise HTTPException(400, "Connect website data sources under Account settings.")
 
 
 @system_router.get("/providers")
@@ -134,11 +134,6 @@ def list_providers(db: Session = Depends(system_db)):
             SystemProvider.provider_key == "ollama").limit(1)):
         catalog.append(get_adapter_class("ollama"))
     return {"categories": CATEGORIES, "providers": [cls.describe() for cls in catalog], "planned": PLANNED_ADAPTERS}
-
-
-def require_provider_status(allowed: bool = Depends(can_view_provider_status)):
-    if not allowed:
-        raise HTTPException(403, "Data provider status access required")
 
 
 def _provider_groups():
@@ -175,7 +170,7 @@ def _provider_groups():
     return groups.values()
 
 
-@status_router.get("/provider-status", dependencies=[Depends(require_provider_status)])
+@system_router.get("/provider-status")
 def provider_status(db: Session = Depends(system_db)):
     report = []
     for group, config in _provider_groups():
@@ -194,7 +189,7 @@ def provider_status(db: Session = Depends(system_db)):
     return report
 
 
-@status_router.post("/provider-status/{key}/{position}/test", dependencies=[Depends(require_provider_status)])
+@system_router.post("/provider-status/{key}/{position}/test")
 def test_provider_key(key: str, position: int):
     for group, config in _provider_groups():
         if key != group["provider_keys"][0]:
@@ -820,4 +815,4 @@ def set_analyst(body: AnalystChoice, db: Session = Depends(system_db)):
     db.commit()
 
 
-status_router.include_router(system_router, dependencies=[Depends(require_provider_status)])
+status_router.include_router(system_router)

@@ -1,14 +1,14 @@
 import { cloudPage, hostedDashboard } from "@/lib/workspace";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, matchPath, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { ArrowUp, ChevronDown, Home, LogOut, PanelLeftClose, PanelLeftOpen, PanelRightClose, MessageCircle, Moon, Sun } from "lucide-react";
-import { accountPages } from "@/edition";
+import { accountSettingsTabs } from "@/components/SettingsNavigation";
 import { ENTRY_NAV, NAV, firstTab, sectionTab, tabHref, type NavItem } from "@/lib/nav";
 import { api } from "@/lib/api";
 import { samePageUnder, useBrandId, useBrandPath, useBrands } from "@/hooks/useBrand";
 import { useAppStore } from "@/store/app";
 import { ADMIN_PAGES, useBrandAccess } from "@/hooks/useBrandAccess";
-import { AccountSwitcher, useProviderStatusAccess } from "./AccountSwitcher";
+import { AccountSwitcher, useSystemSettingsAccess } from "./AccountSwitcher";
 import { BrandChat } from "../BrandChat";
 import { RunJobsButton } from "@/components/run-jobs";
 import { cn } from "@/lib/utils";
@@ -36,10 +36,13 @@ function NavEntry({ item, onNavigate }: { item: NavItem; onNavigate: () => void 
 
   const tabs = item.tabs;
   if (!tabs?.length) {
+    const active = item.to === "/account" ? accountSettingsTabs(true).some(tab => tab.to === pathname)
+      : !!matchPath({ path: item.to, end: !!item.end }, pathname);
     return (
-      <NavLink to={item.to} end={item.end} onClick={onNavigate} className={({ isActive }) => cn(ROW, isActive && ACTIVE)}>
+      <Link to={item.to} onClick={onNavigate} aria-current={active ? "page" : undefined}
+        className={cn(ROW, active && ACTIVE)}>
         <item.icon className="h-4 w-4 shrink-0" /> <span className="truncate">{item.label}</span>
-      </NavLink>
+      </Link>
     );
   }
   // Opening a section you are not in takes you to its first sub-page; otherwise the row only folds and unfolds.
@@ -86,9 +89,9 @@ export function AppShell({ entry = false, children }: { entry?: boolean; childre
   const { canEdit, canManage } = useBrandAccess();
   const user = useAppStore((s) => s.user);
   const accountAdmin = cloudPage ? !!cloudPage.dataset.owner : !user || user.role === "admin";
-  const { allowed: providerStatus } = useProviderStatusAccess();
+  const { allowed: systemAdmin } = useSystemSettingsAccess();
   const menu = entry
-    ? [...ENTRY_NAV, ...accountPages].filter(item => item.to === "/system-settings" ? providerStatus && !hostedDashboard : accountAdmin || !item.adminOnly)
+    ? ENTRY_NAV.filter(item => item.to !== "/system-settings" || systemAdmin)
     : NAV.filter(item => item.to === "/jobs" ? canEdit : canManage || !ADMIN_PAGES.has(item.to));
   const [navOpen, setNavOpen] = useState(false);
 

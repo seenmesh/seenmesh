@@ -88,7 +88,7 @@ export function PropertyBindingsCard({ pid, domain }: { pid: string; domain?: Do
           </div>)}
           <p className="text-muted-foreground">Ask an account administrator to change these selections.</p>
         </> : <>
-          <p className="text-muted-foreground">Choose sources for <strong className="break-all font-medium text-foreground">{domain.hostname}</strong>. Manage logins in <Link to={integrationPaths.accounts} className="text-primary underline">Integrations → Website data sources</Link>.</p>
+          <p className="text-muted-foreground">Choose sources for <strong className="break-all font-medium text-foreground">{domain.hostname}</strong>. Manage logins in <Link to={integrationPaths.accounts} className="text-primary underline">Account settings → Website data sources</Link>.</p>
           {isLoading && <p role="status">Loading website properties…</p>}
           <ErrorBox error={error || refresh.error || bind.error} />
           {refresh.data?.errors.map(message => <p key={message} role="alert" className="break-words text-destructive">{message}</p>)}

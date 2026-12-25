@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.adapters.base import ProviderError
 from app.adapters.google_auth import LOGIN_SCOPE, UnverifiedGoogleEmail, build_auth_url, exchange_login_code
-from app.api.deps import Principal, can_view_provider_status, get_principal, get_brand, require_admin
+from app.api.deps import Principal, can_manage_system_settings, require_system_admin, get_principal, get_brand, require_admin
 from app.identity.accounts import preferred_account
 from app.identity.registration import register_password_account
 from app.core import cloud_auth, turnstile
@@ -268,19 +268,19 @@ def _user_out(user: User, role: str, active: bool = True, *, owner: bool = False
 
 @router.get("/auth/accounts")
 def accounts(request: Request, db: Session = Depends(get_db), principal: Principal = Depends(get_principal),
-             provider_status_access: bool = Depends(can_view_provider_status)):
+             system_access: bool = Depends(can_manage_system_settings)):
     if not principal.user:
         return []
     user = principal.user
     def option(owner, role, own):
         return {"id": owner.personal_account_id, "email": owner.email, "name": owner.account_display_name,
                 "role": role, "is_own": own, "can_provision_password": user.personal_account_id == INITIAL_ACCOUNT,
-                "can_view_provider_status": provider_status_access}
+                "can_manage_system_settings": system_access, "can_view_provider_status": system_access}
     if get_settings().shared_cloud:
         organization = db.get(Organization, user.organization_id)
         return [{"id": principal.account_id, "email": user.email, "name": organization.name,
                  "role": principal.account_role, "is_own": True, "can_provision_password": False,
-                 "can_view_provider_status": provider_status_access}]
+                 "can_manage_system_settings": system_access, "can_view_provider_status": system_access}]
     if get_settings().cloud_client_id:
         owner = _account_owner(db, principal)
         return [dict(option(owner, principal.account_role, True), can_provision_password=False,
@@ -559,26 +559,15 @@ def remove_member(user_id: uuid.UUID, brand: Brand = Depends(get_brand), db: Ses
     db.commit()
 
 
-@router.get("/organization")
-def installation_organization(principal: Principal = Depends(get_principal), db: Session = Depends(get_db)):
-    organization = db.get(Organization, principal.user.organization_id if get_settings().shared_cloud else 1)
+@router.get("/organization", dependencies=[Depends(require_system_admin)])
+def installation_organization(db: Session = Depends(get_db)):
+    organization = db.get(Organization, 1)
     return {"id": organization.id, "name": organization.name, "console_url": get_settings().cloud_console_url,
-            "can_rename": _can_rename_installation(principal)}
+            "can_rename": True}
 
 
-def _can_rename_installation(principal: Principal) -> bool:
-    if get_settings().shared_cloud or get_settings().cloud_client_id:
-        return False
-    return principal.is_system or (
-        principal.account_id == INITIAL_ACCOUNT and principal.user is not None
-        and principal.user.personal_account_id == INITIAL_ACCOUNT
-    )
-
-
-@router.patch("/organization")
-def rename_installation(body: AccountSettings, principal: Principal = Depends(get_principal), db: Session = Depends(get_db)):
-    if not _can_rename_installation(principal):
-        raise HTTPException(403, "Installation owner access required")
+@router.patch("/organization", dependencies=[Depends(require_system_admin)])
+def rename_installation(body: AccountSettings, db: Session = Depends(get_db)):
     organization = db.get(Organization, 1)
     organization.name = body.display_name
     db.commit()

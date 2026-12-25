@@ -20,7 +20,9 @@ import { integrationPaths } from "@/lib/integrationPaths";
 import { IntegrationsPage } from "@/pages/Connections";
 import { SettingsPage } from "@/pages/Settings";
 import { JobsPage } from "@/pages/Jobs";
-import { accountPages, EditionAccountPage } from "@/edition";
+import { accountPages } from "@/edition";
+import { AccountPage } from "@/pages/Account";
+import { SystemSettingsPage } from "@/pages/SystemSettings";
 import { NotificationsPage } from "@/pages/Notifications";
 import { ProfilePage } from "@/pages/Profile";
 import { recentlyDeletedPath, useBrandPath, useBrands } from "@/hooks/useBrand";
@@ -112,9 +114,11 @@ function Gate() {
           <Route path="/setup" element={<Setup />} />
         </Route>
         <Route path="/integrations" element={<IntegrationsPage />} />
-        {Object.entries(integrationPaths).map(([tab, path]) =>
-          <Route key={tab} path={path} element={<IntegrationsPage tab={tab} />} />)}
-        <Route path="/system-settings" element={<IntegrationsPage tab="providers" />} />
+        <Route path={integrationPaths.accounts} element={<IntegrationsPage tab="accounts" />} />
+        <Route path="/system-settings" element={<Navigate replace to={integrationPaths.providers} />} />
+        <Route path={integrationPaths.providers} element={<SystemSettingsPage section="providers" />} />
+        <Route path={integrationPaths.models} element={<SystemSettingsPage section="models" />} />
+        <Route path="/system-settings/installation" element={<SystemSettingsPage section="installation" />} />
         <Route path="/integrations/data-provider-status" element={<IntegrationsPage tab="providers" />} />
         <Route path="/integrations/provider-settings" element={<IntegrationsPage tab="providers" />} />
         <Route path="/integrations/ai-models" element={<IntegrationsPage tab="models" />} />
@@ -122,7 +126,7 @@ function Gate() {
         <Route path="/connections" element={<IntegrationsPage />} />
         <Route path="/providers" element={<IntegrationsPage tab="providers" />} />
         <Route path="/account/notifications" element={hostedDashboard ? <PersonalRedirect to="/notifications" /> : <NotificationsPage />} />
-        <Route path="/account" element={<EditionAccountPage />} />
+        <Route path="/account" element={<AccountPage />} />
         {accountPages.map(({ to, Page }) => <Route key={to} path={to} element={<Page />} />)}
         <Route path="/profile" element={hostedDashboard ? <PersonalRedirect to="/profile" /> : <ProfilePage />} />
       </Route>

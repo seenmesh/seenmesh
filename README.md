@@ -9,14 +9,13 @@ Local-first and on-prem ready: one `docker compose up`, your own API keys, no cl
 ## What is in the box
 
 **Sign in.** Set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` in `.env` to create the first administrator. These values only apply while the initial account has no owner. Remove them after the first successful sign-in. The admin
-adds people under **Team** (email + temporary password), chooses which brands each person can see, and assigns
+adds people under **Account settings → Team** (email + temporary password), chooses which brands each person can see, and assigns
 checklist items to them. Members only see the brands they belong to; viewers are read-only. `APP_AUTH_TOKEN` keeps
 working for scripts and automation.
 
 Optional public password registration is controlled by `PUBLIC_SIGNUP_ENABLED` (default `false`). When enabled, visitors can use `/signup` to create their own personal account. Users enter a full name, email address and password. Standalone Core allows immediate access and team invitations without email verification. Confirm the intended recipient independently before granting access. Linking Google from Profile is optional. Admin-provisioned logins and existing Google identities keep their existing access.
 
-**Choose a brand.** The home page (`/`) lists your brands, or offers **Add brand** when empty. **Team** (`/team`) and
-**Account** (`/account`) are available before entering a brand. Team assigns each person a separate Admin, Editor or Viewer
+**Choose a brand.** The home page (`/`) lists your brands, or offers **Add brand** when empty. **Account settings** (`/account`) includes General, Website data sources for account administrators, and Team (`/team`). Team assigns each person a separate Admin, Editor or Viewer
 role for each brand; brand Admin manages that brand's members, while account administrators have access to all brands.
 Selecting a brand opens `/brand/<brand-slug>/overview`. All brand pages keep that slug in their URL. The SeenMesh logo and the
 Home icon beside it both return to the brand list.
@@ -111,7 +110,7 @@ Google only issues tokens to a registered OAuth client, so create one per deploy
    `<PUBLIC_BASE_URL>/api/integrations/google/oauth/callback` (for example `https://seenmesh.example.com/api/integrations/google/oauth/callback`).
 4. Put the client ID and secret into `.env` as `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET`, then `docker compose up -d`.
 
-Under **Integrations → Website data sources**, connect Google Search Console for search performance or Google Analytics 4 for visits and conversions. Each service requests its own read-only permission and can be connected, checked, or removed independently. In each brand’s **Settings → Website data sources**, select the GA4 property and Search Console property for its website. Connecting a login leaves existing selections unchanged. The Brands page highlights configured services and flags missing or outdated Google selections based on the last connection check and cached properties.
+Under **Account settings → Website data sources**, connect Google Search Console for search performance or Google Analytics 4 for visits and conversions. Each service requests its own read-only permission and can be connected, checked, or removed independently. In each brand’s **Settings → Website data sources**, select the GA4 property and Search Console property for its website. Connecting a login leaves existing selections unchanged. The Brands page highlights configured services and flags missing or outdated Google selections based on the last connection check and cached properties.
 
 ### Bing Webmaster Tools OAuth
 
@@ -128,8 +127,9 @@ in front of the hostname. Set `PUBLIC_BASE_URL` to the public hostname so the Go
 
 1. **Create a brand** (brand name, aliases, website). Hirelala/MockReal or any site — nothing is hardcoded.
 2. Set deployment keys in `core/.env` and run `docker compose up -d` from `core/`.
+   * Use **System settings → Installation** to change the name of the installation. Each account has a separate name under **Account settings → General**.
    * Users with the database role `admin` can check **System settings → Data providers** for each variable. Account ownership alone does not grant access. A check beside a variable indicates presence. Use **Test connection** to check a key and see its diagnostics.
-   * Use **Integrations → Website data sources** for Google and Bing OAuth. Select properties in **Settings → Website data sources** for each brand.
+   * Use **Account settings → Website data sources** for Google and Bing OAuth. Select properties in **Settings → Website data sources** for each brand.
    * Use **System settings → AI models** for model selection, sampling temperature and search grounding. Use the gear beside a provider in **System settings → Data providers** for search surfaces, RSS article limits, crawl settings and other non-secret options.
    * In each brand’s **Settings → Brand monitoring**, enter RSS or Atom URLs one per line. Account admins can import previous account feeds and review them before saving. Optionally enable Google News to search the current brand, competitors and aliases on each run. With no URLs and Google News off, monitoring skips RSS.
 3. **SEO Intelligence** → *Run crawl & audit*, *Run Lighthouse*; set the Search Console property and *Sync Search Console*.

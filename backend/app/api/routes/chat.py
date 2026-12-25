@@ -91,7 +91,7 @@ def _stream(brand_id, question, history, turn_id, attempt, conversation_id, page
         yield frame({"type": "error", "message": error})
 
 
-NO_PROVIDER = "Choose a chat provider and model under System settings → AI models to use brand chat."
+NO_PROVIDER = "Ask your administrator to configure a chat model to use brand chat."
 ANALYST_ERROR = "The chat model could not complete this answer. Try again or check the chat provider in AI models."
 
 

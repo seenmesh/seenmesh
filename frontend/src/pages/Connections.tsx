@@ -7,13 +7,12 @@ import { integrationPaths } from "@/lib/integrationPaths";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Connection } from "@/lib/api";
-import { ErrorBox, Loading, PageHeader } from "@/components/ui/misc";
+import { ErrorBox, Loading } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { hostedDashboard } from "@/lib/workspace";
-import { AiModels } from "@/components/LlmSettings";
-import { useProviderStatusAccess } from "@/components/layout/AccountSwitcher";
+import { AccountSettingsHeader } from "@/components/SettingsNavigation";
+import { useSystemSettingsAccess } from "@/components/layout/AccountSwitcher";
 import { useAppStore } from "@/store/app";
-import { DataProviderStatus } from "./Providers";
 
 interface TestResult { ok: boolean; message: string }
 interface OAuthStatus { configured: boolean; redirect_uri: string }
@@ -32,43 +31,25 @@ const oauthChannel = "seenmesh-website-connections";
 const returnFlowKey = "seenmesh-oauth-return";
 const pendingFlowKey = (flow: string) => `seenmesh-oauth-pending-${flow}`;
 
-const systemTabs = [
-  { id: "providers", label: "Data providers", Panel: DataProviderStatus },
-  { id: "models", label: "AI models", Panel: AiModels },
-] as const;
-
 export function IntegrationsPage({ tab }: { tab?: string }) {
   const { pathname, search, hash } = useLocation();
   const params = new URLSearchParams(search);
   const user = useAppStore(s => s.user);
-  const { allowed, isLoading } = useProviderStatusAccess();
+  const { allowed, isLoading } = useSystemSettingsAccess();
   const selected = tab ?? params.get("tab");
-  const system = ["settings", "models", "providers"].includes(selected ?? "");
-  if (system && isLoading) return <Loading />;
-  const active = system && allowed && !hostedDashboard
-    ? systemTabs.find(item => item.id === selected) ?? systemTabs[0] : null;
-  if (!active && user && user.role !== "admin") return <Navigate to="/" replace />;
-  const target = integrationPaths[active?.id ?? "accounts"];
+  const legacySystem = ["settings", "models", "providers"].includes(selected ?? "");
+  if (legacySystem && isLoading) return <Loading />;
+  const target = legacySystem && allowed
+    ? selected === "models" ? integrationPaths.models : integrationPaths.providers
+    : integrationPaths.accounts;
+  if (target === integrationPaths.accounts && user && user.role !== "admin") return <Navigate to="/" replace />;
   if (pathname !== target || params.has("tab")) {
     params.delete("tab");
     return <Navigate replace to={{ pathname: target, search: params.toString(), hash }} />;
   }
-  if (!active) return <>
-    <PageHeader title="Integrations" />
-    <h2 className="mb-3 text-base font-semibold">Website data sources</h2>
-    <WebsiteDataSources />
-  </>;
   return <>
-    <PageHeader title="System settings" />
-    <nav aria-label="System settings" className="mb-5 flex flex-wrap gap-x-5 gap-y-2 border-b text-sm font-medium">
-      {systemTabs.map(item => <Link key={item.id} to={integrationPaths[item.id]}
-        aria-current={item === active ? "page" : undefined}
-        className={`border-b-2 pb-2 ${item === active ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
-        {item.label}
-      </Link>)}
-    </nav>
-    <p className="mb-4 text-sm text-muted-foreground">Changes apply to all accounts on this installation.</p>
-    <active.Panel />
+    <AccountSettingsHeader />
+    <WebsiteDataSources />
   </>;
 }
 

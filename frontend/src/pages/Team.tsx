@@ -1,3 +1,5 @@
+import { useDirectorySettings } from "@/hooks/useDirectorySettings";
+import { AccountSettingsHeader } from "@/components/SettingsNavigation";
 import { organizationId } from "@/lib/workspace";
 import { useColumnFilters } from "@/components/ui/header-filter";
 import { fmtRelative } from "@/lib/time";
@@ -15,7 +17,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Field, Input, PasswordInput, Select } from "@/components/ui/input";
 import { SearchBox } from "@/components/ui/search-box";
-import { EmptyState, ErrorBox, Loading, PageHeader } from "@/components/ui/misc";
+import { EmptyState, ErrorBox, Loading } from "@/components/ui/misc";
 import { Pagination, usePaged } from "@/components/ui/pagination";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { TimeAgo } from "@/components/ui/time";
@@ -137,7 +139,7 @@ export function TeamPage() {
   if (brandsLoading || usersLoading || memberQueries.some((q) => q.isLoading)) return <Loading />;
   return (
     <div>
-      <PageHeader title="Team"
+      <AccountSettingsHeader section="Team"
         actions={isAdmin ? <Button onClick={() => setAdding(true)}>Add</Button> : undefined} />
       <ErrorBox error={brandsError || usersError || memberQueries.find((q) => q.error)?.error} />
       <section><RowSelection rows={userRows} rowKey={r => r.id}><CardContent>
@@ -223,15 +225,7 @@ function UserRow({ user, isMe, isAdmin, canManageAccess, onManageAccess }: {
 
 function AddPersonForm({ brands, onDone }: { brands: Brand[]; onDone: () => void }) {
   const [workspacePermissions, setWorkspacePermissions] = useState(false);
-  const settings = useQuery({
-    queryKey: ["cloud-organization", organizationId],
-    enabled: !!organizationId,
-    queryFn: async (): Promise<{ can_manage: boolean; csrf_token: string }> => {
-      const response = await fetch(`/console/${organizationId}/settings/`, { redirect: "error", cache: "no-store" });
-      if (!response.ok) throw new Error("Could not load account settings.");
-      return response.json();
-    },
-  });
+  const settings = useDirectorySettings();
   const invite = useMutation({
     mutationFn: async (body: FormData) => {
       const response = await fetch(`/console/${organizationId}/members/`, {

@@ -95,12 +95,12 @@ def setup_items(db: Session, brand: Brand) -> list[Draft]:
     if not any(D.gsc_available(db, d.id) for d in domains):
         out.append(Draft("setup:search_console", "setup", "setup", "Connect Google Search Console",
                          "It is the only first-party source of which searches bring people to your site; most content tasks are derived from it.",
-                         ["Integrations → Website data sources → connect Google Search Console", "Settings → Website data sources → choose a Search Console property", "Jobs → sync Google Search Console"],
+                         ["Account settings → Website data sources → connect Google Search Console", "Settings → Website data sources → choose a Search Console property", "Jobs → sync Google Search Console"],
                          impact=95, effort=1))
     if not any(D.analytics_landing_pages(db, d.id, 90) for d in domains):
         out.append(Draft("setup:analytics", "setup", "setup", "Connect Google Analytics 4",
                          "Knowing which pages bring sessions but no sign-ups shows where sales are lost.",
-                         ["Integrations → Website data sources → connect Google Analytics 4", "Settings → Website data sources → choose your GA4 property", "Jobs → sync website analytics"],
+                         ["Account settings → Website data sources → connect Google Analytics 4", "Settings → Website data sources → choose your GA4 property", "Jobs → sync website analytics"],
                          impact=70, effort=1))
     if len(D.competitors(db, brand.id)) < 3:
         out.append(Draft("setup:competitors", "setup", "setup", "Add 3-5 competitors",
@@ -125,7 +125,7 @@ def setup_items(db: Session, brand: Brand) -> list[Draft]:
                          impact=75, effort=1, suggestions={"prompts": sugg}))
     if not list_connections_for(db, brand.id, "ai"):
         out.append(Draft("setup:ai_provider", "setup", "ai_visibility", "Connect an AI provider (OpenAI or Gemini)",
-                         "Needed to run AI visibility prompts and the AI analyst.", ["System settings → AI models → choose an available model"], impact=75, effort=1))
+                         "Needed to run AI visibility prompts and the AI analyst.", ["Ask your administrator to choose an analysis and visibility model"], impact=75, effort=1))
     return out
 
 
@@ -342,7 +342,7 @@ def _coverage_rules(db: Session, brand: Brand, domain) -> list[Draft]:
                          "every other decision in this plan becomes guesswork.",
                          ["Add Google Analytics 4 (or Umami/Plausible if you prefer self-hosted) to every page",
                           "Define a key event for the action that matters: signup, purchase, booking",
-                          "Connect it under Integrations so the plan can see conversions per page",
+                          "Connect it under Account settings → Website data sources so the plan can see conversions per page",
                           "If you already have tracking that loads only after the page becomes interactive, confirm it fires and tick this off"],
                          impact=80, effort=2, suggestions={"page": (checked[0].url if checked else domain.base_url),
                                                             "detected": {"analytics_tags_found": sig.get("analytics") or []},
@@ -399,7 +399,7 @@ def _coverage_rules(db: Session, brand: Brand, domain) -> list[Draft]:
                          f"Raise the crawl limit — the audit stopped after {crawl_limit} URLs",
                          "The site is bigger than the current crawl limit, so parts of it are never audited and the plan can only "
                          "judge what it has seen.",
-                         [f"System settings → Data providers → SiteOne Crawler → raise Max URLs above {crawl_limit}",
+                         [f"Ask your administrator to raise the SiteOne Crawler URL limit above {crawl_limit}",
                           "Re-run the audit from SEO Performance",
                           "If the extra URLs are low-value (filters, parameters, duplicates), exclude them instead"],
                          impact=45, effort=1,
@@ -716,7 +716,7 @@ def _opportunity_rules(db: Session, brand: Brand, domain) -> list[Draft]:
                          ["Decide the one action that means 'a customer': sign-up, purchase, booking, lead form, call",
                           "Mark it as a conversion in your analytics: GA4 -> mark a key event; Umami/Plausible/Matomo -> "
                           "define a goal or custom event; or fire a server-side event on success",
-                          "Connect that analytics source under Integrations so SeenMesh can read conversions",
+                          "Connect that analytics source under Account settings → Website data sources so SeenMesh can read conversions",
                           "Re-check after a few days of data"],
                          impact=85, effort=2, confidence=0.8,
                          suggestions={"sessions_28d": sessions28, "conversions_28d": conv28},

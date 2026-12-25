@@ -16,7 +16,7 @@ interface Account {
   is_own: boolean;
   is_selected?: boolean;
   can_provision_password: boolean;
-  can_view_provider_status: boolean;
+  can_manage_system_settings: boolean;
 }
 
 export function useAccounts() {
@@ -28,9 +28,9 @@ export function useAccounts() {
   });
 }
 
-export function useProviderStatusAccess() {
+export function useSystemSettingsAccess() {
   const { data, isLoading } = useAccounts();
-  return { allowed: data?.some(account => account.can_view_provider_status === true) ?? false, isLoading };
+  return { allowed: !hostedDashboard && !!data?.some(account => account.can_manage_system_settings === true), isLoading };
 }
 
 export function AccountSwitcher() {

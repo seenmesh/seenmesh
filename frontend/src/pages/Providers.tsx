@@ -245,8 +245,8 @@ export function DataProviderStatus() {
       </div>
       <TableRefreshButton refreshing={status.isFetching} onRefresh={() => status.refetch()} />
     </div>
-    {status.error ? <ErrorBox error={status.error} /> : !status.data ? <Loading /> :
-    <Table className="provider-status-table"><THead><TR><TH>Provider</TH><TH>Environment variables</TH><TH>Status</TH><TH>Key checks</TH></TR></THead>
+    {status.error ? <ErrorBox error={status.error} /> : !status.data ? <Loading /> : !status.data.length ? <p>No data providers found.</p> :
+    <Table aria-label="Data providers" className="provider-status-table"><THead><TR><TH>Provider</TH><TH>Environment variables</TH><TH>Status</TH><TH>Key checks</TH></TR></THead>
       {groupProviders(status.data).map(([title, rows]) => <TBody key={title} aria-label={title}>
         <TR><TH scope="rowgroup" colSpan={4} className="bg-muted text-foreground">{title}</TH></TR>
         {rows.map(group => <TR key={group.id}>

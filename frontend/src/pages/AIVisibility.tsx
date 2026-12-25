@@ -267,7 +267,7 @@ function AITrafficTab({ pid, days }: { pid: string; days: number }) {
   const { data, isLoading } = useQuery({ queryKey: ["ai-traffic", pid, days], queryFn: () => api.get<AITraffic>(`/brands/${pid}/geo/ai-traffic?days=${days}`) });
   if (isLoading) return <Loading />;
   const d = data?.domains?.[0];
-  if (!d?.available) return <EmptyState title="No analytics data yet">{d?.reason ?? "Connect Google Analytics 4 under Integrations, then sync it."}</EmptyState>;
+  if (!d?.available) return <EmptyState title="No analytics data yet">{d?.reason ?? "Connect Google Analytics 4 under Account settings → Website data sources, then sync it."}</EmptyState>;
   const vis = data?.visibility;
   const assistants = assistantSort.apply(assistantFilters.apply(d.by_assistant, {
     assistant: r => r.assistant, visits: r => fmtInt(r.sessions), conversions: r => fmtInt(r.conversions), referrer: r => r.sources,
