@@ -1886,7 +1886,12 @@ test("Data provider status lets admins test credentials without editing them", a
     { id: "Google", name: "Google", provider_keys: ["crux"], configured: false,
       service: "CrUX", paired: false, checks: [], environment: [], environment_variables: ["GOOGLE_API_KEY"] },
   ] }));
-  await page.route("**/api/integrations/provider-status/openai/1/test", route => {
+  let finishTest!: () => void;
+  const pending = new Promise<void>(resolve => { finishTest = resolve; });
+  let attempts = 0;
+  await page.route("**/api/integrations/provider-status/openai/1/test", async route => {
+    await pending;
+    if (++attempts === 2) return route.fulfill({ status: 503, json: { detail: "Unavailable" } });
     expect(route.request().method()).toBe("POST");
     return route.fulfill({ json: { position: 1, status: "passed", checked_at: "2026-12-23T13:01:00Z", elapsed_ms: 87 } });
   });
@@ -1905,12 +1910,20 @@ test("Data provider status lets admins test credentials without editing them", a
   const testConnection = table.getByRole("button", { name: "Test connection for OpenAI Key 1" });
   await expect(testConnection).toHaveAttribute("data-tooltip", "Test connection");
   await expect(testConnection.locator("svg.lucide-bug-play")).toHaveCount(1);
+  const status = table.getByRole("status");
   await testConnection.click();
-  const dialog = page.getByRole("dialog", { name: "OpenAI Key 1" });
-  await expect(dialog.getByText("Passed")).toBeVisible();
-  await expect(dialog.getByText(/87 ms/)).toBeVisible();
-  await dialog.getByRole("button", { name: "Close" }).click();
-  await expect(table.getByText("Passed")).toBeVisible();
+  await expect(status).toHaveText("Testing…");
+  await expect(testConnection).toBeDisabled();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  finishTest();
+  await expect(status).toHaveText("Passed");
+  await expect(status).toHaveAttribute("data-tooltip", /87 ms/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await testConnection.click();
+  await expect(status).toHaveText("Test error");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await testConnection.click();
+  await expect(status).toHaveText("Passed");
   await page.getByRole("link", { name: "Integrations", exact: true }).click();
   await expect(page.getByRole("link", { name: "Integrations" })).toHaveAttribute("aria-current", "page");
 });

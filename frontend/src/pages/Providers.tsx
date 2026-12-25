@@ -31,7 +31,6 @@ interface KeyCheck {
 
 interface ProviderStatus extends ProviderGroup {
   editable?: ProviderGroup;
-  service: string;
   checks: KeyCheck[];
   paired: boolean;
   configured: boolean;
@@ -190,7 +189,6 @@ function CredentialCheck({ group, check }: { group: ProviderStatus; check: KeyCh
   const label = `${group.paired ? "Pair" : "Key"} ${check.position}`;
   const name = `${group.name} ${label}`;
   const testable = ["untested", "passed", "failed"].includes(check.status);
-  const action = testable ? "Test connection" : "View setup details";
   const timing = check.checked_at && `Last tested ${new Date(check.checked_at).toLocaleString()} · ${check.elapsed_ms} ms`;
   const result = checkLabels[check.status] + (check.http_status ? ` · HTTP ${check.http_status}` : "");
   const test = useMutation({
@@ -199,40 +197,23 @@ function CredentialCheck({ group, check }: { group: ProviderStatus; check: KeyCh
     onSuccess: result => qc.setQueryData<ProviderStatus[]>(["provider-status"], rows => rows?.map(row =>
       row.id !== group.id ? row : { ...row, checks: row.checks.map(c => c.position === result.position ? result : c) })),
   });
-  const color = check.status === "passed" ? "text-emerald-700 dark:text-emerald-400"
-    : check.status === "failed" ? "text-destructive"
+  const color = test.isPending ? "text-muted-foreground"
+    : test.isError || check.status === "failed" ? "text-destructive"
+    : check.status === "passed" ? "text-emerald-700 dark:text-emerald-400"
     : ["incomplete", "blocked"].includes(check.status) ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground";
-  return <Dialog>
-    <div className="flex items-center gap-2 whitespace-nowrap py-0.5 text-xs">
-      <span className="min-w-10 font-medium">{label}</span>
-      <span role="status" className={`mr-auto ${color}`} tabIndex={timing ? 0 : undefined}
-        data-tooltip={timing && !test.isPending ? `${result} · ${timing}. ${checkHint(check)}` : undefined}>
-        {test.isPending ? "Testing…" : checkLabels[check.status]}
-      </span>
-      <DialogTrigger asChild>
-        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`${action} for ${name}`} data-tooltip={action}
-          disabled={test.isPending} onClick={() => { if (testable) test.mutate(); }}>
-          {test.isPending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <BugPlay className="h-4 w-4" />}
-        </Button>
-      </DialogTrigger>
-    </div>
-    <DialogContent title={name} description={`Health check for ${group.service}`} className="max-w-md" bodyClassName="space-y-3 text-sm">
-      {test.isPending ? <p role="status">Testing connection…</p>
-        : test.isError ? <p role="alert" className="text-destructive">Couldn’t run the test. Refresh and try again.</p>
-        : <div role="status" className="space-y-3">
-          <p className={`font-medium ${color}`}>{result}</p>
-          <p>{checkHint(check)}</p>
-          {timing && <p className="text-xs text-muted-foreground">{timing}</p>}
-        </div>}
-      <div className="space-y-2 border-t pt-3">
-        {group.environment_variables.map(variable => <div key={variable} className="flex items-center gap-2">
-          <StatusIcon ready={group.environment.includes(variable) && !check.missing?.includes(variable)} />
-          <code className="break-all text-xs">{variable}</code>
-        </div>)}
-        {group.paired && <p className="text-xs text-muted-foreground">Both values come from position {check.position} in their comma-separated lists.</p>}
-      </div>
-    </DialogContent>
-  </Dialog>;
+  const hint = test.isPending ? undefined
+    : test.isError ? "Couldn’t run the test. Refresh and try again."
+    : timing ? `${result} · ${timing}. ${checkHint(check)}` : checkHint(check);
+  return <div className="flex items-center gap-2 whitespace-nowrap py-0.5 text-xs">
+    <span className="min-w-10 font-medium">{label}</span>
+    <span role="status" className={`mr-auto ${color}`} tabIndex={hint ? 0 : undefined} data-tooltip={hint}>
+      {test.isPending ? "Testing…" : test.isError ? "Test error" : checkLabels[check.status]}
+    </span>
+    {testable && <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Test connection for ${name}`}
+      data-tooltip="Test connection" disabled={test.isPending} onClick={() => test.mutate()}>
+      {test.isPending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <BugPlay className="h-4 w-4" />}
+    </Button>}
+  </div>;
 }
 
 export function DataProviderStatus() {
