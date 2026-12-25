@@ -1818,8 +1818,8 @@ test("SerpApi lists each AI connection by surface under one vendor heading", asy
   await page.getByRole("button", { name: "Configure SerpApi" }).click();
   const drawer = page.getByRole("dialog");
   await expect(drawer.getByRole("heading", { name: "AI surfaces" })).toHaveCount(2);
-  await expect(drawer.getByText("Copilot", { exact: true })).toBeVisible();
-  await expect(drawer.getByText("Gemini", { exact: true })).toBeVisible();
+  await expect(drawer.getByText("Bing Copilot", { exact: true })).toBeVisible();
+  await expect(drawer.getByText("Google Gemini", { exact: true })).toBeVisible();
   await expect(drawer.getByRole("heading", { name: "YouTube search" })).toBeVisible();
   await drawer.getByRole("button", { name: "Add surface" }).click();
   await expect(drawer.getByRole("heading", { name: "AI surfaces" })).toHaveCount(3);
@@ -2430,4 +2430,56 @@ test("on mobile System settings expands before selecting a page", async ({ page 
   await sidebar.getByRole("link", { name: "Data providers" }).click();
   await expect(page).toHaveURL("/system-settings/data-providers");
   await expect(menu).toHaveAttribute("aria-expanded", "false");
+});
+
+test("AI visibility shows SerpApi services separately and saves them without changing model choices", async ({ page }) => {
+  await mockApp(page);
+  const group = { id: "SerpApi", name: "SerpApi", provider_keys: ["serpapi_ai", "serpapi_serp"] };
+  const services = ["google_ai_overview", "google_gemini", "bing_copilot"];
+  const connections = services.map(surface => ({
+    id: surface, provider_key: "serpapi_ai", config: { surface }, is_enabled: true,
+  }));
+  const writes: string[] = [];
+  await page.route("**/api/integrations/provider-status", r => r.fulfill({ json: [{ ...group, configured: true, editable: group }] }));
+  await page.route("**/api/integrations/system-connections", r => r.fulfill({ json: connections }));
+  await page.route("**/api/integrations/providers", r => r.fulfill({ json: { providers: [{
+    key: "serpapi_ai", display_name: "SerpApi AI surfaces", vendor: "SerpApi",
+    config_fields: [{ key: "surface", label: "Surface", type: "select", options: [...services, "google_ai_mode"] }],
+  }] } }));
+  await page.route("**/api/integrations/configurations", r => {
+    writes.push("surfaces");
+    expect(r.request().postDataJSON()).toEqual([{
+      connection_id: "google_ai_overview", provider_key: "serpapi_ai", config: {}, is_enabled: false,
+    }]);
+    connections[0].is_enabled = false;
+    return r.fulfill({ status: 204 });
+  });
+  const choice = { source: "router", model: "perplexity/sonar" };
+  await page.route("**/api/integrations/llm-settings/models?*", r => r.fulfill({ json: [choice.model] }));
+  await page.route("**/api/integrations/llm-settings", r => {
+    if (r.request().method() === "PUT") {
+      writes.push("models");
+      expect(r.request().postDataJSON().visibility).toEqual([choice]);
+      return r.fulfill({ status: 204 });
+    }
+    return r.fulfill({ json: { analyst: null, chat: null, visibility: [choice], options: [
+      { id: "router", provider: "openrouter", label: "OpenRouter", model: choice.model, available: true, sampling: { temperature: 1 } },
+    ] } });
+  });
+  await page.goto("/system-settings/ai-models");
+  const panel = page.getByRole("region", { name: "SerpApi" });
+  await expect(panel.locator("dt")).toHaveText(["Google AI Overview", "Google AI Mode", "Google Gemini", "Bing Copilot"]);
+  await expect(panel.locator("dd")).toHaveText(["Enabled", "Not added", "Enabled", "Enabled"]);
+  await expect(page.getByText(/For Perplexity, choose OpenRouter/)).toBeVisible();
+  await panel.getByRole("button", { name: "Configure SerpApi" }).click();
+  const drawer = page.getByRole("dialog");
+  await expect(drawer.getByRole("heading", { name: "AI surfaces" })).toHaveCount(3);
+  await drawer.getByRole("checkbox").first().uncheck();
+  await drawer.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(panel.locator("dd").first()).toHaveText("Disabled");
+  expect(writes).toEqual(["surfaces"]);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  expect(writes).toEqual(["surfaces", "models"]);
 });

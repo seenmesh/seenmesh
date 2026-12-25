@@ -4,6 +4,7 @@ import CreatableSelect from "react-select/creatable";
 import { Plus, RefreshCw, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { SerpApiVisibility } from "@/pages/Providers";
 import { ProviderLabel } from "@/components/ProviderLabel";
 import { Input, Select } from "@/components/ui/input";
 import { ErrorBox, Loading } from "@/components/ui/misc";
@@ -124,6 +125,9 @@ function SettingsForm({ data, reset, saved }: { data: SettingsData; reset: (save
         }}>
           <Plus className="h-4 w-4" />Add model
         </Button>
+        {available.some(o => o.provider === "openrouter") && !available.some(o => o.provider === "perplexity") &&
+          <p className="text-xs text-muted-foreground">For Perplexity, choose OpenRouter and select <code>perplexity/sonar</code>.</p>}
+        <SerpApiVisibility />
       </section>
       {available.length > 0 && <section className="space-y-3 border-t pt-4">
         <h3 className="text-sm font-medium">AI visibility sampling</h3>

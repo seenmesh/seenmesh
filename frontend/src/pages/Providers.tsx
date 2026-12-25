@@ -66,15 +66,56 @@ function groupProviders(lists: ProviderStatus[]) {
 }
 
 const surfaceLabels: Record<string, string> = {
-  google_ai_overview: "AI Overview", google_ai_mode: "AI Mode", google_gemini: "Gemini", bing_copilot: "Copilot",
+  google_ai_overview: "Google AI Overview", google_ai_mode: "Google AI Mode", google_gemini: "Google Gemini", bing_copilot: "Bing Copilot",
 };
+
+function useProviderStatus() {
+  return useQuery({ queryKey: ["provider-status"], queryFn: () => api.get<ProviderStatus[]>("/integrations/provider-status") });
+}
+
+function useSystemConnections() {
+  return useQuery({ queryKey: ["system-connections"], queryFn: () => api.get<Connection[]>("/integrations/system-connections") });
+}
+
+// SerpApi samples search and assistant interfaces. Each has a separate provider
+// connection and must stay out of the model and temperature settings payload.
+export function SerpApiVisibility() {
+  const status = useProviderStatus();
+  const connections = useSystemConnections();
+  if (status.error || connections.error) return <ErrorBox error={status.error || connections.error} />;
+  if (!status.data || !connections.data) return <Loading />;
+  const provider = status.data.find(row => row.provider_keys.includes("serpapi_ai"));
+  if (!provider) return null;
+  const editable = provider.editable?.provider_keys.includes("serpapi_ai");
+  const surfaces = connections.data.filter(c => c.provider_key === "serpapi_ai");
+  return <section aria-label="SerpApi" className="rounded-md border px-3 py-2 text-sm">
+    <div className="flex items-center gap-1 font-medium">
+      <ProviderLabel id="serpapi" name="SerpApi" />
+      {editable && <ConfigureProvider group={{ id: provider.id, name: provider.name, provider_keys: ["serpapi_ai"] }} />}
+    </div>
+    <p className="mb-2 text-xs text-muted-foreground">{provider.configured
+      ? "These services answer the same monitoring prompts. Their settings are saved separately."
+      : "Set SERPAPI_API_KEY to monitor these services."}</p>
+    <dl className="divide-y">
+      {Object.entries(surfaceLabels).map(([key, label]) => {
+        const saved = surfaces.filter(c => (c.config.surface || "google_ai_overview") === key);
+        return <div key={key} className="flex flex-wrap items-center justify-between gap-x-3 py-1.5">
+          <dt>{label}</dt>
+          <dd className="text-xs text-muted-foreground">{!saved.length ? "Not added"
+            : !saved.some(c => c.is_enabled) ? "Disabled" : !provider.configured ? "Key required"
+            : <span className="font-medium text-emerald-700 dark:text-emerald-400">Enabled</span>}</dd>
+        </div>;
+      })}
+    </dl>
+  </section>;
+}
 
 type Config = Record<string, unknown>;
 interface ConfigurationChange { provider_key: string; connection_id?: string; is_enabled?: boolean; config: Config }
 
 function ProviderConfiguration({ group, refresh, close }: { group: ProviderGroup; refresh: () => Promise<unknown>; close: () => void }) {
   const providers = useQuery({ queryKey: ["providers"], queryFn: () => api.get<{ providers: ProviderMeta[] }>("/integrations/providers") });
-  const connections = useQuery({ queryKey: ["system-connections"], queryFn: () => api.get<Connection[]>("/integrations/system-connections") });
+  const connections = useSystemConnections();
   const [drafts, setDrafts] = useState<Record<string, Config>>({});
   const [enabled, setEnabled] = useState<Record<string, boolean>>({});
   const [addingSurface, setAddingSurface] = useState(false);
@@ -106,6 +147,8 @@ function ProviderConfiguration({ group, refresh, close }: { group: ProviderGroup
   });
   return <form onSubmit={event => {
     event.preventDefault();
+    // The drawer can also open inside the AI models editor. Only save this provider.
+    event.stopPropagation();
     const changes = sections.flatMap(({ key, provider, conn, config, canCancel }) => {
       const edits = drafts[key];
       if (conn ? enabled[key] === undefined && (!edits || !Object.keys(edits).length) : !edits && sections.length > 1 && !canCancel) return [];
@@ -267,7 +310,7 @@ function CredentialCheck({ group, check, tests }: {
 }
 
 export function DataProviderStatus() {
-  const status = useQuery({ queryKey: ["provider-status"], queryFn: () => api.get<ProviderStatus[]>("/integrations/provider-status") });
+  const status = useProviderStatus();
   const sections = groupProviders(status.data ?? []);
   const tests = useCredentialTests(sections.flatMap(([, rows]) => rows));
   return <div className="max-w-5xl">
