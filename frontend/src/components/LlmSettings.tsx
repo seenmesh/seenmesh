@@ -4,17 +4,17 @@ import CreatableSelect from "react-select/creatable";
 import { Plus, RefreshCw, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import { ProviderLabel } from "@/components/ProviderLabel";
 import { Input, Select } from "@/components/ui/input";
 import { ErrorBox, Loading } from "@/components/ui/misc";
 
 interface Choice { source: string; model: string }
+interface VisibilityChoice extends Choice { sampling?: Sampling }
 interface Sampling { temperature: number; grounding?: boolean }
 interface Option {
   id: string; label: string; provider: string; available: boolean; can_analyze: boolean;
   model: string; analysis_model: string; sampling?: Sampling; fixed_models?: Record<string, string>;
 }
-interface SettingsData { options: Option[]; analyst: Choice | null; chat: Choice | null; visibility: Choice[] }
+interface SettingsData { options: Option[]; analyst: Choice | null; chat: Choice | null; visibility: VisibilityChoice[] }
 
 function ModelPicker({ purpose, choice, data, onChange, others = [] }: {
   purpose: "Analysis" | "Chat" | "Visibility"; others?: Choice[]; choice: Choice | null; data: SettingsData; onChange: (value: Choice | null) => void;
@@ -37,7 +37,7 @@ function ModelPicker({ purpose, choice, data, onChange, others = [] }: {
     onSuccess: (models, source) => qc.setQueryData(["llm-models", source], models),
   });
   const refreshing = refresh.isPending && refresh.variables === selected?.id;
-  return <div className="grid min-w-0 flex-1 grid-cols-1 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start gap-2">
+  return <div className={`grid min-w-0 flex-1 grid-cols-1 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start gap-2 ${visibility ? "xl:grid-cols-[min(35%,13rem)_minmax(0,1fr)]" : ""}`}>
     <Select aria-label={`${purpose} provider`} required={visibility}
       value={choice?.source ?? ""} onChange={e => {
         const option = options.find(o => o.id === e.target.value);
@@ -58,7 +58,7 @@ function ModelPicker({ purpose, choice, data, onChange, others = [] }: {
           isOptionDisabled={option => taken(selected.id, option.value)}
           formatOptionLabel={option => taken(selected.id, option.value) ? `${option.label} (already selected)` : option.label}
           value={choice.model ? { value: choice.model, label: fixed?.[choice.model] ?? choice.model } : null}
-          onChange={option => { if (option) onChange({ ...choice, model: option.value.trim() }); }}
+          onChange={option => { if (option) onChange({ source: selected.id, model: option.value.trim() }); }}
           isValidNewOption={input => !fixed && !taken(selected.id, input.trim()) && !!input.trim() && input.trim().length <= 120 && !models.has(input.trim())}
           formatCreateLabel={input => `Use “${input.trim()}”`}
           classNames={{
@@ -87,19 +87,25 @@ function SettingsForm({ data, reset, saved }: { data: SettingsData; reset: (save
   const nextRow = useRef(data.visibility.length);
   const [visibility, setVisibility] = useState<{ id: number; choice: Choice | null }[]>(
     () => data.visibility.map((choice, id) => ({ id, choice })));
-  const available = data.options.filter((option): option is Option & { sampling: Sampling } => option.available && !!option.sampling);
+  const available = data.options.filter(o => o.available);
+  function samplingFor(choice: Choice | null) {
+    if (!choice?.model) return;
+    const provider = available.find(o => o.id === choice.source);
+    if (!provider?.sampling) return;
+    return data.visibility.find(c => c.source === choice.source && c.model === choice.model)?.sampling ?? provider.sampling;
+  }
   const save = useMutation({
     mutationFn: (form: FormData) => {
-      const sampling: Record<string, Sampling> = {};
-      for (const { id, sampling: original } of available) {
+      const selections = visibility.map(({ id, choice }) => {
+        const original = samplingFor(choice);
+        if (!choice || !original) return choice;
         const temperature = Number(form.get(`temperature-${id}`));
         const grounding = original.grounding === undefined ? undefined : form.has(`grounding-${id}`);
-        if (temperature !== original.temperature || grounding !== original.grounding) {
-          sampling[id] = { temperature, grounding };
-        }
-      }
+        if (temperature === original.temperature && grounding === original.grounding) return choice;
+        return { ...choice, sampling: { temperature, grounding } };
+      });
       return api.put("/integrations/llm-settings", {
-        analyst, chat, visibility: visibility.map(row => row.choice), sampling,
+        analyst, chat, visibility: selections,
         manage_serpapi: data.options.some(o => o.provider === "serpapi_ai") || undefined,
       });
     },
@@ -121,13 +127,30 @@ function SettingsForm({ data, reset, saved }: { data: SettingsData; reset: (save
       </section>
       <section className="space-y-3 border-t pt-4">
         <h3 className="text-sm font-medium">Models for AI visibility</h3>
-        {visibility.map(({ id, choice }, index) => <div key={id} className="flex items-start gap-2">
-          <ModelPicker purpose="Visibility" data={data} choice={choice}
-            others={visibility.flatMap(row => row.id !== id && row.choice ? [row.choice] : [])}
-            onChange={value => setVisibility(prev => prev.map(row => row.id === id ? { id, choice: value } : row))} />
-          <Button type="button" size="icon" variant="ghost" aria-label={`Remove visibility model ${index + 1}`}
-            onClick={() => setVisibility(prev => prev.filter(row => row.id !== id))}><X className="h-4 w-4" /></Button>
-        </div>)}
+        {visibility.map(({ id, choice }, index) => {
+          const sampling = samplingFor(choice);
+          const provider = available.find(o => o.id === choice?.source);
+          return <div key={id} role="group" aria-label={`Visibility model ${index + 1}`} className="flex items-start gap-2">
+            <div className="flex min-w-0 flex-1 flex-col gap-2 xl:flex-row xl:gap-3">
+              <ModelPicker purpose="Visibility" data={data} choice={choice}
+                others={visibility.flatMap(row => row.id !== id && row.choice ? [row.choice] : [])}
+                onChange={value => setVisibility(prev => prev.map(row => row.id === id ? { id, choice: value } : row))} />
+              {choice && sampling && <div key={JSON.stringify([choice.source, choice.model])}
+                className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+                <label className="flex items-center gap-2">Temperature
+                  <Input type="number" className="w-[4.5rem] px-2" aria-label={`${provider?.label} ${choice.model} temperature`}
+                    name={`temperature-${id}`} min={0} max={2} step="any" required defaultValue={sampling.temperature} />
+                </label>
+                {sampling.grounding !== undefined && <label className="flex items-center gap-2 xl:min-w-[7.25rem]">
+                  <input type="checkbox" name={`grounding-${id}`} defaultChecked={sampling.grounding} />
+                  {provider?.provider === "gemini" ? "Google Search" : "Web search"}
+                </label>}
+              </div>}
+            </div>
+            <Button type="button" size="icon" variant="ghost" aria-label={`Remove visibility model ${index + 1}`}
+              onClick={() => setVisibility(prev => prev.filter(row => row.id !== id))}><X className="h-4 w-4" /></Button>
+          </div>;
+        })}
         <Button type="button" size="sm" variant="outline" onClick={() => {
           const row = { id: nextRow.current++, choice: null };
           setVisibility(prev => [...prev, row]);
@@ -137,24 +160,6 @@ function SettingsForm({ data, reset, saved }: { data: SettingsData; reset: (save
         {available.some(o => o.provider === "openrouter") && !available.some(o => o.provider === "perplexity") &&
           <p className="text-xs text-muted-foreground">For Perplexity, choose OpenRouter and select <code>perplexity/sonar</code>.</p>}
       </section>
-      {available.length > 0 && <section className="space-y-3 border-t pt-4">
-        <h3 className="text-sm font-medium">AI visibility sampling</h3>
-        <p className="text-sm text-muted-foreground">These settings apply to all visibility models from each provider.</p>
-        <div className="divide-y rounded-md border px-4">
-          {available.map(({ id, provider, label, sampling }) => <div key={id}
-            className="grid items-center gap-3 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-            <ProviderLabel id={provider} name={label} fullName />
-            <label className="flex items-center gap-2">Temperature
-              <Input type="number" className="w-20" aria-label={`${label} temperature`} name={`temperature-${id}`}
-                min={0} max={2} step="any" required defaultValue={sampling.temperature} />
-            </label>
-            {sampling.grounding !== undefined && <label className="flex items-center gap-2">
-              <input type="checkbox" name={`grounding-${id}`} defaultChecked={sampling.grounding} />
-              {provider === "gemini" ? "Google Search grounding" : "Web search grounding"}
-            </label>}
-          </div>)}
-        </div>
-      </section>}
       <ErrorBox error={save.error} />
       <div className="flex items-center justify-end gap-2 border-t pt-4">
         {showSaved && <span role="status" className="text-sm text-muted-foreground">Saved</span>}

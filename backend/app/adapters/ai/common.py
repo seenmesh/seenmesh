@@ -6,6 +6,11 @@ from typing import Any
 from urllib.parse import urlsplit
 
 
+def visibility_sampling(config: dict, model: str) -> dict:
+    """Read the selected model's overrides without mutating a shared adapter."""
+    return config.get("visibility_sampling", {}).get(model, {})
+
+
 @dataclass
 class Citation:
     url: str

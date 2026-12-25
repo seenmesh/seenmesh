@@ -52,7 +52,8 @@ def test_model_choices_round_trip_and_execute_only_selected_models(monkeypatch):
                 choices = ModelChoices(
                     chat=ModelChoice(source=str(chat_conn.id), model="chat-only"),
                     analyst=ModelChoice(source=str(conn.id), model="analysis"),
-                    visibility=[ModelChoice(source=str(conn.id), model=m) for m in ("first", "second")])
+                    visibility=[{"source": str(conn.id), "model": name, "sampling": {"temperature": temp, "grounding": search}}
+                                for name, temp, search in [("first", 0, False), ("second", 1.5, True)]])
                 save_llm_settings(choices, db)
                 db.expire_all()
                 saved = llm_settings(db)
@@ -61,7 +62,15 @@ def test_model_choices_round_trip_and_execute_only_selected_models(monkeypatch):
                 assert selected.id == chat_conn.id and chat_adapter.config["analysis_model"] == "chat-only"
                 assert saved["analyst"] == choices.analyst.model_dump()
                 assert saved["visibility"] == [c.model_dump() for c in choices.visibility]
-                assert build_adapter(pick_analyst_connection(db, brand.id)).config["analysis_model"] == "analysis"
+                adapter_config = build_adapter(pick_analyst_connection(db, brand.id)).config
+                assert adapter_config["analysis_model"] == "analysis"
+                assert adapter_config["temperature"] == 1 and adapter_config["web_search"] is True
+                assert adapter_config["visibility_sampling"] == {
+                    "first": {"temperature": 0, "grounding": False}, "second": {"temperature": 1.5, "grounding": True}}
+                # An older client can reorder selections without losing model-specific values.
+                save_llm_settings(ModelChoices(analyst=choices.analyst, visibility=[
+                    {"source": str(conn.id), "model": name} for name in ("second", "first")]), db)
+                assert llm_settings(db)["visibility"] == saved["visibility"][::-1]
                 adapter = MagicMock()
                 adapter.collect.side_effect = lambda req: SimpleNamespace(raw=req)
                 adapter.normalize.side_effect = lambda res: AIAnswer("Answer", res.raw["model"], None, False, "none", [], {}, 1)
@@ -72,6 +81,7 @@ def test_model_choices_round_trip_and_execute_only_selected_models(monkeypatch):
                 assert set(db.scalars(select(AIAnswerObservation.model).where(
                     AIAnswerObservation.brand_id == brand.id))) == {"first", "second"}
                 save_llm_settings(ModelChoices(analyst=choices.analyst, visibility=[]), db)
+                assert "visibility_sampling" not in conn.config
                 with pytest.raises(geo.ProviderNotConfigured):
                     geo.run_ai_visibility(ctx)
                 # SerpApi uses the same prompts and estimates, without a model override.
@@ -208,6 +218,13 @@ def test_sampling_rejects_credentials_and_unsupported_grounding(monkeypatch):
     with pytest.raises(HTTPException, match="grounding"):
         save_llm_settings(ModelChoices(analyst=None, visibility=[], sampling={
             source: {"temperature": 1, "grounding": True}}), db)
+    with pytest.raises(HTTPException, match="grounding"):
+        save_llm_settings(ModelChoices(analyst=None, visibility=[
+            {"source": source, "model": "example", "sampling": {"temperature": 0.4, "grounding": True}}]), db)
+    for bad in [{"temperature": -1}, {"temperature": 3}, {"temperature": 0, "grounding": 1},
+                {"temperature": 0.5, "extra": "unknown"}]:
+        with pytest.raises(ValidationError):
+            ModelChoices(analyst=None, visibility=[{"source": source, "model": "x", "sampling": bad}])
     db.add.assert_not_called()
 
 
@@ -227,6 +244,9 @@ def test_serpapi_visibility_catalog_and_duplicate_validation(monkeypatch):
     assert len(options) == 1 and not options[0]["can_analyze"] and "sampling" not in options[0]
     assert list(options[0]["fixed_models"].values()) == [
         "Google AI Overview", "Google AI Mode", "Google Gemini", "Bing Copilot"]
+    with pytest.raises(HTTPException, match="sampling"):
+        save_llm_settings(ModelChoices(analyst=None, visibility=[
+            {**choice.model_dump(), "sampling": {"temperature": 1}}]), db)
     bad = ModelChoice(source=choice.source, model="custom")
     for body in [ModelChoices(analyst=None, visibility=[bad]), ModelChoices(analyst=choice, visibility=[]),
                  ModelChoices(analyst=None, chat=choice, visibility=[]),

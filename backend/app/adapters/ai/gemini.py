@@ -10,7 +10,7 @@ import httpx
 from app.adapters.key_rotation import key_rotation
 
 from app.adapters.ai.streaming import sse_data
-from app.adapters.ai.common import AIAnswer, ChatTurn, Citation, ToolCall, dedupe_citations, domain_of
+from app.adapters.ai.common import AIAnswer, ChatTurn, Citation, ToolCall, dedupe_citations, domain_of, visibility_sampling
 from app.adapters.base import Capabilities, CollectResult, ConfigField, CredentialField, HealthResult, ProviderAdapter, ProviderError, UsageEstimate
 
 BASE = "https://generativelanguage.googleapis.com/v1beta"
@@ -66,12 +66,13 @@ class GeminiAdapter(ProviderAdapter):
 
     def collect(self, request: dict[str, Any]) -> CollectResult:
         model = request.get("model") or self.config["model"]
-        grounded = bool(request.get("google_search", self.config["google_search"]))
+        sampling = visibility_sampling(self.config, model)
+        grounded = bool(request.get("google_search", sampling.get("grounding", self.config["google_search"])))
         language, country = request.get("language", "en"), request.get("country", "US")
         body: dict[str, Any] = {
             "systemInstruction": {"parts": [{"text": f"Answer as you would for a user in {country} writing in language '{language}'."}]},
             "contents": [{"role": "user", "parts": [{"text": request["prompt"]}]}],
-            "generationConfig": {"temperature": float(self.config["temperature"])},
+            "generationConfig": {"temperature": float(sampling.get("temperature", self.config["temperature"]))},
         }
         if grounded:
             body["tools"] = [{"google_search": {}}]

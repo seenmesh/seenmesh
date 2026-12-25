@@ -25,3 +25,28 @@ def test_perplexity_always_grounded():
     raw = {"model": "sonar", "choices": [{"message": {"content": "Hi"}}], "citations": ["https://a.com/1", "https://a.com/1"], "usage": {}}
     a = PerplexityAdapter(credentials={"api_key": "k"}).normalize(CollectResult(raw=raw, meta={"latency_ms": 1, "request": {"model": "sonar", "messages": []}}))
     assert a.grounded and a.grounding_type == "provider_search" and len(a.citations) == 1
+
+
+def test_visibility_requests_use_the_selected_models_settings_only(monkeypatch):
+    from unittest.mock import MagicMock
+    from app.adapters.ai.openai_compat import OpenRouterAdapter
+
+    config = {"temperature": 0.9, "web_search": True, "google_search": True, "visibility_sampling": {
+        "first": {"temperature": 0, "grounding": False},
+        "second": {"temperature": 1.5, "grounding": True},
+    }}
+    openai = OpenAIAdapter(config=config)
+    gemini = GeminiAdapter(config=config)
+    client = MagicMock()
+    client.__enter__.return_value.post.return_value.status_code = 200
+    monkeypatch.setattr(openai, "_client", lambda: client)
+    monkeypatch.setattr(gemini, "_post", lambda *args: {})
+    router = OpenRouterAdapter(config={"visibility_sampling": {"first": {"temperature": 0}}})
+    for name, temp, search in [("first", 0, False), ("second", 1.5, True), ("new", 0.9, True), ("first", 0, False)]:
+        request = {"prompt": "Test", "model": name}
+        body = openai.collect(request).meta["request"]
+        assert body["temperature"] == temp and bool(body.get("tools")) is search
+        body = gemini.collect(request).meta["request"]
+        assert body["generationConfig"]["temperature"] == temp and bool(body["tools"]) is search
+        assert router._build_body(request)["temperature"] == (0 if name == "first" else 1)
+    assert openai.config["temperature"] == gemini.config["temperature"] == 0.9

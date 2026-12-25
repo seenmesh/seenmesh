@@ -46,12 +46,18 @@ class SamplingSettings(BaseModel):
 GROUNDING_FIELDS = {"openai": "web_search", "gemini": "google_search"}
 
 
+class VisibilityChoice(ModelChoice):
+    model_config = ConfigDict(from_attributes=True)
+    sampling: SamplingSettings | None = None
+
+
 class ModelChoices(BaseModel):
     analyst: ModelChoice | None
     chat: ModelChoice | None = None
-    visibility: list[ModelChoice]
+    visibility: list[VisibilityChoice]
     # Older forms and installations without a key omit SerpApi entirely.
     manage_serpapi: StrictBool = False
+    # Older editors can still update provider defaults. New editors send settings per selection.
     sampling: dict[str, SamplingSettings] = Field(default_factory=dict)
 
 
@@ -148,7 +154,12 @@ def llm_settings(db: Session = Depends(system_db)):
             chat = {"source": source, "model": conn.chat_model_choice}
         if conn and is_preferred_analyst(conn):
             analyst = {"source": source, "model": analysis}
-        visibility.extend({"source": source, "model": m} for m in selected)
+        overrides = config.get("visibility_sampling", {})
+        for model_id in selected:
+            choice = {"source": source, "model": model_id}
+            if model_id in overrides:
+                choice["sampling"] = {**sampling, **overrides[model_id]}
+            visibility.append(choice)
     if _serpapi_available(db):
         options.append({"id": SERPAPI, "provider": SERPAPI, "label": SerpApiAISurfacesAdapter.vendor,
                         "available": True, "can_analyze": False, "model": "", "analysis_model": "",
@@ -195,10 +206,15 @@ def save_llm_settings(body: ModelChoices, db: Session = Depends(system_db)):
     connections = _connections(db, lock=True)
     sources = _sources(db, connections)
     models = defaultdict(list)
+    overrides = defaultdict(dict)
     for choice in body.visibility:
         if choice.model in models[choice.source]:
             raise HTTPException(422, "Choose each visibility model once per provider connection.")
         models[choice.source].append(choice.model)
+        if choice.sampling is not None:
+            if choice.source == SERPAPI:
+                raise HTTPException(422, "SerpApi does not support sampling settings.")
+            overrides[choice.source][choice.model] = choice.sampling.model_dump(exclude_none=True)
     surfaces = models.pop(SERPAPI, [])
     if surfaces or body.manage_serpapi:
         if not _serpapi_available(db):
@@ -215,6 +231,9 @@ def save_llm_settings(body: ModelChoices, db: Session = Depends(system_db)):
         item = sources.get(source)
         if not item or not item.available:
             raise HTTPException(409, "A selected provider is unavailable. Check its credentials and reopen AI models.")
+    for source, by_model in overrides.items():
+        if sources[source].key not in GROUNDING_FIELDS and any("grounding" in s for s in by_model.values()):
+            raise HTTPException(422, "This provider does not support search grounding.")
     for source, settings in body.sampling.items():
         if settings.grounding is not None and sources[source].key not in GROUNDING_FIELDS:
             raise HTTPException(422, "This provider does not support search grounding.")
@@ -238,6 +257,18 @@ def save_llm_settings(body: ModelChoices, db: Session = Depends(system_db)):
         conn.analysis_model_choice = body.analyst.model if body.analyst and body.analyst.source == source else ""
         if "chat" in body.model_fields_set:
             conn.chat_model_choice = body.chat.model if body.chat and body.chat.source == source else None
+        # Keep settings for surviving choices when an older client omits them.
+        # A removed model must not affect a later selection with the same name.
+        previous = conn.config.get("visibility_sampling", {})
+        if previous or source in overrides:
+            by_model = {m: previous[m] for m in models[source] if m in previous}
+            by_model.update(overrides[source])
+            config = dict(conn.config)
+            if by_model:
+                config["visibility_sampling"] = by_model
+            else:
+                config.pop("visibility_sampling", None)
+            conn.config = config
         conn.visibility_models = models[source]
     for conn in connections:
         if not conn.is_enabled and conn.provider_key in MODEL_APIS:

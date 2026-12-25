@@ -10,7 +10,7 @@ import httpx
 from app.adapters.key_rotation import key_rotation
 
 from app.adapters.ai.streaming import stream_openai_chat
-from app.adapters.ai.common import AIAnswer, ChatTurn, Citation, ToolCall, dedupe_citations, domain_of
+from app.adapters.ai.common import AIAnswer, ChatTurn, Citation, ToolCall, dedupe_citations, domain_of, visibility_sampling
 from app.adapters.base import Capabilities, CollectResult, ConfigField, CredentialField, HealthResult, ProviderAdapter, ProviderError, UsageEstimate
 
 
@@ -65,7 +65,8 @@ class OpenAICompatibleAdapter(ProviderAdapter):
         if not model:
             raise ProviderError("No model configured for this connection")
         language, country = request.get("language", "en"), request.get("country", "US")
-        return {"model": model, "temperature": float(self.config.get("temperature", 1.0)),
+        sampling = visibility_sampling(self.config, model)
+        return {"model": model, "temperature": float(sampling.get("temperature", self.config["temperature"])),
                 "messages": [{"role": "system", "content": f"Answer as you would for a user in {country} writing in language '{language}'."},
                              {"role": "user", "content": request["prompt"]}]}
 
