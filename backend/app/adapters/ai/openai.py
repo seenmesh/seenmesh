@@ -11,7 +11,7 @@ import httpx
 from app.adapters.key_rotation import key_rotation
 
 from app.adapters.ai.streaming import sse_data, stream_openai_chat
-from app.adapters.ai.common import AIAnswer, ChatTurn, Citation, ToolCall, dedupe_citations, domain_of, visibility_sampling
+from app.adapters.ai.common import AIAnswer, ChatTurn, Citation, ToolCall, dedupe_citations, domain_of, visibility_search
 from app.adapters.base import Capabilities, CollectResult, ConfigField, CredentialField, HealthResult, ProviderAdapter, ProviderError, UsageEstimate
 
 
@@ -28,7 +28,6 @@ class OpenAIAdapter(ProviderAdapter):
         ConfigField("model", "Model for visibility sampling", "string", "gpt-4.1-mini"),
         ConfigField("analysis_model", "Model for analysis (tool calling)", "string", "gpt-4.1"),
         ConfigField("web_search", "Enable web search grounding for sampling", "boolean", True),
-        ConfigField("temperature", "Temperature", "number", 1.0),
         ConfigField("base_url", "API base URL", "string", "https://api.openai.com/v1"),
     ]
 
@@ -62,13 +61,12 @@ class OpenAIAdapter(ProviderAdapter):
     def collect(self, request: dict[str, Any]) -> CollectResult:
         prompt = request["prompt"]
         model = request.get("model") or self.config["model"]
-        sampling = visibility_sampling(self.config, model)
-        grounded = bool(request.get("web_search", sampling.get("grounding", self.config["web_search"])))
+        grounded = visibility_search(self.key, self.config, model, request, "web_search")
         language, country = request.get("language", "en"), request.get("country", "US")
-        body: dict[str, Any] = {"model": model, "input": prompt, "temperature": float(sampling.get("temperature", self.config["temperature"])),
+        body: dict[str, Any] = {"model": model, "input": prompt,
                                 "instructions": f"Answer as you would for a user in {country} writing in language '{language}'."}
         if grounded:
-            body["tools"] = [{"type": "web_search_preview", "user_location": {"type": "approximate", "country": country}}]
+            body["tools"] = [{"type": "web_search", "user_location": {"type": "approximate", "country": country}}]
         t0 = time.monotonic()
         with self._client() as c:
             r = c.post("/responses", json=body)

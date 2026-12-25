@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import Principal, get_admin_brand, get_editable_brand, get_principal, get_brand
 from app.core.config import get_settings
 from app.core.db import get_db
-from app.services.policy_jobs import check_schedule, estimated_checks
+from app.services.policy_jobs import check_schedule, estimated_checks, visibility_estimate
 from app.models import CollectionJob, JobLog, Brand, Schedule
 from app.models.jobs import JOB_STATUSES
 from app.queue import get_queue
@@ -60,7 +60,7 @@ def jobs_catalog(brand: Brand = Depends(get_brand), db: Session = Depends(get_db
     catalog = build_catalog(db, brand)
     for item in catalog:
         if item["task_type"] == "run_ai_visibility":
-            item["estimated_checks"] = estimated_checks(db, brand.id)
+            item.update(visibility_estimate(db, brand.id))
     return catalog
 
 
@@ -189,11 +189,9 @@ def retry_job(job_id: uuid.UUID, db: Session = Depends(get_db), principal: Princ
 def list_schedules(brand: Brand = Depends(get_admin_brand), db: Session = Depends(get_db)):
     rows = db.scalars(select(Schedule).where(Schedule.brand_id == brand.id).order_by(Schedule.created_at))
     schedules = [ScheduleOut.model_validate(row) for row in rows]
-    visibility = [s for s in schedules if s.task_type == "run_ai_visibility"]
-    if visibility:
-        estimate = estimated_checks(db, brand.id)
-        for item in visibility:
-            item.estimated_checks = estimate
+    for item in schedules:
+        if item.task_type == "run_ai_visibility":
+            item.estimated_checks = estimated_checks(db, brand.id, item.params)
     return schedules
 
 

@@ -10,7 +10,7 @@ import httpx
 from app.adapters.key_rotation import key_rotation
 
 from app.adapters.ai.streaming import stream_openai_chat
-from app.adapters.ai.common import AIAnswer, ChatTurn, Citation, ToolCall, dedupe_citations, domain_of, visibility_sampling
+from app.adapters.ai.common import AIAnswer, ChatTurn, Citation, ToolCall, dedupe_citations, domain_of
 from app.adapters.base import Capabilities, CollectResult, ConfigField, CredentialField, HealthResult, ProviderAdapter, ProviderError, UsageEstimate
 
 
@@ -26,7 +26,6 @@ class OpenAICompatibleAdapter(ProviderAdapter):
         ConfigField("base_url", "API base URL", "string", "https://api.example.com/v1"),
         ConfigField("model", "Model for visibility sampling", "string", ""),
         ConfigField("analysis_model", "Model for analysis (tool calling)", "string", ""),
-        ConfigField("temperature", "Temperature", "number", 1.0),
     ]
     grounding_type: ClassVar[str] = "none"
     always_grounded: ClassVar[bool] = False
@@ -65,8 +64,7 @@ class OpenAICompatibleAdapter(ProviderAdapter):
         if not model:
             raise ProviderError("No model configured for this connection")
         language, country = request.get("language", "en"), request.get("country", "US")
-        sampling = visibility_sampling(self.config, model)
-        return {"model": model, "temperature": float(sampling.get("temperature", self.config["temperature"])),
+        return {"model": model,
                 "messages": [{"role": "system", "content": f"Answer as you would for a user in {country} writing in language '{language}'."},
                              {"role": "user", "content": request["prompt"]}]}
 
@@ -139,7 +137,6 @@ class ClaudeAdapter(OpenAICompatibleAdapter):
     config_fields: ClassVar[list[ConfigField]] = [
         ConfigField("model", "Model for visibility sampling", "string", "claude-sonnet-4-6"),
         ConfigField("analysis_model", "Model for analysis (tool calling)", "string", "claude-sonnet-4-6"),
-        ConfigField("temperature", "Temperature", "number", 1.0),
     ]
 
     def _client(self) -> httpx.Client:
@@ -175,7 +172,6 @@ class OpenRouterAdapter(OpenAICompatibleAdapter):
     config_fields: ClassVar[list[ConfigField]] = [
         ConfigField("model", "Model for visibility sampling", "string", "openrouter/auto"),
         ConfigField("analysis_model", "Model for analysis (tool calling)", "string", "openrouter/auto"),
-        ConfigField("temperature", "Temperature", "number", 1.0),
     ]
 
     def _client(self) -> httpx.Client:
@@ -210,7 +206,6 @@ class OllamaAdapter(OpenAICompatibleAdapter):
         ConfigField("base_url", "Ollama OpenAI-compatible URL", "string", "http://host.docker.internal:11434/v1"),
         ConfigField("model", "Model for visibility sampling", "string", "llama3.1"),
         ConfigField("analysis_model", "Model for analysis (tool calling)", "string", "llama3.1"),
-        ConfigField("temperature", "Temperature", "number", 1.0),
     ]
 
 
@@ -225,7 +220,6 @@ class PerplexityAdapter(OpenAICompatibleAdapter):
     config_fields: ClassVar[list[ConfigField]] = [
         ConfigField("base_url", "API base URL", "string", "https://api.perplexity.ai"),
         ConfigField("model", "Model for visibility sampling", "string", "sonar"),
-        ConfigField("temperature", "Temperature", "number", 1.0),
     ]
     grounding_type: ClassVar[str] = "provider_search"
     always_grounded: ClassVar[bool] = True

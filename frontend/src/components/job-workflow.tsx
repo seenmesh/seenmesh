@@ -4,7 +4,9 @@ import { jobDetails as details, jobStages as stages, stageOf } from "@/lib/job-s
 import { cn } from "@/lib/utils";
 import { hostedDashboard } from "@/lib/workspace";
 
-export interface CatalogItem { task_type: string; label: string; cost: "free" | "paid"; scope: string; default: boolean; estimated_checks?: number | null }
+export interface CatalogItem { task_type: string; label: string; cost: "free" | "paid"; scope: string; default: boolean; estimated_checks?: number | null
+  source_count?: number; active_prompts?: number; prompt_samples?: number; samples_per_prompt?: number | null
+}
 
 // The catalog's cost flag describes provider fees only. In Cloud, opt in to
 // anything that may also use platform credits, including newly added jobs.

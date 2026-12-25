@@ -31,9 +31,10 @@ def test_visibility_requests_use_the_selected_models_settings_only(monkeypatch):
     from unittest.mock import MagicMock
     from app.adapters.ai.openai_compat import OpenRouterAdapter
 
+    # Previously saved temperatures must be ignored by every visibility request.
     config = {"temperature": 0.9, "web_search": True, "google_search": True, "visibility_sampling": {
-        "first": {"temperature": 0, "grounding": False},
-        "second": {"temperature": 1.5, "grounding": True},
+        "gpt-6-astra": {"temperature": 0, "grounding": False},
+        "gemini-3.8-flash": {"temperature": 1.5, "grounding": False},
     }}
     openai = OpenAIAdapter(config=config)
     gemini = GeminiAdapter(config=config)
@@ -41,12 +42,17 @@ def test_visibility_requests_use_the_selected_models_settings_only(monkeypatch):
     client.__enter__.return_value.post.return_value.status_code = 200
     monkeypatch.setattr(openai, "_client", lambda: client)
     monkeypatch.setattr(gemini, "_post", lambda *args: {})
-    router = OpenRouterAdapter(config={"visibility_sampling": {"first": {"temperature": 0}}})
-    for name, temp, search in [("first", 0, False), ("second", 1.5, True), ("new", 0.9, True), ("first", 0, False)]:
-        request = {"prompt": "Test", "model": name}
+    router = OpenRouterAdapter(config=config)
+    for model, search in [("gpt-6-astra", False), ("gpt-6.2-sol", True), ("gpt-4.1-nano", False),
+                          ("gpt-4.1-mini-2025-04-14", True), ("unknown", False)]:
+        request = {"prompt": "Test", "model": model}
         body = openai.collect(request).meta["request"]
-        assert body["temperature"] == temp and bool(body.get("tools")) is search
-        body = gemini.collect(request).meta["request"]
-        assert body["generationConfig"]["temperature"] == temp and bool(body["tools"]) is search
-        assert router._build_body(request)["temperature"] == (0 if name == "first" else 1)
+        assert "temperature" not in body and bool(body.get("tools")) is search
+        if search:
+            assert body["tools"][0]["type"] == "web_search"
+        assert "temperature" not in router._build_body(request)
+    for model, search in [("gemini-3.8-flash", False), ("gemini-3.6-flash", True),
+                          ("gemini-3.8-flash-tts", False), ("unknown", False)]:
+        body = gemini.collect({"prompt": "Test", "model": model}).meta["request"]
+        assert "generationConfig" not in body and bool(body["tools"]) is search
     assert openai.config["temperature"] == gemini.config["temperature"] == 0.9

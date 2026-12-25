@@ -2,8 +2,10 @@
 
 **What we measure.** For each prompt in a brand we call each configured AI provider's public API *N* times
 (`samples_per_run`, default 3) and store every answer as a separate observation with: provider, model requested, model version
-returned by the API, language/country instruction, temperature and tools, whether the provider used search grounding,
+returned by the API, language/country instruction, requested tools, whether the provider used search grounding,
 citations returned by the API, latency, token usage and the raw payload.
+
+Visibility requests leave temperature unset so each model uses its own default. One check is one prompt sample on one source. For a brand run, multiply the source count by the sum of the sample counts for its active prompts. Provider requests and charges can differ from the check count.
 
 **Mention rate.** Share of samples (per prompt × provider, and aggregated) whose answer text contains the brand name or an alias
 (case-insensitive, whole-word). Same for each competitor.

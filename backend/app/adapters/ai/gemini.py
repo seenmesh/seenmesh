@@ -10,7 +10,7 @@ import httpx
 from app.adapters.key_rotation import key_rotation
 
 from app.adapters.ai.streaming import sse_data
-from app.adapters.ai.common import AIAnswer, ChatTurn, Citation, ToolCall, dedupe_citations, domain_of, visibility_sampling
+from app.adapters.ai.common import AIAnswer, ChatTurn, Citation, ToolCall, dedupe_citations, domain_of, visibility_search
 from app.adapters.base import Capabilities, CollectResult, ConfigField, CredentialField, HealthResult, ProviderAdapter, ProviderError, UsageEstimate
 
 BASE = "https://generativelanguage.googleapis.com/v1beta"
@@ -34,7 +34,6 @@ class GeminiAdapter(ProviderAdapter):
         ConfigField("model", "Model for visibility sampling", "string", "gemini-3.8-flash"),
         ConfigField("analysis_model", "Model for analysis (tool calling)", "string", "gemini-3.1-flash-lite"),
         ConfigField("google_search", "Enable Google Search grounding for sampling", "boolean", True),
-        ConfigField("temperature", "Temperature", "number", 1.0),
     ]
 
     def _post(self, model: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -66,21 +65,18 @@ class GeminiAdapter(ProviderAdapter):
 
     def collect(self, request: dict[str, Any]) -> CollectResult:
         model = request.get("model") or self.config["model"]
-        sampling = visibility_sampling(self.config, model)
-        grounded = bool(request.get("google_search", sampling.get("grounding", self.config["google_search"])))
+        grounded = visibility_search(self.key, self.config, model, request, "google_search")
         language, country = request.get("language", "en"), request.get("country", "US")
         body: dict[str, Any] = {
             "systemInstruction": {"parts": [{"text": f"Answer as you would for a user in {country} writing in language '{language}'."}]},
             "contents": [{"role": "user", "parts": [{"text": request["prompt"]}]}],
-            "generationConfig": {"temperature": float(sampling.get("temperature", self.config["temperature"]))},
         }
         if grounded:
             body["tools"] = [{"google_search": {}}]
         t0 = time.monotonic()
         raw = self._post(model, body)
         return CollectResult(raw=raw, meta={"latency_ms": int((time.monotonic() - t0) * 1000), "model": model,
-                                            "request": {"model": model, "tools": body.get("tools"),
-                                                        "generationConfig": body["generationConfig"]}})
+                                            "request": {"model": model, "tools": body.get("tools")}})
 
     def normalize(self, result: CollectResult) -> AIAnswer:
         raw = result.raw

@@ -130,9 +130,14 @@ def test_full_sample_cost_checked_before_queueing(account):
                 SystemProvider(id=key, provider_key="openai", display_name="Models",
                                    category="ai", visibility_models=["model-1", "model-2"])])
     db.commit()
+    from app.services.policy_jobs import visibility_estimate
+    assert visibility_estimate(db, brand.id) == {
+        "estimated_checks": 8, "source_count": 2, "active_prompts": 2, "prompt_samples": 4,
+        "samples_per_prompt": None}
     assert estimated_checks(db, brand.id) == 8
     params = {"prompt_ids": [str(first.id)], "samples": 2, "provider_keys": ["openai"]}
     assert estimated_checks(db, brand.id, params) == 4
+    assert visibility_estimate(db, brand.id, params)["samples_per_prompt"] == 2
     assert check_job(db, brand.id, "run_ai_visibility", params)
     with pytest.raises(BudgetExceeded, match="8 requested"):
         check_job(db, brand.id, "run_ai_visibility", {})

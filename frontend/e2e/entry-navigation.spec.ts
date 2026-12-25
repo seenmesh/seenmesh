@@ -1425,7 +1425,7 @@ test("administrators manage website logins separately from the shared analyst", 
   await form.getByLabel("Chat provider").selectOption("openai");
   await form.getByLabel("Chat model", { exact: true }).fill("chat-only");
   await form.getByRole("option", { name: "Use “chat-only”" }).click();
-  await form.getByRole("button", { name: "Add model" }).click();
+  await form.getByRole("button", { name: "Add source" }).click();
   await form.getByLabel("Visibility provider").last().selectOption("openai");
   await form.getByLabel("Visibility model", { exact: true }).last().fill("second");
   await form.getByRole("option", { name: "second-model", exact: true }).click();
@@ -2343,7 +2343,7 @@ test("each visibility selection has independent sampling controls only when supp
   await mockApp(page);
   const keys = ["gemini", "openai", "claude", "openrouter", "perplexity", "ollama", "openai_compatible"];
   const options = keys.map(id => ({ id, provider: id, label: id, available: true, can_analyze: true,
-    model: "test", analysis_model: "test", sampling: { temperature: 1, ...(["gemini", "openai"].includes(id) ? { grounding: true } : {}) } }));
+    model: "test", analysis_model: "test", sampling: { grounding: true }, search_models: id === "gemini" ? ["first", "second"] : id === "openai" ? ["third"] : [] }));
   await page.route("**/api/integrations/provider-status", r => r.fulfill({ json: options.map(o => ({
     id: o.id, name: o.label, configured: true, provider_keys: [o.id], environment_variables: [], environment: [],
   })) }));
@@ -2369,35 +2369,37 @@ test("each visibility selection has independent sampling controls only when supp
   await page.getByRole("link", { name: "Data providers" }).click();
   await expect(page.getByRole("table").getByText("gemini", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "AI models" }).click();
-  await expect(page.getByRole("spinbutton")).toHaveCount(4);
+  await expect(page.getByRole("heading", { name: "AI visibility sources" })).toBeVisible();
+  await expect(page.getByText(/temperature/i)).toHaveCount(0);
+  await expect(page.getByText("240 checks per run")).toBeVisible();
+  await page.getByLabel("Example active prompts").fill("5");
+  await page.getByLabel("Example samples per prompt").fill("2");
+  await expect(page.getByText("40 checks per run")).toBeVisible();
   await expect(page.getByText("AI visibility sampling", { exact: true })).toHaveCount(0);
   const first = page.getByRole("group", { name: "Visibility model 1" });
   const second = page.getByRole("group", { name: "Visibility model 2" });
-  await first.getByRole("spinbutton").fill("0");
   await first.getByLabel("Google Search").uncheck();
-  await second.getByRole("spinbutton").fill("1.5");
   await expect(second.getByLabel("Google Search")).toBeChecked();
   await expect(page.getByLabel("Web search", { exact: true })).toBeChecked();
   await expect(page.getByRole("group", { name: "Visibility model 4" }).getByRole("checkbox")).toHaveCount(0);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   expect(visibility).toEqual([
-    { source: "gemini", model: "first", sampling: { temperature: 0, grounding: false } },
-    { source: "gemini", model: "second", sampling: { temperature: 1.5, grounding: true } },
+    { source: "gemini", model: "first", sampling: { grounding: false } },
+    { source: "gemini", model: "second" },
     { source: "openai", model: "third" }, { source: "openrouter", model: "fourth" },
   ]);
   await page.reload();
-  await expect(first.getByRole("spinbutton")).toHaveValue("0");
   await expect(first.getByLabel("Google Search")).not.toBeChecked();
-  await expect(second.getByRole("spinbutton")).toHaveValue("1.5");
+  await expect(second.getByLabel("Google Search")).toBeChecked();
   await first.getByLabel("Visibility model", { exact: true }).fill("new");
   await first.getByRole("option", { name: "new", exact: true }).click();
-  await expect(first.getByRole("spinbutton")).toHaveValue("1");
+  await expect(first.getByRole("checkbox")).toHaveCount(0);
+  await page.getByLabel("Remove visibility source 1").click();
   await expect(first.getByLabel("Google Search")).toBeChecked();
-  await page.getByLabel("Remove visibility model 1").click();
-  await expect(first.getByRole("spinbutton")).toHaveValue("1.5");
+  await expect(page.getByText("180 checks per run")).toBeVisible();
   await page.getByRole("button", { name: "Reset" }).click();
-  await expect(first.getByRole("spinbutton")).toHaveValue("0");
+  await expect(first.getByLabel("Google Search")).not.toBeChecked();
 });
 
 test("retired installation links open Data providers and account names remain editable", async ({ page }) => {
@@ -2475,19 +2477,19 @@ test("AI visibility selects SerpApi and disables duplicate pairs in the shared m
       return r.fulfill({ status: 204 });
     }
     return r.fulfill({ json: { analyst: null, chat: null, visibility, options: [
-      { id: "router", provider: "openrouter", label: "OpenRouter", model: router.model, available: true, sampling: { temperature: 1 } },
+      { id: "router", provider: "openrouter", label: "OpenRouter", model: router.model, available: true },
       { id: serp.source, provider: serp.source, label: "SerpApi", model: "", available: true, can_analyze: false, fixed_models },
     ] } });
   });
   await page.goto("/system-settings/ai-models");
   const form = page.getByRole("form", { name: "AI models" });
   await expect(form.getByText("Google Gemini", { exact: true })).toBeVisible();
-  await expect(form.getByRole("spinbutton")).toHaveCount(1);
+  await expect(form.getByText("120 checks per run")).toBeVisible();
   await expect(form.getByRole("group", { name: "Visibility model 2" }).getByRole("spinbutton")).toHaveCount(0);
   await expect(form.getByRole("checkbox")).toHaveCount(0);
   await expect(form.getByLabel("Analysis provider").getByText("SerpApi")).toHaveCount(0);
   await expect(form.getByLabel("Chat provider").getByText("SerpApi")).toHaveCount(0);
-  await form.getByRole("button", { name: "Add model" }).click();
+  await form.getByRole("button", { name: "Add source" }).click();
   const provider = form.getByLabel("Visibility provider").last();
   const model = form.getByLabel("Visibility model", { exact: true }).last();
   await provider.selectOption("router");
@@ -2495,6 +2497,7 @@ test("AI visibility selects SerpApi and disables duplicate pairs in the shared m
   await expect(form.getByRole("option", { name: router.model })).toHaveAttribute("aria-disabled", "true");
   await model.press("Escape");
   await provider.selectOption(serp.source);
+  await expect(form.getByText("120 checks per run")).toBeVisible();
   await model.click();
   await expect(form.getByRole("listbox").getByRole("option")).toHaveText(["Google AI Overview", "Google AI Mode", "Google Gemini (already selected)", "Bing Copilot"]);
   await expect(form.getByRole("option", { name: "Google Gemini" })).toHaveAttribute("aria-disabled", "true");
@@ -2505,8 +2508,8 @@ test("AI visibility selects SerpApi and disables duplicate pairs in the shared m
   await form.getByRole("button", { name: "Save", exact: true }).click();
   await expect(form.getByText("Saved", { exact: true })).toBeVisible();
   expect(visibility).toEqual([router, serp, { source: serp.source, model: "google_ai_mode" }]);
-  await form.getByLabel("Remove visibility model 3").click();
-  await form.getByLabel("Remove visibility model 2").click();
+  await form.getByLabel("Remove visibility source 3").click();
+  await form.getByLabel("Remove visibility source 2").click();
   await form.getByRole("button", { name: "Save", exact: true }).click();
   await expect(form.getByText("Saved", { exact: true })).toBeVisible();
   expect(visibility).toEqual([router]);

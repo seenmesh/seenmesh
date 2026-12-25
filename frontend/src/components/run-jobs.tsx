@@ -37,7 +37,8 @@ function JobPicker({ pid, runDisabled, jobsRunning, onDone }: { pid: string; run
   const checked = (job: CatalogItem) => choices[job.task_type] ?? (job.default && isFreeJob(job));
   const selected = items.filter(checked);
   const paidCount = selected.filter((job) => !isFreeJob(job)).length;
-  const expectedChecks = selected.find(job => job.task_type === "run_ai_visibility")?.estimated_checks;
+  const visibility = selected.find(job => job.task_type === "run_ai_visibility");
+  const expectedChecks = visibility?.estimated_checks;
   const checkCredits = estimatedCheckCredits(usage, expectedChecks);
   const crawl = selected.some(job => job.task_type === "crawl_domain");
   const pageSpeed = selected.some(job => job.task_type === "measure_performance");
@@ -57,6 +58,11 @@ function JobPicker({ pid, runDisabled, jobsRunning, onDone }: { pid: string; run
       <AccountUsageNotice scope="manual" />
       {expectedChecks != null && <p className="mb-3 text-sm">Estimated AI visibility checks for this run · {expectedChecks.toLocaleString()}
         {checkCredits != null && <> · {creditAmount(checkCredits)}</>}
+        {visibility?.source_count != null && visibility.active_prompts != null && <span className="block text-xs text-muted-foreground">
+          {visibility.source_count} {visibility.source_count === 1 ? "source" : "sources"} × {visibility.samples_per_prompt != null
+            ? <>{visibility.active_prompts} active {visibility.active_prompts === 1 ? "prompt" : "prompts"} × {visibility.samples_per_prompt} {visibility.samples_per_prompt === 1 ? "sample" : "samples"} per prompt</>
+            : <>{visibility.prompt_samples} samples across {visibility.active_prompts} active prompts</>}
+        </span>}
       </p>}
       {crawl && usage?.credit_rates && <p className="mb-3 text-sm">Website crawl · {creditAmount(usage.credit_rates.crawl_urls)} per URL · 1 credit minimum per website</p>}
       {pageSpeed && usage?.credit_rates && <p className="mb-3 text-sm">Page speed · {creditAmount(usage.credit_rates.provider_requests)} per page · Up to 5 pages per website</p>}

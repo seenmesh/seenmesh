@@ -13,6 +13,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.adapters.ai.common import SEARCH_MODELS, supports_search
 from app.adapters.ai.serpapi_surfaces import SURFACES, SerpApiAISurfacesAdapter
 from app.adapters.base import ProviderError
 from app.adapters.registry import get_adapter_class
@@ -39,8 +40,7 @@ class ModelChoice(BaseModel):
 
 class SamplingSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    temperature: float = Field(ge=0, le=2, strict=True)
-    grounding: StrictBool | None = None
+    grounding: StrictBool
 
 
 GROUNDING_FIELDS = {"openai": "web_search", "gemini": "google_search"}
@@ -145,10 +145,10 @@ def llm_settings(db: Session = Depends(system_db)):
         selected = conn.visibility_models if conn else []
         if selected is None:
             selected = [model] if conn in active and model else []
-        sampling = {"temperature": config["temperature"]}
+        search = {}
         if field := GROUNDING_FIELDS.get(item.key):
-            sampling["grounding"] = config[field]
-        options.append({"sampling": sampling, "id": source, "label": item.label, "provider": item.key, "available": item.available,
+            search = {"search_models": SEARCH_MODELS[item.key], "sampling": {"grounding": config[field]}}
+        options.append({**search, "id": source, "label": item.label, "provider": item.key, "available": item.available,
                         "can_analyze": item.key in ANALYST_PROVIDERS, "model": model, "analysis_model": analysis})
         if conn and conn.chat_model_choice:
             chat = {"source": source, "model": conn.chat_model_choice}
@@ -157,8 +157,8 @@ def llm_settings(db: Session = Depends(system_db)):
         overrides = config.get("visibility_sampling", {})
         for model_id in selected:
             choice = {"source": source, "model": model_id}
-            if model_id in overrides:
-                choice["sampling"] = {**sampling, **overrides[model_id]}
+            if supports_search(item.key, model_id) and "grounding" in overrides.get(model_id, {}):
+                choice["sampling"] = {"grounding": overrides[model_id]["grounding"]}
             visibility.append(choice)
     if _serpapi_available(db):
         options.append({"id": SERPAPI, "provider": SERPAPI, "label": SerpApiAISurfacesAdapter.vendor,
@@ -232,10 +232,10 @@ def save_llm_settings(body: ModelChoices, db: Session = Depends(system_db)):
         if not item or not item.available:
             raise HTTPException(409, "A selected provider is unavailable. Check its credentials and reopen AI models.")
     for source, by_model in overrides.items():
-        if sources[source].key not in GROUNDING_FIELDS and any("grounding" in s for s in by_model.values()):
-            raise HTTPException(422, "This provider does not support search grounding.")
-    for source, settings in body.sampling.items():
-        if settings.grounding is not None and sources[source].key not in GROUNDING_FIELDS:
+        if any(not supports_search(sources[source].key, model) for model in by_model):
+            raise HTTPException(422, "This model does not support search grounding.")
+    for source in body.sampling:
+        if sources[source].key not in GROUNDING_FIELDS:
             raise HTTPException(422, "This provider does not support search grounding.")
     for choice in (body.analyst, body.chat):
         if choice and sources[choice.source].key not in ANALYST_PROVIDERS:
@@ -250,10 +250,7 @@ def save_llm_settings(body: ModelChoices, db: Session = Depends(system_db)):
                                   display_name=cls.display_name, config={})
             db.add(conn)
         if settings := body.sampling.get(source):
-            updates = {"temperature": settings.temperature}
-            if settings.grounding is not None:
-                updates[GROUNDING_FIELDS[item.key]] = settings.grounding
-            conn.config = {**conn.config, **updates}
+            conn.config = {**conn.config, GROUNDING_FIELDS[item.key]: settings.grounding}
         conn.analysis_model_choice = body.analyst.model if body.analyst and body.analyst.source == source else ""
         if "chat" in body.model_fields_set:
             conn.chat_model_choice = body.chat.model if body.chat and body.chat.source == source else None
@@ -261,7 +258,8 @@ def save_llm_settings(body: ModelChoices, db: Session = Depends(system_db)):
         # A removed model must not affect a later selection with the same name.
         previous = conn.config.get("visibility_sampling", {})
         if previous or source in overrides:
-            by_model = {m: previous[m] for m in models[source] if m in previous}
+            by_model = {m: {"grounding": previous[m]["grounding"]} for m in models[source]
+                        if supports_search(item.key, m) and "grounding" in previous.get(m, {})}
             by_model.update(overrides[source])
             config = dict(conn.config)
             if by_model:

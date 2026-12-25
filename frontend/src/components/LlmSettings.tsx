@@ -9,10 +9,10 @@ import { ErrorBox, Loading } from "@/components/ui/misc";
 
 interface Choice { source: string; model: string }
 interface VisibilityChoice extends Choice { sampling?: Sampling }
-interface Sampling { temperature: number; grounding?: boolean }
+interface Sampling { grounding: boolean }
 interface Option {
   id: string; label: string; provider: string; available: boolean; can_analyze: boolean;
-  model: string; analysis_model: string; sampling?: Sampling; fixed_models?: Record<string, string>;
+  model: string; analysis_model: string; sampling?: Sampling; search_models?: string[]; fixed_models?: Record<string, string>;
 }
 interface SettingsData { options: Option[]; analyst: Choice | null; chat: Choice | null; visibility: VisibilityChoice[] }
 
@@ -79,6 +79,33 @@ function ModelPicker({ purpose, choice, data, onChange, others = [] }: {
   </div>;
 }
 
+function VisibilityEstimate({ sources }: { sources: number }) {
+  const [prompts, setPrompts] = useState("20");
+  const [samples, setSamples] = useState("3");
+  const valid = Number(prompts) > 0 && Number(samples) >= 1 && Number(samples) <= 10;
+  const checks = sources * Number(prompts) * Number(samples);
+  return <div className="space-y-2 rounded-md border bg-muted/30 p-3 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span className="font-medium">Estimate for one brand</span>
+      <span aria-live="polite" className="font-semibold tabular-nums">{valid
+        ? `${checks.toLocaleString()} ${checks === 1 ? "check" : "checks"} per run`
+        : "Enter a prompt count and 1–10 samples"}</span>
+    </div>
+    <div className="flex flex-wrap items-center gap-2">
+      <span>{sources} {sources === 1 ? "source" : "sources"}</span> ×
+      <label className="flex items-center gap-2">
+        <Input aria-label="Example active prompts" inputMode="numeric" className="h-8 w-20 px-2" value={prompts}
+          onChange={e => setPrompts(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))} />active prompts
+      </label> ×
+      <label className="flex items-center gap-2">
+        <Input aria-label="Example samples per prompt" inputMode="numeric" className="h-8 w-14 px-2" value={samples}
+          onChange={e => setSamples(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))} />samples per prompt
+      </label>
+    </div>
+    <p className="text-xs text-muted-foreground">These example counts are not saved. Open Run for a brand to see its estimate.</p>
+  </div>;
+}
+
 function SettingsForm({ data, reset, saved }: { data: SettingsData; reset: (saved: boolean) => void; saved: boolean }) {
   const [showSaved, setShowSaved] = useState(saved);
   const qc = useQueryClient();
@@ -91,7 +118,8 @@ function SettingsForm({ data, reset, saved }: { data: SettingsData; reset: (save
   function samplingFor(choice: Choice | null) {
     if (!choice?.model) return;
     const provider = available.find(o => o.id === choice.source);
-    if (!provider?.sampling) return;
+    const model = choice.model.replace(/-[0-9]{4}-[0-9]{2}-[0-9]{2}$/, "");
+    if (!provider?.search_models?.includes(model)) return;
     return data.visibility.find(c => c.source === choice.source && c.model === choice.model)?.sampling ?? provider.sampling;
   }
   const save = useMutation({
@@ -99,10 +127,9 @@ function SettingsForm({ data, reset, saved }: { data: SettingsData; reset: (save
       const selections = visibility.map(({ id, choice }) => {
         const original = samplingFor(choice);
         if (!choice || !original) return choice;
-        const temperature = Number(form.get(`temperature-${id}`));
-        const grounding = original.grounding === undefined ? undefined : form.has(`grounding-${id}`);
-        if (temperature === original.temperature && grounding === original.grounding) return choice;
-        return { ...choice, sampling: { temperature, grounding } };
+        const grounding = form.has(`grounding-${id}`);
+        if (grounding === original.grounding) return choice;
+        return { ...choice, sampling: { grounding } };
       });
       return api.put("/integrations/llm-settings", {
         analyst, chat, visibility: selections,
@@ -126,7 +153,7 @@ function SettingsForm({ data, reset, saved }: { data: SettingsData; reset: (save
         <ModelPicker purpose="Chat" data={data} choice={chat} onChange={setChat} />
       </section>
       <section className="space-y-3 border-t pt-4">
-        <h3 className="text-sm font-medium">Models for AI visibility</h3>
+        <h3 className="text-sm font-medium">AI visibility sources</h3>
         {visibility.map(({ id, choice }, index) => {
           const sampling = samplingFor(choice);
           const provider = available.find(o => o.id === choice?.source);
@@ -135,19 +162,13 @@ function SettingsForm({ data, reset, saved }: { data: SettingsData; reset: (save
               <ModelPicker purpose="Visibility" data={data} choice={choice}
                 others={visibility.flatMap(row => row.id !== id && row.choice ? [row.choice] : [])}
                 onChange={value => setVisibility(prev => prev.map(row => row.id === id ? { id, choice: value } : row))} />
-              {choice && sampling && <div key={JSON.stringify([choice.source, choice.model])}
-                className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-                <label className="flex items-center gap-2">Temperature
-                  <Input type="number" className="w-[4.5rem] px-2" aria-label={`${provider?.label} ${choice.model} temperature`}
-                    name={`temperature-${id}`} min={0} max={2} step="any" required defaultValue={sampling.temperature} />
-                </label>
-                {sampling.grounding !== undefined && <label className="flex items-center gap-2 xl:min-w-[7.25rem]">
-                  <input type="checkbox" name={`grounding-${id}`} defaultChecked={sampling.grounding} />
-                  {provider?.provider === "gemini" ? "Google Search" : "Web search"}
-                </label>}
-              </div>}
+              {choice && sampling && <label key={JSON.stringify([choice.source, choice.model])}
+                className="flex min-h-9 items-center gap-2 text-sm xl:min-w-[7.25rem]">
+                <input type="checkbox" name={`grounding-${id}`} defaultChecked={sampling.grounding} />
+                {provider?.provider === "gemini" ? "Google Search" : "Web search"}
+              </label>}
             </div>
-            <Button type="button" size="icon" variant="ghost" aria-label={`Remove visibility model ${index + 1}`}
+            <Button type="button" size="icon" variant="ghost" aria-label={`Remove visibility source ${index + 1}`}
               onClick={() => setVisibility(prev => prev.filter(row => row.id !== id))}><X className="h-4 w-4" /></Button>
           </div>;
         })}
@@ -155,10 +176,11 @@ function SettingsForm({ data, reset, saved }: { data: SettingsData; reset: (save
           const row = { id: nextRow.current++, choice: null };
           setVisibility(prev => [...prev, row]);
         }}>
-          <Plus className="h-4 w-4" />Add model
+          <Plus className="h-4 w-4" />Add source
         </Button>
         {available.some(o => o.provider === "openrouter") && !available.some(o => o.provider === "perplexity") &&
           <p className="text-xs text-muted-foreground">For Perplexity, choose OpenRouter and select <code>perplexity/sonar</code>.</p>}
+        <VisibilityEstimate sources={visibility.filter(({ choice }) => choice?.model && available.some(o => o.id === choice.source)).length} />
       </section>
       <ErrorBox error={save.error} />
       <div className="flex items-center justify-end gap-2 border-t pt-4">

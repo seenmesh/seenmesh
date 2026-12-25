@@ -14,12 +14,16 @@ DOMAIN_TASKS = {task for task, _, per_domain in DEFAULT_SCHEDULES if per_domain}
 
 
 def estimated_checks(db, brand_id, params=None):
+    return visibility_estimate(db, brand_id, params)["estimated_checks"]
+
+
+def visibility_estimate(db, brand_id, params=None):
     from app.services.providers import list_connections_for
     from app.tasks.geo import can_sample, prefer_surfaces
     params = params or {}
     override = params.get("samples")
-    count = func.count() * override if override else func.sum(PromptDefinition.samples_per_run)
-    stmt = select(count).select_from(PromptDefinition).where(
+    repeats = PromptDefinition.samples_per_run
+    stmt = select(func.count(), func.sum(repeats), func.min(repeats), func.max(repeats)).where(
         PromptDefinition.brand_id == brand_id, PromptDefinition.is_active.is_(True))
     if params.get("prompt_ids"):
         try:
@@ -27,14 +31,18 @@ def estimated_checks(db, brand_id, params=None):
         except ValueError:
             raise BudgetExceeded("Select valid prompts to run.") from None
         stmt = stmt.where(PromptDefinition.id.in_(ids))
-    samples = db.scalar(stmt) or 0
+    prompts, samples, low, high = db.execute(stmt).one()
+    if override:
+        samples, low, high = prompts * override, override, override
     wanted = params.get("provider_keys")
     available = [conn for conn in list_connections_for(db, brand_id, "ai")
                  if can_sample(conn) and conn.visibility_models != []
                  and (not wanted or conn.provider_key in wanted)]
-    connections, _ = prefer_surfaces(available, keep_all=bool(wanted))
-    return int(samples) * sum(len(conn.visibility_models) if conn.visibility_models is not None else 1
-                              for conn in connections)
+    connections, _ = prefer_surfaces(available, keep_all=bool(wanted) or bool(params.get("include_superseded")))
+    sources = sum(len(c.visibility_models) if c.visibility_models is not None else 1 for c in connections)
+    return {"estimated_checks": int(samples or 0) * sources, "source_count": sources,
+            "active_prompts": prompts, "prompt_samples": int(samples or 0),
+            "samples_per_prompt": low if low == high else None}
 
 
 def validate_target(db, brand_id, task_type, params):
