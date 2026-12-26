@@ -50,9 +50,23 @@ Set a personal time zone under **Profile** or use the device default. This chang
 
 ## Find a Growth Plan task by code
 
-Use the **Code** column or search by title or code. For example, **10003** always means **Check your customer journey end to end**. A built-in task keeps its code across brands, even when it only applies to some of them. A fix affecting several websites can appear once per website with the same code. Each task has its own link, status and activity.
+Use the **Code** column or search by title, code or category prefix. Search for **3xx** to list website tasks. **203** always means **Check your customer journey end to end**. A built-in task keeps its code across brands, even when it only applies to some of them. A fix affecting several websites can appear once per website with the same code. Each task has its own link, status and activity.
 
-Codes from **90000** are specific to a brand and cover custom tasks, including one-off AI recommendations. Deleting a task leaves its code in activity history. Open **How to do it** for the full instructions and supporting evidence.
+| Range | Category |
+| --- | --- |
+| 100–199 | Setup |
+| 200–299 | Business |
+| 300–399 | Website |
+| 400–499 | Backlinks & listings |
+| 500–599 | Social & community |
+| 600–699 | Content & SEO |
+| 700–799 | AI visibility |
+| 800–899 | Analytics & growth |
+| 900–999 | Custom |
+
+Choose a category by the action you need to take. Connecting analytics is **103** (Setup), while diagnosing missing conversion events is **803** (Analytics & growth). Fixing a broken link is **309** (Website), while writing a missing page title is **601** (Content & SEO). Claiming a directory listing is **401** (Backlinks & listings), while responding to a mention is **503** (Social & community).
+
+Custom tasks share a code by type. **900** is manual, **901** is a one-off AI recommendation, **902** is an imported action and **999** is other. Deleting a task leaves its code in activity history. Open **How to do it** for the full instructions and supporting evidence.
 
 ## Re-check a Growth Plan task
 

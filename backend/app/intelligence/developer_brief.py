@@ -162,7 +162,7 @@ def _done_when(item: PlanItem) -> str:
 def render_task(item: PlanItem, n: int, pages: list[dict[str, Any]] | None = None) -> str:
     sugg = item.suggestions or {}
     pages = pages if pages is not None else (sugg.get("pages") if isinstance(sugg.get("pages"), list) else [])
-    code = plan_code(item.key, item.seq)
+    code = plan_code(item.key)
     label = f"Seenmesh task code {code}" if code is not None else "Seenmesh task"
     L = [f"### {n}. {item.title}", "",
          f"- {label} · status: {item.status.replace('_', ' ')} · impact {round(item.impact)}/100 · effort {item.effort}/5 · category: {item.category}", ""]

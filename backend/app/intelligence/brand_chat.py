@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.adapters.base import ProviderError
 from app.intelligence.analyst import ANALYST_PROVIDERS, pick_analyst_connection
-from app.intelligence.plan_catalog import CUSTOM_START, DOMAIN_FIX, TASKS, plan_code
+from app.intelligence.plan_catalog import CUSTOM_CODES, DOMAIN_FIX, OTHER_CODE, TASKS, plan_code
 from app.intelligence.tools import TOOL_SPECS, ToolRunner
 from app.models.provider import SystemProvider
 from app.models import AnalyticsEvent, Brand, BrandMention, Domain, Keyword, PlanItem
@@ -38,7 +38,7 @@ CHAT_TOOLS = [spec for spec in TOOL_SPECS if spec["name"] in REPORTS] + [{
     "parameters": {"type": "object", "properties": {"month": {"type": "string", "description": "Optional YYYY-MM"}}},
 }, {
     "name": "search_brand_records",
-    "description": "Find specific plan items (including completed items), keywords, or mentions by phrase. For a plan task code, pass its digits.",
+    "description": "Find specific plan items (including completed items), keywords, or mentions by phrase. Use a task code such as 203 or a category such as 3xx.",
     "parameters": {"type": "object", "required": ["collection", "phrase"], "properties": {
         "collection": {"type": "string", "enum": ["plan", "keywords", "mentions"]},
         "phrase": {"type": "string"}}},
@@ -112,11 +112,14 @@ class ChatReports(ToolRunner):
         if collection == "plan":
             code = case({key: value[0] for key, value in TASKS.items()},
                         value=func.regexp_replace(PlanItem.key, DOMAIN_FIX, "fix:"),
-                        else_=PlanItem.seq + CUSTOM_START - 1)
+                        else_=case(CUSTOM_CODES, value=func.split_part(PlanItem.key, ":", 1), else_=OTHER_CODE))
             query = select(code.label("code"), PlanItem.title, PlanItem.why, PlanItem.status, PlanItem.priority,
                            PlanItem.steps).where(PlanItem.brand_id == self.brand.id)
-            number = phrase.lstrip("#")
-            if number.isascii() and number.isdigit() and len(number) <= 9:
+            number = phrase.lstrip("#").lower()
+            if len(number) == 3 and number[0] in "123456789" and number[1:] == "xx":
+                start = int(number[0]) * 100
+                query = query.where(code.between(start, start + 99))
+            elif number.isascii() and number.isdigit() and len(number) <= 9:
                 query = query.where(code == int(number))
             else:
                 query = query.where(or_(PlanItem.title.icontains(phrase, autoescape=True),
@@ -142,7 +145,7 @@ class ChatReports(ToolRunner):
         items = self.db.scalars(select(PlanItem).where(PlanItem.brand_id == self.brand.id,
             PlanItem.status.in_(("todo", "in_progress")), PlanItem.resolved_at.is_(None))
             .order_by(case((due, 0), else_=1), PlanItem.priority.desc(), PlanItem.seq).limit(25))
-        return {"open_items": [{"code": plan_code(i.key, i.seq), "title": i.title, "status": i.status, "priority": i.priority,
+        return {"open_items": [{"code": plan_code(i.key), "title": i.title, "status": i.status, "priority": i.priority,
                 "due_date": i.due_date, "next_due_at": i.next_due_at, "why": i.why, "first_steps": i.steps[:2]} for i in items]}
 
     def read(self, name, args):

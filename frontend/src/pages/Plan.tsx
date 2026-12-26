@@ -80,20 +80,23 @@ function refreshPlan(qc: QueryClient, pid: string) {
 }
 
 const CATEGORY_LABEL: Record<string, string> = {
-  website: "Website", content: "Content", video: "Video", community: "Community", backlinks: "Backlinks & mentions",
-  conversion: "Turn visitors into customers", competitors: "Competitors", ai_visibility: "AI assistants", brand: "Brand",
-  business: "Business basics", setup: "Start here", strategy: "Growth initiatives", general: "General",
+  1: "Setup", 2: "Business", 3: "Website", 4: "Backlinks & listings", 5: "Social & community",
+  6: "Content & SEO", 7: "AI visibility", 8: "Analytics & growth", 9: "Custom",
 };
 const FREQUENCY_LABEL = { once: "One-time", daily: "Every day", weekly: "Every week", monthly: "Every month" };
 const frequencyKey = (item: PlanItem) => FREQUENCY_LABEL[item.cadence] ? item.cadence : "once";
 const frequencyLabel = (item: PlanItem) => FREQUENCY_LABEL[frequencyKey(item)];
 function categoryKey(item: PlanItem) {
-  if (item.section === "setup" || item.section === "strategy" || item.section === "business") return item.section;
-  return item.category || "general";
+  return item.code == null ? "" : String(Math.floor(item.code / 100));
 }
 function categoryLabel(item: PlanItem) {
-  const key = categoryKey(item);
-  return CATEGORY_LABEL[key] ?? key;
+  return CATEGORY_LABEL[categoryKey(item)] ?? "—";
+}
+function matchesTask(item: PlanItem, query: string) {
+  const search = query.trim().toLowerCase();
+  if (!search || item.title.toLowerCase().includes(search)) return true;
+  const code = search.replace(/^#/, "");
+  return code === String(item.code) || code === categoryKey(item) + "xx";
 }
 const TASK_STATUS: Record<string, { label: string; variant: "muted" | "info" | "success" }> = {
   todo: { label: "To do", variant: "muted" },
@@ -287,7 +290,7 @@ export function PlanPage() {
   const selectedItem = all.find(i => i.id === selectedId);
   const isOpen = (i: PlanItem) => i.section === "routine" ? i.status !== "skipped" : (i.status === "todo" || i.status === "in_progress");
   const isDone = (i: PlanItem) => i.section === "routine" ? (i.completions?.length ?? 0) > 0 : i.status === "done";
-  const categories = Array.from(new Set(all.map(categoryKey)));
+  const categories = Array.from(new Set(all.map(categoryKey).filter(Boolean))).sort();
   const passes = (i: PlanItem) => {
     if (mode && resultMode(i) !== mode) return false;
     const cadence = frequencyKey(i);
@@ -296,7 +299,7 @@ export function PlanPage() {
     if (mineOnly && (!me?.id || i.assignee_id !== me.id)) return false;
     if (statusF === "open" && !isOpen(i)) return false;
     if (statusF === "done" && !isDone(i)) return false;
-    if (q.trim() && !i.title.toLowerCase().includes(q.trim().toLowerCase()) && String(i.code) !== q.trim().replace(/^#/, "")) return false;
+    if (!matchesTask(i, q)) return false;
     return true;
   };
   const filtered = extraFilters.apply(all.filter(passes), {
@@ -366,7 +369,7 @@ export function PlanPage() {
             <TH>Category <HeaderFilter column="Category" active={!!category} onClear={() => setCategory("")}>
               <Select aria-label="Category" value={category} onChange={e => setCategory(e.target.value)}>
                 <option value="">All</option>
-                {categories.map(c => <option key={c} value={c}>{CATEGORY_LABEL[c] ?? c}</option>)}
+                {categories.map(c => <option key={c} value={c}>{c}xx · {CATEGORY_LABEL[c]}</option>)}
               </Select>
             </HeaderFilter></TH>
             <TH>Status <HeaderFilter column="Status" active={statusF !== "all"} onClear={() => setStatusF("all")}>
