@@ -1,3 +1,4 @@
+import { fmtDate as periodDate } from "@/lib/time";
 import { creditAmount, creditWarning, useAccountUsage, usageLabels, remaining, type AccountUsage, type CreditActivity, type Meter } from "@/hooks/useAccountUsage";
 import { ErrorBox, Loading } from "@/components/ui/misc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -82,7 +83,6 @@ export function AccountUsageCard() {
   if (isLoading) return <Loading />;
   if (!data) return <ErrorBox error={error} />;
   const { limits } = data;
-  const periodDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
   return <Card>
     <CardHeader>
       <CardTitle>{limits.credits != null ? "Credit balance" : "Account usage"}</CardTitle>

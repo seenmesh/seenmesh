@@ -1,18 +1,32 @@
-import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAppStore } from "@/store/app";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, PasswordInput } from "@/components/ui/input";
+import { Field, PasswordInput, Select } from "@/components/ui/input";
 import { EmptyState, ErrorBox, Loading, PageHeader } from "@/components/ui/misc";
+import { hostedDashboard } from "@/lib/workspace";
+import { fmtDay } from "@/lib/time";
 import { TimeAgo } from "@/components/ui/time";
 
-interface Me { google_link_required?: boolean; id: string; email: string; name: string | null; role: string; is_active: boolean; last_login_at: string | null; must_change_password: boolean; created_at: string }
+interface Me { timezone?: string | null; google_link_required?: boolean; id: string; email: string; name: string | null; role: string; is_active: boolean; last_login_at: string | null; must_change_password: boolean; created_at: string }
+
+export function useProfile() {
+  const user = useAppStore(s => s.user);
+  const profile = useQuery({ queryKey: ["me", user?.id], queryFn: () => api.get<Me>("/auth/me"), enabled: !!user && !hostedDashboard });
+  useEffect(() => {
+    const current = useAppStore.getState().user;
+    if (current && profile.data?.id === current.id && current.timezone !== profile.data.timezone) {
+      useAppStore.getState().setUser({ ...current, timezone: profile.data.timezone });
+    }
+  }, [profile.data]);
+  return profile;
+}
 
 export function ProfilePage() {
   const user = useAppStore((s) => s.user);
-  const { data: me, isLoading, error } = useQuery({ queryKey: ["me", user?.id], queryFn: () => api.get<Me>("/auth/me"), enabled: !!user });
+  const { data: me, isLoading, error } = useProfile();
   if (!user) return <div><PageHeader title="Profile" /><EmptyState title="System access">Sign in with a personal account to manage your profile and password.</EmptyState></div>;
   if (isLoading) return <Loading />;
   if (error) return <ErrorBox error={error} />;
@@ -22,6 +36,7 @@ export function ProfilePage() {
       <PageHeader title="Profile" />
       <div className="grid max-w-4xl gap-4">
         <RegistrationCard me={me} />
+        <TimeZoneCard saved={me.timezone ?? null} />
         {me.google_link_required && <LinkGoogle />}
         <PasswordCard />
       </div>
@@ -57,7 +72,7 @@ export function RegistrationCard({ me }: { me: Pick<Me, "name" | "email" | "is_a
           <dt className="text-muted-foreground">Last signed in</dt>
           <dd><TimeAgo value={me.last_login_at} fallback="never" /></dd>
           <dt className="text-muted-foreground">Registered</dt>
-          <dd><time dateTime={me.created_at}>{new Date(me.created_at).toLocaleDateString()}</time></dd>
+          <dd><time dateTime={me.created_at}>{fmtDay(me.created_at)}</time></dd>
         </dl>
       </CardContent>
     </Card>
@@ -94,4 +109,53 @@ function PasswordCard() {
       </CardContent>
     </Card>
   );
+}
+
+export function TimeZoneCard({ saved, csrf }: { saved: string | null; csrf?: string }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const zone = draft ?? saved ?? "";
+  const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const options = Array.from(new Set(["UTC", device, ...(saved ? [saved] : []),
+    ...(Intl.supportedValuesOf?.("timeZone") ?? [])])).sort();
+  const client = useQueryClient();
+  const save = useMutation({
+    mutationFn: () => api.patch<Me>("/auth/me", { timezone: zone || null }),
+    onSuccess: me => {
+      client.setQueryData(["me", me.id], me);
+      setDraft(null);
+    },
+  });
+  const changed = zone !== (saved ?? "");
+  const success = !changed && (save.isSuccess || (csrf && new URLSearchParams(location.search).get("timezone") === "saved"));
+  let preview: string;
+  try {
+    preview = new Date().toLocaleString(undefined, { dateStyle: "medium", timeStyle: "long", timeZone: zone || undefined });
+  } catch {
+    preview = "This device cannot display the saved zone. Choose another time zone.";
+  }
+  return <Card>
+    <CardHeader><CardTitle>Time zone</CardTitle></CardHeader>
+    <CardContent>
+      <form className="space-y-3" method="post" action="/profile" onSubmit={event => {
+        if (!csrf) {
+          event.preventDefault();
+          if (changed && !save.isPending) save.mutate();
+        }
+      }}>
+        {csrf && <><input type="hidden" name="csrfmiddlewaretoken" value={csrf} /><input type="hidden" name="action" value="timezone" /></>}
+        <div className="flex flex-wrap items-center gap-3">
+          <Select name="timezone" aria-label="Time zone" className="max-w-sm" value={zone} disabled={save.isPending}
+            onChange={event => { setDraft(event.target.value); save.reset(); }}>
+            <option value="">Use device time zone ({device})</option>
+            {options.map(name => <option key={name} value={name}>{name.replaceAll("_", " ")}</option>)}
+          </Select>
+          <Button type="submit" disabled={!changed || save.isPending}>{save.isPending ? "Saving…" : "Save time zone"}</Button>
+          {success && <span role="status" className="text-sm text-muted-foreground">Time zone saved.</span>}
+        </div>
+        <div className="text-sm" aria-live="polite">{preview}</div>
+        <div className="text-xs text-muted-foreground">Applies across your accounts. Existing jobs keep their scheduled times.</div>
+        <ErrorBox error={save.error} />
+      </form>
+    </CardContent>
+  </Card>;
 }

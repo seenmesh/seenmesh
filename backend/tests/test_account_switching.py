@@ -47,6 +47,15 @@ def test_account_selection_memberships_and_connections():
     result = client.post("/users", headers=owner_headers, json={"email": guest.email, "role": "viewer",
                                                         "brand_ids": [str(shared.id)]})
     assert result.status_code == 201, result.text
+    assert "timezone" not in result.json()
+    assert client.get("/auth/me").json()["timezone"] is None
+    assert client.patch("/auth/me", json={"timezone": "Asia/Dubai"}).json()["timezone"] == "Asia/Dubai"
+    assert client.get("/auth/me", headers=shared_headers).json()["timezone"] == "Asia/Dubai"
+    assert client.get("/auth/me", headers=owner_headers).json()["timezone"] is None
+    for invalid in ("Not/AZone", "../UTC", "localtime"):
+        assert client.patch("/auth/me", json={"timezone": invalid}).status_code == 422
+    assert client.get("/auth/me").json()["timezone"] == "Asia/Dubai"
+    assert client.patch("/auth/me", json={"timezone": None}).json()["timezone"] is None
     assert client.patch("/account", headers=shared_headers, json={"display_name": "Denied"}).status_code == 403
     options = client.get("/auth/accounts").json()
     assert [(a["is_own"], a["role"]) for a in options] == [(True, "admin"), (False, "member")]

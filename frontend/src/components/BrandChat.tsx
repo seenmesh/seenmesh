@@ -1,3 +1,4 @@
+import { fmtDateTime } from "@/lib/time";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowUp, History, SquarePen, MessageCircle, PanelRightClose, Trash2 } from "lucide-react";
@@ -213,7 +214,7 @@ export function BrandChat({ brand, trigger, pageContent, size, compact }: {
       {history.map(chat => <div key={chat.id} className="flex items-center border-b py-1">
         <button disabled={busy} onClick={() => openChat(chat.id)} className="min-w-0 flex-1 rounded px-2 py-2 text-left hover:bg-accent">
           <span className="block truncate text-sm">{chat.title}</span>
-          <time className="text-xs text-muted-foreground" dateTime={chat.updated_at}>{new Date(chat.updated_at).toLocaleString()}</time>
+          <time className="text-xs text-muted-foreground" dateTime={chat.updated_at}>{fmtDateTime(chat.updated_at)}</time>
         </button>
         <Button size="icon" variant="ghost" disabled={busy} aria-label={`Delete ${chat.title}`} onClick={() => removeChat(chat)}>
           <Trash2 className="h-4 w-4" />

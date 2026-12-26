@@ -1,6 +1,7 @@
 import React from "react";
 import { createPortal } from "react-dom";
-import { RegistrationCard } from "./pages/Profile";
+import { setDisplayTimeZone } from "./lib/time";
+import { RegistrationCard, TimeZoneCard } from "./pages/Profile";
 import { NotificationsPage } from "./pages/Notifications";
 import ReactDOM from "react-dom/client";
 import { trackPage } from "./lib/analytics";
@@ -23,9 +24,11 @@ function PersonalPage() {
   const details = registration?.dataset;
   return <AppShell entry>
     <div ref={node => { if (node && cloudPage) node.appendChild(cloudPage); }} />
-    {registration && details && createPortal(<RegistrationCard me={{ name: details.name || null,
+    {registration && details && createPortal(<><RegistrationCard me={{ name: details.name || null,
       email: details.email || "", created_at: details.created || "", last_login_at: details.login || null,
-      is_active: true }} />, registration)}
+      is_active: true }} />
+      <TimeZoneCard saved={cloudPage?.dataset.timezone || null} csrf={details.csrf} />
+    </>, registration)}
   </AppShell>;
 }
 
@@ -64,7 +67,15 @@ async function start() {
     if (store.token !== marker || store.user?.id !== user.id) store.setToken(marker);
     store.setUser(user);
   }
-  if (cloudPage) cloudPage.remove();
+  if (cloudPage) {
+    setDisplayTimeZone(cloudPage.dataset.timezone);
+    cloudPage.remove();
+  } else {
+    setDisplayTimeZone(useAppStore.getState().user?.timezone);
+    useAppStore.subscribe((state, prev) => {
+      if (state.user?.timezone !== prev.user?.timezone) setDisplayTimeZone(state.user?.timezone);
+    });
+  }
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode><SessionApp /></React.StrictMode>,
   );

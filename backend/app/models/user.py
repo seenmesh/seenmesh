@@ -35,6 +35,7 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         default=lambda context: context.get_current_parameters().get("name"))
     email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False, index=True)
     name: Mapped[str | None] = mapped_column(String(200))
+    timezone: Mapped[str | None] = mapped_column(String(64))
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     # Google account subject id, pinned on first "Sign in with Google" so the account cannot be hijacked by email reuse.
     google_sub: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)

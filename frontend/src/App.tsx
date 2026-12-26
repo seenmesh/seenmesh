@@ -24,7 +24,7 @@ import { accountPages } from "@/edition";
 import { AccountPage } from "@/pages/Account";
 import { SystemSettingsPage } from "@/pages/SystemSettings";
 import { NotificationsPage } from "@/pages/Notifications";
-import { ProfilePage } from "@/pages/Profile";
+import { ProfilePage, useProfile } from "@/pages/Profile";
 import { recentlyDeletedPath, useBrandPath, useBrands } from "@/hooks/useBrand";
 import { useBrandAccess } from "@/hooks/useBrandAccess";
 import { EmptyState, Loading } from "@/components/ui/misc";
@@ -82,6 +82,7 @@ export default function App() {
 }
 
 function Gate() {
+  useProfile();
   const { data: accounts, isLoading: loadingAccounts } = useAccounts();
   const selected = useAppStore(s => s.accountId);
   const previous = useAppStore(s => s.user && s.preferredAccounts[s.user.id]);

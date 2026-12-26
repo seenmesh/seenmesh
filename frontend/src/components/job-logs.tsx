@@ -1,3 +1,4 @@
+import { fmtClock } from "@/lib/time";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Copy } from "lucide-react";
@@ -8,7 +9,7 @@ import { Button } from "@/components/ui/button";
 export function JobLogs({ jobId }: { jobId: string }) {
   const { data } = useQuery({ queryKey: ["job-logs", jobId], queryFn: () => api.get<JobLog[]>(`/jobs/${jobId}/logs`), refetchInterval: 3000 });
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
-  const logText = (data ?? []).map((l) => `${new Date(l.ts).toLocaleTimeString()} [${l.level}] ${l.message}`).join("\n");
+  const logText = (data ?? []).map((l) => `${fmtClock(l.ts)} [${l.level}] ${l.message}`).join("\n");
   const copyLogs = async () => {
     try {
       await navigator.clipboard.writeText(logText);

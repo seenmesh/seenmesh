@@ -14,7 +14,8 @@ from app.adapters.google_auth import (
     build_auth_url,
     exchange_login_code,
 )
-from app.api.routes.auth import _user_out
+from app.api.routes.auth import profile_out
+from app.schemas.auth import profile_timezone
 from app.core import turnstile
 from app.core.config import get_settings
 from app.core.db import get_db
@@ -135,7 +136,7 @@ def account_context(request: Request, user=Depends(signed_in), private=Depends(d
     # The restricted product connection must see a newly provisioned default account.
     private.commit()
     principal = directory_principal(request, db, row, user)
-    return {"account_id": row["id"], "user": _user_out(principal.user, principal.account_role)}
+    return {"account_id": row["id"], "user": profile_out(principal)}
 
 
 @router.post("/api/auth/cloud/select")
@@ -143,7 +144,7 @@ def select_account(
     principal=Depends(hosted_principal), user=Depends(signed_in), db=Depends(database)
 ):
     remember(db, user["id"], principal.account_id)
-    return _user_out(principal.user, principal.account_role)
+    return profile_out(principal)
 
 
 @router.get("/signup")
@@ -481,6 +482,7 @@ def save_profile(
     action: str = Form(),
     csrfmiddlewaretoken: str = Form(),
     name: str = Form("", alias="full_name"),
+    timezone: str = Form(""),
     old_password: str = Form(""),
     new_password1: str = Form(""),
     new_password2: str = Form(""),
@@ -488,6 +490,13 @@ def save_profile(
     db=Depends(database),
 ):
     check_form(request, csrfmiddlewaretoken)
+    if action == "timezone":
+        try:
+            zone = profile_timezone(timezone)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        db.execute("UPDATE auth_user SET timezone=%s WHERE id=%s", (zone, user["id"]))
+        return redirect(PROFILE + "?timezone=saved")
     if action == "full_name":
         db.execute("UPDATE auth_user SET first_name=%s,last_name='' WHERE id=%s", (full_name(name), user["id"]))
         return redirect(PROFILE)

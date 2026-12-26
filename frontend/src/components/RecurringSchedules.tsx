@@ -1,8 +1,8 @@
+import { displayTimeZone, fmtDateTime, fmtRelative } from "@/lib/time";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { useColumnFilters } from "@/components/ui/header-filter";
-import { fmtRelative } from "@/lib/time";
 import { RowSelection, SelectAllRows, SelectRow } from "@/components/ui/row-selection";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Domain } from "@/lib/api";
@@ -40,7 +40,7 @@ const spans = { day: 1440, week: 10080, month: 43200 };
 const periods = Object.keys(spans) as Period[];
 const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const allDays = days.map((_, index) => index);
-const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
 
 function weekdayRepeat(selected: number[], zone: string): Repeat {
   return { repeat_period: "week", repeat_count: selected.length, weekdays: selected, repeat_timezone: zone };
@@ -103,7 +103,7 @@ export function useScheduleControls(enabled = true) {
   const setSchedule = useMutation({
     mutationFn: ({ row, interval, repeat }: { row: ScheduleRow; interval: number; repeat?: Repeat }) => {
       if (!row.schedule && interval === 0) return Promise.resolve();
-      const zone = row.schedule?.repeat_timezone || localZone();
+      const zone = row.schedule?.repeat_timezone || displayTimeZone();
       const preset = interval === 1440 ? weekdayRepeat(allDays, zone)
         : interval === 10080 ? weekdayRepeat([0], zone) : undefined;
       const payload = {
@@ -150,7 +150,7 @@ function FrequencyEditor({ row, controls, close, checks }: {
   const schedule = row.schedule;
   const minutes = schedule?.interval_minutes ?? 10080;
   const choices = FREQUENCIES.filter(f => f.value > 0 && allowed(row, f.value));
-  const zone = schedule?.repeat_timezone || localZone();
+  const zone = schedule?.repeat_timezone || displayTimeZone();
   const [selected, setSelected] = useState(schedule?.weekdays ?? (minutes === 1440 ? allDays : [0]));
   const canPickDays = limits ? limits.week > 0 : allowed(row, 10080) || allowed(row, 1440);
   const canUseCount = !!limits || choices.some(f => ![10080, 1440].includes(f.value));
@@ -204,6 +204,8 @@ function FrequencyEditor({ row, controls, close, checks }: {
       {!valid && selected.length > 0 && <p className="mt-2 text-xs text-destructive">This selection exceeds the available schedule options.</p>}
       <p className="mt-3 text-xs text-muted-foreground">{schedule?.next_run_at
         ? new Date(schedule.next_run_at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", timeZone: zone }) + " · " : ""}{zone}</p>
+      {schedule?.is_enabled && schedule.next_run_at && zone !== displayTimeZone() &&
+        <p className="mt-1 text-xs text-muted-foreground">Next run in your time zone · {fmtDateTime(schedule.next_run_at)} ({displayTimeZone()})</p>}
     </fieldset> : limits ? <>
       <div className="flex items-end gap-3">
         <label className="w-24 text-sm font-medium">Runs

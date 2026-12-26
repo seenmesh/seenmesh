@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS hosted_google_flow (
 
 -- Keep historical usernames and IDs, but never use a display name as a login key.
 CREATE UNIQUE INDEX IF NOT EXISTS auth_user_login_email ON auth_user(lower(email)) WHERE email <> '';
+ALTER TABLE auth_user ADD COLUMN IF NOT EXISTS timezone varchar(64);
 ALTER TABLE auth_user ADD COLUMN IF NOT EXISTS verified_email varchar(254);
 CREATE TABLE IF NOT EXISTS hosted_email_challenge (
  browser_digest char(64) PRIMARY KEY, code_digest char(64) NOT NULL,

@@ -24,7 +24,7 @@ from app.core.security import hash_password, hash_token, needs_rehash, new_sessi
 from app.models import Organization, GoogleLoginState, Brand, BrandMember, User, UserSession
 from app.models.account import AccountMembership, INITIAL_ACCOUNT
 from app.models.user import MEMBER_ROLES, ROLES, USER_ROLES, split_role, unified_role
-from app.schemas.auth import (AccountSettings, LoginChallenge, LoginIn, MemberIn, MemberOut, PasswordChange, ProfileUpdate, RoleIn, SessionOut, SignupIn,
+from app.schemas.auth import (AccountSettings, LoginChallenge, LoginIn, MemberIn, MemberOut, PasswordChange, ProfileOut, ProfileUpdate, RoleIn, SessionOut, SignupIn,
                               UserCreate, UserOut, UserUpdate)
 
 router = APIRouter(tags=["auth"])
@@ -44,7 +44,7 @@ def _issue_session(db: Session, user: User, request: Request) -> SessionOut:
     db.execute(delete(UserSession).where(UserSession.expires_at < datetime.now(UTC)))
     db.commit()
     db.refresh(user)
-    return SessionOut(token=token, expires_at=expires, user=_user_out(user, "admin", owner=True))
+    return SessionOut(token=token, expires_at=expires, user=ProfileOut(**_user_out(user, "admin", owner=True).model_dump(), timezone=user.timezone))
 
 
 def _check_login(request: Request, token: str):
@@ -318,11 +318,17 @@ def update_account_settings(body: AccountSettings, db: Session = Depends(get_db)
     return body
 
 
-@router.get("/auth/me", response_model=UserOut)
+def profile_out(principal: Principal) -> ProfileOut:
+    user = principal.user
+    timezone = principal.directory_timezone if get_settings().shared_cloud else user.timezone
+    return ProfileOut(**_user_out(user, principal.account_role or "admin").model_dump(), timezone=timezone)
+
+
+@router.get("/auth/me", response_model=ProfileOut)
 def me(principal: Principal = Depends(get_principal)):
     if principal.user is None:
         raise HTTPException(400, "Signed in with the system token, which is not a user account")
-    return _user_out(principal.user, principal.account_role or "admin")
+    return profile_out(principal)
 
 
 @identity_router.post("/auth/cloud/select", response_model=UserOut)
@@ -333,7 +339,7 @@ def select_cloud_workspace(request: Request, principal: Principal = Depends(get_
     return _user_out(principal.user, principal.account_role)
 
 
-@router.patch("/auth/me", response_model=UserOut)
+@router.patch("/auth/me", response_model=ProfileOut)
 def update_me(body: ProfileUpdate, db: Session = Depends(get_db), principal: Principal = Depends(get_principal)):
     """Self-service profile edit. Changing role, email or active status still requires an administrator."""
     if get_settings().shared_cloud:
@@ -343,9 +349,11 @@ def update_me(body: ProfileUpdate, db: Session = Depends(get_db), principal: Pri
     data = body.model_dump(exclude_unset=True)
     if "name" in data:
         principal.user.name = (data["name"] or "").strip() or None
+    if "timezone" in data:
+        principal.user.timezone = data["timezone"]
     db.commit()
     db.refresh(principal.user)
-    return _user_out(principal.user, principal.account_role or "admin")
+    return profile_out(principal)
 
 
 @router.post("/auth/password", status_code=204)

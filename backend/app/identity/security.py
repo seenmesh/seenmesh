@@ -34,7 +34,7 @@ SESSION = "__Host-brandup-session"
 BROWSER = "__Host-brandup-browser"
 ORIGIN = get_settings().public_base_url.rstrip("/")
 limiter = RateLimiter(12)
-USER_COLUMNS = "u.id,COALESCE(NULLIF(trim(concat_ws(' ',u.first_name,u.last_name)),''),u.username) AS full_name,u.email,u.password,u.is_active,u.is_staff,u.is_superuser,u.date_joined,u.last_login"
+USER_COLUMNS = "u.id,COALESCE(NULLIF(trim(concat_ws(' ',u.first_name,u.last_name)),''),u.username) AS full_name,u.email,u.password,u.is_active,u.is_staff,u.is_superuser,u.date_joined,u.last_login,u.timezone"
 PASSWORD_ITERATIONS = 1_000_000
 BROWSER_SESSION_DAYS = 14
 BROWSER_SESSION_SECONDS = BROWSER_SESSION_DAYS * 86400
@@ -101,7 +101,7 @@ def check_origin(request: Request):
 
 
 def directory_principal(request, db, row, user):
-    return resolve_cloud_user(
+    principal = resolve_cloud_user(
         request,
         db,
         row["id"],
@@ -112,6 +112,8 @@ def directory_principal(request, db, row, user):
         },
         user_id=workspace_user_id(row["id"], user["id"]),
     )
+    principal.directory_timezone = user.get("timezone")
+    return principal
 
 
 def hosted_principal(

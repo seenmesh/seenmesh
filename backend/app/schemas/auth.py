@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.schemas.common import ORMModel
 
@@ -36,10 +37,14 @@ class UserOut(ORMModel):
     created_at: datetime
 
 
+class ProfileOut(UserOut):
+    timezone: str | None = None
+
+
 class SessionOut(BaseModel):
     token: str
     expires_at: datetime
-    user: UserOut
+    user: ProfileOut
 
 
 class BrandAssignment(BaseModel):
@@ -72,9 +77,24 @@ class AccountSettings(BaseModel):
     display_name: str = Field(min_length=1, max_length=200)
 
 
+def profile_timezone(value: str | None) -> str | None:
+    if not value:
+        return None
+    if len(value) > 64 or value.startswith(("posix/", "right/")) or value in ("localtime", "posixrules"):
+        raise ValueError("Choose a valid time zone.")
+    try:
+        ZoneInfo(value)
+    except (ValueError, ZoneInfoNotFoundError) as exc:
+        raise ValueError("Choose a valid time zone.") from exc
+    return value
+
+
 class ProfileUpdate(BaseModel):
     """What a signed-in person may change about their own account. Role and status are deliberately absent."""
     name: str | None = Field(default=None, max_length=200)
+    timezone: str | None = None
+
+    _validate_timezone = field_validator("timezone")(profile_timezone)
 
 
 class PasswordChange(BaseModel):

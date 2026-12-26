@@ -2,7 +2,7 @@ import { accountStoreKey, hostedDashboard, organizationId } from "../lib/workspa
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export interface CurrentUser { id: string; email: string; name: string | null; role: string; must_change_password: boolean }
+export interface CurrentUser { timezone?: string | null; id: string; email: string; name: string | null; role: string; must_change_password: boolean }
 export type PanelKey = "sidebar" | "chat" | "drawer";
 
 interface AppState {

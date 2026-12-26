@@ -26,6 +26,7 @@ class Principal:
 
     account_id: uuid.UUID | None = None
     account_role: str | None = None
+    directory_timezone: str | None = None
 
     @property
     def is_admin(self) -> bool:

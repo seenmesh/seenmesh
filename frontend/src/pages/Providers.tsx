@@ -1,3 +1,4 @@
+import { fmtDateTime } from "@/lib/time";
 import { hostedDashboard } from "@/lib/workspace";
 import { ProviderLabel } from "@/components/ProviderLabel";
 import { BugPlay, CircleCheck, CircleMinus, LoaderCircle, Settings } from "lucide-react";
@@ -239,7 +240,7 @@ function CredentialCheck({ group, check, tests }: {
   const pending = state === "pending";
   const label = `${group.paired ? "Pair" : "Key"} ${check.position}`;
   const name = `${group.name} ${label}`;
-  const timing = check.checked_at && `Last tested ${new Date(check.checked_at).toLocaleString()} · ${check.elapsed_ms} ms`;
+  const timing = check.checked_at && `Last tested ${fmtDateTime(check.checked_at)} · ${check.elapsed_ms} ms`;
   const result = checkLabels[check.status] + (check.http_status ? ` · HTTP ${check.http_status}` : "");
   const color = pending ? "text-muted-foreground"
     : state === "error" || check.status === "failed" ? "text-destructive"

@@ -2549,3 +2549,37 @@ test("editors see frequencies without requesting owner schedule details", async 
   await expect(dialog.getByRole("combobox")).toHaveCount(0);
   expect(requests.some(r => r.path.endsWith("/schedules"))).toBe(false);
 });
+
+test.describe("personal time zone", () => {
+  test.use({ timezoneId: "America/Los_Angeles", locale: "en-US" });
+
+  test("profile changes format instants across reloads and can revert to the device zone", async ({ page }, testInfo) => {
+    await mockApp(page);
+    let timezone: string | null = null;
+    await page.route("**/api/auth/me", route => {
+      if (route.request().method() === "PATCH") timezone = route.request().postDataJSON().timezone;
+      return route.fulfill({ json: { ...admin, timezone, last_login_at: "2026-01-01T00:00:00Z" } });
+    });
+    await page.goto("/profile");
+    const picker = page.getByRole("combobox", { name: "Time zone", exact: true });
+    const save = page.getByRole("button", { name: "Save time zone" });
+    const registered = page.locator("main time[datetime='2026-01-01T00:00:00Z']");
+    const signedIn = page.locator("main time[data-tooltip]");
+    await expect(registered).toHaveText("12/31/2025");
+    await expect(signedIn).toHaveAttribute("data-tooltip", /December 31.*4:00:00 PM/);
+    await picker.selectOption("Asia/Dubai");
+    await expect(registered).toHaveText("12/31/2025");
+    await save.click();
+    await expect(page.getByText("Time zone saved.")).toBeVisible();
+    await expect(registered).toHaveText("1/1/2026");
+    await expect(signedIn).toHaveAttribute("data-tooltip", /January 1.*4:00:00 AM/);
+    await page.reload();
+    await expect(picker).toHaveValue("Asia/Dubai");
+    await expect(registered).toHaveText("1/1/2026");
+    await page.screenshot({ path: testInfo.outputPath("profile-zone.png") });
+    await picker.selectOption("");
+    await save.click();
+    await expect(registered).toHaveText("12/31/2025");
+    expect(timezone).toBeNull();
+  });
+});
