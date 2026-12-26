@@ -304,6 +304,7 @@ def test_journey_checklist_survives_new_audits_and_plan_rebuilds():
             return client.put(f"{item_path}/checks/{key}", json={"checked": checked})
 
         before = current()
+        assert before["code"] == 10003
         assert before["title"] == "Check your customer journey end to end" and not before["steps"]
         assert before["suggestions"]["coverage"][0]["label"] == "Pricing"
         assert datetime.fromisoformat(before["suggestions"]["audit_at"]) == now - timedelta(hours=4)

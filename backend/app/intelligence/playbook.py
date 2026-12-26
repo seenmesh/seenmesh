@@ -20,6 +20,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
 from app.intelligence import data as D
+from app.intelligence.plan_catalog import TASKS
 from app.intelligence.scoring import EFFORT_FACTOR, clamp, expected_ctr, priority_score
 from app.models import (AIAnswerObservation, BrandMention, CollectionJob, PageSnapshot, PlanItem, Brand,
                         PromptDefinition, SearchObservation)
@@ -753,7 +754,7 @@ JOURNEY_PAGES: dict[str, dict[str, Any]] = {
 
 JOURNEY_KEY = "business:closed_loop"
 JOURNEY_TITLE = "Check your customer journey end to end"
-JOURNEY_SUMMARY = "Make sure customers can discover, buy, use and get support for your product."
+JOURNEY_SUMMARY = TASKS[JOURNEY_KEY][1]
 JOURNEY_CHECKS = {
     "offer": "Customers understand the offer and price.",
     "purchase": "Customers can buy or book successfully.",

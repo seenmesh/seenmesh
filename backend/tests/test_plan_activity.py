@@ -54,6 +54,7 @@ def test_plan_activity_survives_deletion_and_cursors_are_brand_scoped(activity_c
     ]
     for row in full:
         assert row["actor"] == editor.email and not row["task_exists"]
+        assert row["code"] == task["code"] == 90000
         assert row["seq"] == task["seq"] and row["title"] == task["title"] and row["category"] == "business"
     assert full[1]["details"]["undone_at"] == full[3]["occurred_at"].replace("Z", "+00:00")
     assert full[2]["details"] == {"cadence": "once", "note": "Meeting arranged", "previous_note": "Called"}
@@ -68,6 +69,7 @@ def test_plan_activity_survives_deletion_and_cursors_are_brand_scoped(activity_c
     assert client.get(foreign, params={"cursor": first["next_cursor"]}).status_code == 400
     next_task = client.post(base + "/items", json={"title": "Follow up"}).json()
     assert next_task["seq"] == task["seq"] + 1
+    assert next_task["code"] == 90001
 
 
 def test_routine_undo_and_legacy_completion_keep_original_targets(activity_client):

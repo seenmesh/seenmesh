@@ -33,7 +33,7 @@ import { fmtDateTime } from "@/lib/time";
 import { TimeAgo } from "@/components/ui/time";
 
 export interface PlanItem {
-  id: string; seq: number | null; key: string; section: "setup" | "business" | "strategy" | "fix" | "routine" | "manual"; cadence: keyof typeof FREQUENCY_LABEL; category: string; title: string; why: string;
+  id: string; code: number | null; summary?: string | null; website?: string; key: string; section: "setup" | "business" | "strategy" | "fix" | "routine" | "manual"; cadence: keyof typeof FREQUENCY_LABEL; category: string; title: string; why: string;
   steps: string[]; suggestions: Record<string, any>; evidence: any[]; impact: number; effort: number; priority: number;
   status: string; completions: { at: string; note: string | null }[]; next_due_at: string | null; last_done_at: string | null;
   resolved_at: string | null; source: string; note: string | null; due: boolean;
@@ -126,8 +126,9 @@ function affectedUrls(item: PlanItem): string {
 }
 
 const PLAN_COLUMNS: CsvColumn<PlanItem>[] = [
-  { key: "id", label: "ID", value: i => i.seq },
+  { key: "code", label: "Code", value: i => i.code },
   { key: "title", label: "Title", value: i => i.title },
+  { key: "website", label: "Website", value: i => i.website },
   { key: "frequency", label: "Frequency", value: frequencyLabel },
   { key: "category", label: "Category", value: categoryLabel },
   { key: "status", label: "Status", value: i => taskStatus(i).label },
@@ -153,9 +154,9 @@ function CodeFixesRedirect() {
   return <Navigate replace to={{ pathname: brandPath("/plan"), search: next.toString() }} />;
 }
 
-/** The task's stable per-brand number ("NO"), shown where the category icon used to be. */
-function ItemNo({ n }: { n: number | null }) {
-  return <span className="flex h-7 min-w-[1.75rem] shrink-0 items-center justify-center rounded-md bg-muted px-1 text-sm font-semibold tabular-nums text-muted-foreground">{n ?? "—"}</span>;
+/** The code identifies the task type. Links and row selection use the UUID. */
+function TaskCode({ n }: { n: number | null }) {
+  return <span title={n != null ? `Task code ${n}` : undefined} className="flex h-7 min-w-[1.75rem] shrink-0 items-center justify-center rounded-md bg-muted px-1 text-sm font-semibold tabular-nums text-muted-foreground">{n ?? "—"}</span>;
 }
 
 
@@ -246,8 +247,8 @@ export function PlanPage() {
   const [mineOnly, setMineOnly] = useState(false);
   const [q, setQ] = useState("");
   const sort = useNumericSort<PlanItem>({
-    id: item => item.seq, impact: item => hasImpactEstimate(item) ? item.impact : null,
-  }, { key: "id", direction: "ascending" });
+    code: item => item.code, impact: item => hasImpactEstimate(item) ? item.impact : null,
+  }, { key: "code", direction: "ascending" });
   // Selection lives in the URL (?item=<id>) so clicking a task navigates to it — shareable, and the back button
   // returns to the previous task or the list.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -295,13 +296,13 @@ export function PlanPage() {
     if (mineOnly && (!me?.id || i.assignee_id !== me.id)) return false;
     if (statusF === "open" && !isOpen(i)) return false;
     if (statusF === "done" && !isDone(i)) return false;
-    if (q.trim() && !i.title.toLowerCase().includes(q.trim().toLowerCase())) return false;
+    if (q.trim() && !i.title.toLowerCase().includes(q.trim().toLowerCase()) && String(i.code) !== q.trim().replace(/^#/, "")) return false;
     return true;
   };
   const filtered = extraFilters.apply(all.filter(passes), {
-    id: i => i.seq, impact: i => hasImpactEstimate(i) ? Math.round(i.impact) : "—",
+    code: i => i.code, impact: i => hasImpactEstimate(i) ? Math.round(i.impact) : "—",
   });
-  const rows = sort.apply(filtered, (a, b) => (a.seq ?? Number.MAX_SAFE_INTEGER) - (b.seq ?? Number.MAX_SAFE_INTEGER));
+  const rows = sort.apply(filtered, (a, b) => (a.code ?? Number.MAX_SAFE_INTEGER) - (b.code ?? Number.MAX_SAFE_INTEGER));
   const openCount = all.filter(isOpen).length;
   const doneCount = all.filter(isDone).length;
   const cards = [
@@ -352,9 +353,9 @@ export function PlanPage() {
       ) : (
         <Table containerClassName="rounded-md border">
           <THead><TR><TH className="w-10"><SelectAllRows /></TH>
-            {sort.header("id", "ID", extraFilters.control("id", "ID"))}
+            {sort.header("code", "Code", extraFilters.control("code", "Code"))}
             <TH>Task <HeaderFilter column="Task" active={!!q} onClear={() => setQ("")}>
-              <SearchBox placeholder="Search tasks…" value={q} onSearch={setQ} />
+              <SearchBox placeholder="Search tasks or code…" value={q} onSearch={setQ} />
             </HeaderFilter></TH>
             <TH>Frequency <HeaderFilter column="Frequency" active={!!frequency} onClear={() => setFrequency("")}>
               <Select aria-label="Frequency" value={frequency} onChange={e => setFrequency(e.target.value)}>
@@ -423,9 +424,10 @@ function Item({ item, onSelect }: { item: PlanItem; onSelect: (id: string) => vo
   const done = item.status === "done";
   return (
     <TR className={cn("cursor-pointer align-top", done && "opacity-60", item.due && routine && "bg-primary/5")} onClick={() => onSelect(item.id)}><TD><SelectRow row={item} label={item.title} /></TD>
-      <TD className="whitespace-nowrap"><ItemNo n={item.seq} /></TD>
+      <TD className="whitespace-nowrap"><TaskCode n={item.code} /></TD>
       <TD>
         <button id={`open-task-${item.id}`} type="button" aria-haspopup="dialog" className="text-left font-medium hover:underline">{item.title}</button>
+        {item.website && <div className="text-xs text-muted-foreground">{item.website}</div>}
       </TD>
       <TD className="whitespace-nowrap text-xs text-muted-foreground">
         <Badge variant={routine && item.due ? "info" : "outline"}>{frequencyLabel(item)}</Badge>
@@ -464,11 +466,10 @@ export function PlanItemPage() {
 type ItemDetailProps = { item: PlanItem; pid: string; members: Plan["members"]; schedules?: ResultSchedules; onDeleted: () => void };
 
 function ItemDetail({ item, pid, members, schedules, onDeleted, drawer = false }: ItemDetailProps & { drawer?: boolean }) {
-  const journey = item.key === "business:closed_loop";
   return (
-    <div className={journey ? "max-w-3xl" : undefined}>
+    <div className="max-w-3xl">
       <div className="mb-4 flex items-start gap-3">
-        <ItemNo n={item.seq} />
+        <TaskCode n={item.code} />
         <div className="min-w-0 flex-1">
           {!drawer && <h1 className="text-xl font-semibold">{item.title}</h1>}
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -479,12 +480,12 @@ function ItemDetail({ item, pid, members, schedules, onDeleted, drawer = false }
             {item.section === "routine" && item.completions?.length > 0 && (
               <span>{item.completions.length} {item.completions.length === 1 ? "completion" : "completions"}</span>
             )}
-            {!journey && item.affects?.length > 0 && <span className="flex items-center gap-1"><Target className="h-3 w-3" /> Related indices · {item.affects.map((a) => a.label).join(", ")}</span>}
+            {item.website && <span>{item.website}</span>}
           </div>
         </div>
         {hasImpactEstimate(item) && <div className="shrink-0 text-right">
           <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground">impact
-            {journey && item.score_breakdown?.effort_factor != null && <InfoHint hover label="How priority is calculated">
+            {item.score_breakdown?.effort_factor != null && <InfoHint hover label="How priority is calculated">
               Priority {item.priority} = impact {Math.round(item.impact)} × confidence {fmtPct(item.confidence, 0)} × effort factor {item.score_breakdown.effort_factor}
             </InfoHint>}
           </div>
@@ -530,7 +531,7 @@ function ItemWorking({ item, pid, members, schedules, onDeleted }: ItemDetailPro
   const journey = item.key === "business:closed_loop";
   return (
     <div className="space-y-4 text-sm">
-      {item.why && <p className="whitespace-pre-line text-muted-foreground">{item.why}</p>}
+      <TaskSummary text={item.summary || item.why} />
       {item.key === "strategy:paid_traffic" && <PaidTrafficPlatforms />}
       {journey ? <JourneyReview item={item} pid={pid} canEdit={canEdit} onRechecked={refresh} />
         : <PlanItemResults item={item} pid={pid} canEdit={canEdit} schedules={schedules} onRechecked={refresh} />}
@@ -548,16 +549,15 @@ function ItemWorking({ item, pid, members, schedules, onDeleted }: ItemDetailPro
       {item.section === "manual" && !done && (item.target_urls?.length > 0 || item.target_keywords?.length > 0) && (
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">Targets · {[...item.target_urls, ...item.target_keywords].join(", ")}</p>
       )}
-      {!journey && item.steps?.length > 0 && <ol className="list-decimal pl-5 space-y-1">{item.steps.map((st, n) => <li key={n}><StepText text={st} /></li>)}</ol>}
+      {!journey && <TaskDetails item={item} />}
       {item.source === "business:listings" && <DestinationsPanel pid={pid} />}
-      {!journey && <><ScorePanel item={item} /><Suggestions s={sugg} /></>}
+      {!journey && <Suggestions s={sugg} />}
       <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
         <span className="text-muted-foreground">Assigned to</span>
         <Select disabled={!canEdit} className="w-56 h-8" value={item.assignee_id ?? ""} onChange={(e) => assign.mutate(e.target.value || null)}>
           <option value="">nobody yet</option>
           {members.map((m) => <option key={m.id} value={m.id}>{m.name || m.email}</option>)}
         </Select>
-        {!journey && members.length === 0 && <span className="text-muted-foreground">Add people under Team to assign work.</span>}
         <ErrorBox error={assign.error} />
       </div>
       {writable && <ContentPanel pid={pid} item={item} />}
@@ -677,42 +677,61 @@ function DestinationsPanel({ pid }: { pid: string }) {
   );
 }
 
-function ScorePanel({ item }: { item: PlanItem }) {
-  const b = item.score_breakdown || {};
+function TaskSummary({ text }: { text?: string }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!text) return null;
+  const long = text.length > 180 || text.split("\n").length > 3;
+  const preview = text.split("\n", 3).join("\n").slice(0, 180).replace(/\s+\S*$/, "");
+  return <p className="whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">
+    {long && !expanded ? preview + "…" : text}
+    {long && <button type="button" className="ml-2 text-primary hover:underline" aria-expanded={expanded}
+      onClick={() => setExpanded(!expanded)}>{expanded ? "Show less" : "Show more"}</button>}
+  </p>;
+}
+
+function TaskDetails({ item }: { item: PlanItem }) {
   const ev = item.evidence || [];
-  if (!ev.length && !b.formula) return null;
+  const explanation = item.summary && item.why !== item.summary ? item.why : null;
+  const steps = item.steps || [];
+  const { success_criteria: criteria, measurement } = item.suggestions || {};
+  const targets = item.section === "manual" && item.status !== "done" ? [] : [...(item.target_urls ?? []), ...(item.target_keywords ?? [])];
+  if (!steps.length && !explanation && !ev.length && !criteria?.length && !measurement && !targets.length && !item.affects?.length && !item.history?.length) return null;
   return (
-    <div className="rounded-md border bg-slate-50 dark:bg-slate-800/60 p-3 text-xs space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold uppercase tracking-wide text-muted-foreground">Why this ranks here</span>
-        <span className="text-muted-foreground">
-          priority <b className="text-foreground">{item.priority}</b> = impact {Math.round(item.impact)} × confidence {fmtPct(item.confidence, 0)} × effort factor {b.effort_factor ?? "—"}
-          {b.effort_label ? ` (${b.effort_label})` : ""}
-        </span>
+    <details className="rounded-md border px-3 py-2">
+      <summary className="cursor-pointer text-sm font-medium">
+        {steps.length ? `How to do it (${steps.length} ${steps.length === 1 ? "step" : "steps"})` : "Task details"}
+      </summary>
+      <div className="mt-3 space-y-3 [overflow-wrap:anywhere]">
+        {explanation && <p className="whitespace-pre-line text-muted-foreground">{explanation}</p>}
+        {steps.length > 0 && <ol className="list-decimal pl-5 space-y-2">{steps.map((st, n) =>
+          <li key={n}><StepText text={st} /></li>)}</ol>}
+        {Array.isArray(criteria) && criteria.length > 0 && <div><b>Done when</b>
+          <ul className="list-disc pl-5">{criteria.map((v: string, i: number) => <li key={i}>{v}</li>)}</ul></div>}
+        {measurement && <p><b>How to measure</b><br />{measurement}</p>}
+        {item.affects?.length > 0 && <p className="flex items-center gap-1 text-xs text-muted-foreground">
+          <Target className="h-3 w-3" /> Related indices · {item.affects.map(a => a.label).join(", ")}</p>}
+        {ev.length > 0 && (
+          <div>
+            <div className="font-medium mb-1">Evidence ({ev.length})</div>
+            <ul className="space-y-1">{ev.map((e: any, i: number) => (
+              <li key={i} className="rounded border bg-white dark:bg-slate-900 p-2">
+                <div className="flex gap-2 items-center">
+                  <Badge variant={e.measurement_type === "first_party" ? "success" : "muted"}>{String(e.measurement_type || "observed").replace("_", " ")}</Badge>
+                  <span className="text-muted-foreground">{e.table} · {(e.record_ids || []).length} record(s)</span>
+                </div>
+                <div className="mt-1 break-words">{e.summary}</div>
+              </li>))}</ul>
+          </div>
+        )}
+        {targets.length > 0 && <p className="text-xs text-muted-foreground">Targets · {targets.join(", ")}</p>}
+        {item.history?.length > 0 && (
+          <details><summary className="cursor-pointer text-muted-foreground">History</summary>
+            <ul className="mt-1 space-y-0.5 text-muted-foreground">{item.history.slice(-8).reverse().map((h, i) => (
+              <li key={i}><TimeAgo value={h.at} /> · {h.event.replace(/_/g, " ")}{h.from != null ? ` ${h.from} → ${h.to}` : ""}{h.actor ? ` · ${h.actor}` : ""}</li>))}</ul>
+          </details>
+        )}
       </div>
-      {ev.length > 0 && (
-        <div>
-          <div className="font-medium mb-1">Evidence ({ev.length})</div>
-          <ul className="space-y-1">{ev.map((e: any, i: number) => (
-            <li key={i} className="rounded border bg-white dark:bg-slate-900 p-2">
-              <div className="flex gap-2 items-center">
-                <Badge variant={e.measurement_type === "first_party" ? "success" : "muted"}>{String(e.measurement_type || "observed").replace("_", " ")}</Badge>
-                <span className="text-muted-foreground">{e.table} · {(e.record_ids || []).length} record(s)</span>
-              </div>
-              <div className="mt-1 break-words">{e.summary}</div>
-            </li>))}</ul>
-        </div>
-      )}
-      {(item.target_urls?.length > 0 || item.target_keywords?.length > 0) && (
-        <div className="text-muted-foreground [overflow-wrap:anywhere]">Targets: {[...(item.target_urls || []), ...(item.target_keywords || []).map((k) => `“${k}”`)].slice(0, 8).join(", ")}</div>
-      )}
-      {item.history?.length > 0 && (
-        <details><summary className="cursor-pointer text-muted-foreground">History</summary>
-          <ul className="mt-1 space-y-0.5 text-muted-foreground">{item.history.slice(-8).reverse().map((h, i) => (
-            <li key={i}><TimeAgo value={h.at} /> · {h.event.replace(/_/g, " ")}{h.from != null ? ` ${h.from} → ${h.to}` : ""}{h.actor ? ` · ${h.actor}` : ""}</li>))}</ul>
-        </details>
-      )}
-    </div>
+    </details>
   );
 }
 
@@ -734,9 +753,9 @@ function ContentPanel({ pid, item }: { pid: string; item: PlanItem }) {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["jobs"] }); setTimeout(() => qc.invalidateQueries({ queryKey: ["drafts", pid, item.id] }), 8000); },
   });
   return (
-    <RowSelection rows={drafts ?? []} rowKey={r => r.id}><div className="rounded-md border bg-slate-50 dark:bg-slate-800/60 p-3">
+    <RowSelection rows={drafts ?? []} rowKey={r => r.id}><div className="rounded-md border px-3 py-2">
       <div className="flex items-center justify-between">
-        <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Write it with AI</div>
+        <div className="text-sm font-medium">AI drafts</div>
         {canEdit && <Button size="sm" variant="ghost" onClick={() => setOpen(!open)}><PenLine className="h-3 w-3" /> {open ? "Hide" : "Draft something"}</Button>}
       </div>
       {open && (
@@ -922,14 +941,11 @@ function Suggestions({ s }: { s: Record<string, any> }) {
   const sort = useNumericSort<SearchSuggestion>({ impressions: q => q.impressions, position: q => q.position });
   const blocks: JSX.Element[] = [];
   const panel = (title: string, body: JSX.Element, key: string) => (
-    <div key={key} className="rounded-md border bg-slate-50 dark:bg-slate-800/60 p-3">
-      <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</div>{body}
-    </div>
+    <details key={key} open={blocks.length === 0} className="rounded-md border px-3 py-2">
+      <summary className="cursor-pointer font-medium">{title}</summary>
+      <div className="mt-2 max-h-56 overflow-auto [overflow-wrap:anywhere]">{body}</div>
+    </details>
   );
-  if (Array.isArray(s.success_criteria) && s.success_criteria.length) {
-    blocks.push(panel("What completion looks like", <ul className="list-disc pl-4 text-sm">{s.success_criteria.map((v: string, i: number) => <li key={i}>{v}</li>)}</ul>, "success_criteria"));
-  }
-  if (s.measurement) blocks.push(panel("How to measure progress", <p className="text-sm">{s.measurement}</p>, "measurement"));
   if (Array.isArray(s.topics) && s.topics.length) {
     blocks.push(panel("Pick a topic", <div className="space-y-3">{s.topics.map((t: any, i: number) => (
       <div key={i} className="border-l-2 border-primary/40 pl-3">
@@ -981,7 +997,7 @@ function Suggestions({ s }: { s: Record<string, any> }) {
     blocks.push(panel("Or search these phrases", <div className="flex flex-wrap gap-1 text-xs">{s.search_phrases.map((p: string, i: number) => <code key={i} className="rounded border bg-white dark:bg-slate-900 px-1.5 py-0.5">{p}</code>)}</div>, "phrases"));
   }
   if (Array.isArray(s.ai_cited_domains) && s.ai_cited_domains.length) {
-    blocks.push(panel("Sites AI assistants cite for your topics — get mentioned there", <ul className="space-y-1 text-xs">{s.ai_cited_domains.map((d: any, i: number) => (
+    blocks.push(panel("Sites AI assistants cite", <ul className="space-y-1 text-xs">{s.ai_cited_domains.map((d: any, i: number) => (
       <li key={i}><b>{d.domain}</b> <span className="text-muted-foreground">· cited {d.cited}× · {d.why}</span>{d.example && <> · <a className="text-primary hover:underline" href={d.example} target="_blank" rel="noreferrer">example</a></>}</li>))}</ul>, "cited"));
   }
   if (Array.isArray(s.generic_targets) && s.generic_targets.length) {

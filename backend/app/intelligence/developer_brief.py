@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.intelligence import data as D
+from app.intelligence.plan_catalog import plan_code
 from app.intelligence.playbook import FIX_RULES, SITE_RULES
 from app.models import AuditFinding, PlanItem, Brand
 
@@ -161,7 +162,8 @@ def _done_when(item: PlanItem) -> str:
 def render_task(item: PlanItem, n: int, pages: list[dict[str, Any]] | None = None) -> str:
     sugg = item.suggestions or {}
     pages = pages if pages is not None else (sugg.get("pages") if isinstance(sugg.get("pages"), list) else [])
-    label = f"SeenMesh task #{item.seq}" if item.seq is not None else "SeenMesh task"
+    code = plan_code(item.key, item.seq)
+    label = f"Seenmesh task code {code}" if code is not None else "Seenmesh task"
     L = [f"### {n}. {item.title}", "",
          f"- {label} · status: {item.status.replace('_', ' ')} · impact {round(item.impact)}/100 · effort {item.effort}/5 · category: {item.category}", ""]
     if item.why:

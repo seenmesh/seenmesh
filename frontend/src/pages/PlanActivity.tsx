@@ -15,7 +15,7 @@ interface PlanEvent {
   title: string;
   actor: string | null;
   plan_item_id: string;
-  seq: number | null;
+  code: number | null;
   task_exists: boolean;
   details: Record<string, unknown>;
 }
@@ -52,6 +52,7 @@ export function PlanActivityPage() {
     <PageHeader title={item ? "Task activity" : "Growth Plan activity"}
       actions={item && <Link to="/plan/activity" className="text-sm text-primary underline">All plan activity</Link>} />
     {item && events[0] && <p className="mb-4 text-sm">
+      {events[0].code != null && `Code ${events[0].code} · `}
       {events[0].task_exists
         ? <Link to={`/plan/${item}`} className="font-medium text-primary hover:underline">{events[0].title}</Link>
         : <span>{events[0].title} · Deleted task</span>}
@@ -79,7 +80,7 @@ const eventLabels: Record<string, string> = {
   tracking_started: "Result tracking started", tracking_updated: "Result tracking updated",
   tracking_removed: "Result tracking removed", rescored: "Priority recalculated",
   measurement_requested: "Checked for new data",
-  rechecked: "Re-checked task", checklist_updated: "Checklist updated",
+  audit_requested: "Website audit requested", rechecked: "Re-checked task", checklist_updated: "Checklist updated",
   draft_requested: "Content draft requested", draft_created: "Content draft created",
   draft_updated: "Content draft edited", draft_published: "Draft marked published", draft_deleted: "Content draft deleted",
 };
@@ -101,7 +102,7 @@ function ActivityRow({ event, showTask }: { event: PlanEvent; showTask: boolean 
       <time dateTime={event.occurred_at} className="text-xs text-muted-foreground">{fmtDateTime(event.occurred_at)}</time>
     </div>
     {showTask && <p><Link to={`/plan/activity?item=${event.plan_item_id}`} className="text-primary hover:underline">
-      {event.seq != null && `#${event.seq} · `}{event.title}</Link>{!event.task_exists && <span className="text-xs text-muted-foreground"> · Deleted task</span>}</p>}
+      {event.code != null && `Code ${event.code} · `}{event.title}</Link>{!event.task_exists && <span className="text-xs text-muted-foreground"> · Deleted task</span>}</p>}
     <p className="text-xs text-muted-foreground">
       {event.actor || "Actor unrecorded"}{details.legacy === true && " · From earlier task history"}
     </p>

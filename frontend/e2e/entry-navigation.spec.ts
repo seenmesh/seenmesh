@@ -171,7 +171,7 @@ test("paid traffic platforms are one optional plan task with searchable external
   const title = "Paid traffic platforms (optional)";
   await page.route("**/api/brands/mockreal-id/plan", route => route.fulfill({ json: {
     summary: {}, setup: [], business: [], fix: [], routine: [], manual: [], members: [admin],
-    strategy: [{ id: "ads", seq: 1, key: "strategy:paid_traffic", section: "strategy", category: "general",
+    strategy: [{ id: "ads", code: 1, key: "strategy:paid_traffic", section: "strategy", category: "general",
       title, why: "You pay the platform directly.", cadence: "once", status: "todo", impact: 40,
       target_urls: [], target_keywords: [], steps: [], suggestions: {}, evidence: [], result_mode: "manual" }],
   } }));
@@ -230,13 +230,14 @@ test("Only mine combines with task filters and individual fixes export as plan t
   const titles = { fix: "Repair broken links", business: "Publish a favicon", other: "Contact directory editors", done: "Set canonical URLs" };
   await page.route("**/api/brands/mockreal-id/plan", route => route.fulfill({ json: {
     summary: {}, setup: [], strategy: [], routine: [], manual: [], members: [],
-    business: [{ ...template, section: "business", seq: 4, id: "favicon", title: titles.business }],
+    business: [{ ...template, section: "business", code: 30010, id: "favicon", title: titles.business }],
     fix: [
-      { ...template, section: "fix", seq: 1, id: "links", title: titles.fix,
+      { ...template, section: "fix", code: 30009, seq: 42, id: "links", title: titles.fix,
+        summary: "Update broken links to point to working pages.", why: "Long explanation of broken links.",
         steps: ["Replace the broken link."], suggestions: { pages: [{ url: "https://mockreal.com/pricing" }],
           verification_urls: ["https://mockreal.com/pricing", "https://mockreal.com/previously-affected"] } },
-      { ...template, section: "fix", seq: 2, id: "directory", title: titles.other, developer: false, assignee_id: admin.id },
-      { ...template, section: "fix", seq: 3, id: "canonical", title: titles.done, status: "done" },
+      { ...template, section: "fix", code: 2, id: "directory", title: titles.other, developer: false, assignee_id: admin.id },
+      { ...template, section: "fix", code: 3, id: "canonical", title: titles.done, status: "done" },
     ],
   } }));
   const rows = page.getByRole("table").locator("tbody tr");
@@ -250,7 +251,11 @@ test("Only mine combines with task filters and individual fixes export as plan t
   const taskFilter = await openColumnFilter(page, "Task");
   await expect(taskFilter.getByRole("checkbox")).toHaveCount(0);
   await expect(page.getByRole("checkbox", { name: "Website code fixes", exact: true })).toHaveCount(0);
-  const titleSearch = taskFilter.getByPlaceholder("Search tasks…");
+  const titleSearch = taskFilter.getByPlaceholder("Search tasks or code…");
+  await titleSearch.fill("#30009");
+  await titleSearch.press("Enter");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("30009");
   await titleSearch.fill("broken links");
   await titleSearch.press("Enter");
   await expect(rows).toHaveText([new RegExp(titles.fix)]);
@@ -262,6 +267,12 @@ test("Only mine combines with task filters and individual fixes export as plan t
   await openFix.press("Enter");
   const drawer = page.getByRole("dialog");
   await expect(drawer.getByRole("heading", { name: titles.fix, exact: true })).toBeVisible();
+  await expect(drawer.getByText("30009", { exact: true })).toBeVisible();
+  await expect(drawer.getByText("Update broken links to point to working pages.")).toBeVisible();
+  await expect(drawer.getByText("Long explanation of broken links.")).toBeHidden();
+  await expect(drawer.getByText("Replace the broken link.")).toBeHidden();
+  await drawer.getByText("How to do it (1 step)").click();
+  await expect(drawer.getByText("Replace the broken link.")).toBeVisible();
   await expect.poll(() => drawer.evaluate(el => Math.abs(el.getBoundingClientRect().right - window.innerWidth))).toBeLessThan(2);
   await expect(page).toHaveURL(/item=links(?:&|$)/);
   await page.keyboard.press("Escape");
@@ -282,6 +293,8 @@ test("Only mine combines with task filters and individual fixes export as plan t
   };
   const filtered = await exportCsv(2);
   expect(filtered).toContain(titles.fix);
+  expect(filtered).toContain('"Code"');
+  expect(filtered).toContain('"30009"');
   expect(filtered).toContain(titles.business);
   expect(filtered).toContain("https://mockreal.com/pricing");
   expect(filtered).toContain("https://mockreal.com/previously-affected");
@@ -309,6 +322,19 @@ test("Only mine combines with task filters and individual fixes export as plan t
   await page.goto("/brand/mockreal/plan?codeFixes=1&item=links");
   await expect(page).toHaveURL(/\/brand\/mockreal\/plan\?item=links$/);
   await expect(drawer.getByRole("heading", { name: titles.fix, exact: true })).toBeVisible();
+});
+
+test("activity uses the permanent task code and keeps UUID links after deletion", async ({ page }) => {
+  await mockApp(page);
+  await page.route("**/api/brands/mockreal-id/plan/activity?*", route => route.fulfill({ json: {
+    events: [{ id: "event", event: "deleted", plan_item_id: "deleted-uuid", code: 90012, seq: 13, title: "Custom follow-up",
+      task_exists: false, actor: "Owner", occurred_at: "2026-12-12T12:34:56Z", details: {} }], next_cursor: null,
+  } }));
+  await page.goto("/brand/mockreal/plan/activity");
+  const link = page.getByRole("link", { name: "Code 90012 · Custom follow-up" });
+  await expect(link).toHaveAttribute("href", "/brand/mockreal/plan/activity?item=deleted-uuid");
+  await link.click();
+  await expect(page.getByText(/Code 90012 · Custom follow-up · Deleted task/)).toBeVisible();
 });
 
 test("submission catalogue search and the Place column filter can be combined", async ({ page }) => {
@@ -367,7 +393,7 @@ test("plan rows, filters and CSV use one frequency and one category per task", a
     ["manual", "video", "once", "One-time", "Video"],
   ];
   const tasks = cases.map(([section, category, cadence], index) => ({
-    section, category, cadence, seq: index + 1, id: String(index + 1), title: `Task ${index + 1}`,
+    section, category, cadence, code: index + 1, id: String(index + 1), title: `Task ${index + 1}`,
     status: "todo", impact: 50, priority: 50, steps: [], suggestions: {}, target_urls: [], target_keywords: [],
   }));
   const sections = Object.fromEntries([...new Set(tasks.map(task => task.section))].map(section =>
@@ -394,10 +420,10 @@ test("plan rows, filters and CSV use one frequency and one category per task", a
 
   const sortButtons = table.getByRole("columnheader").getByRole("button", { name: /^Sort by / });
   await expect(sortButtons).toHaveCount(2);
-  await expect(sortButtons.nth(0)).toHaveAccessibleName("Sort by ID");
+  await expect(sortButtons.nth(0)).toHaveAccessibleName("Sort by Code");
   await expect(sortButtons.nth(1)).toHaveAccessibleName("Sort by Impact");
-  const id = table.getByRole("columnheader", { name: /^ID/ });
-  await expect(id.getByRole("button").first()).toHaveAccessibleName("Filter ID");
+  const id = table.getByRole("columnheader", { name: /^Code/ });
+  await expect(id.getByRole("button").first()).toHaveAccessibleName("Filter Code");
   for (const column of ["Frequency", "Category", "Status", "Result mode"]) {
     const filter = await openColumnFilter(page, column);
     await expect(filter.getByRole("option", { name: "All", exact: true })).toHaveCount(1);
@@ -419,7 +445,7 @@ test("plan rows, filters and CSV use one frequency and one category per task", a
   await chooseColumnOption(page, "Frequency", "Every week");
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText(tasks[4].title);
-  await id.getByRole("button", { name: "Sort by ID" }).click();
+  await id.getByRole("button", { name: "Sort by Code" }).click();
   await expect(id).toHaveAttribute("aria-sort", "descending");
   await chooseColumnOption(page, "Frequency", "Every day");
   await expect(table).toContainText("No tasks match these filters.");
@@ -446,7 +472,7 @@ test("each plan status cell has one badge and CSV uses its displayed status", as
   const tasks = cases.map(({ label, ...task }, index) => ({
     section: "fix", category: "website", cadence: "once", target_urls: [], target_keywords: [],
     steps: [], suggestions: {}, evidence: [], impact: 50, priority: 50, ...task,
-    id: String(index + 1), key: `test:${index + 1}`, seq: index + 1,
+    id: String(index + 1), key: `test:${index + 1}`, code: index + 1,
   }));
   const measured = tasks[2];
   const url = "https://mockreal.com/landing";
@@ -491,7 +517,8 @@ test("plan items show automatic verification and allow a manual result to be rec
     impact: 50, priority: 0, suggestions: {}, evidence: [], history: [], status: "todo", note: "" };
   const auto = { ...task, id: "title-fix", key: "fix:title", title: "Add missing page titles", section: "fix",
     result_mode: "auto", verification_source: "Website crawl", auto_measurable: true, target_urls: ["https://mockreal.com/"] };
-  const manual = { ...task, id: "partner", key: "manual:partner", title: "Speak to the partner", result_mode: "manual" };
+  const manual = { ...task, id: "partner", code: 90004, key: "manual:partner", title: "Speak to the partner", result_mode: "manual",
+    why: "Record the requirements for the listing. ".repeat(6) + "Keep the closing note." };
   const schedule = { status: "enabled", task_type: "measure_outcomes", interval_minutes: 1440, next_run_at: "2026-12-10T09:00:00Z" };
   await page.route(base, route => route.fulfill({ json: { summary: {}, setup: [], routine: [], members: [], manual: [manual], fix: [auto],
     result_schedules: { verification: schedule, measurement: schedule } } }));
@@ -516,6 +543,10 @@ test("plan items show automatic verification and allow a manual result to be rec
 
   await chooseColumnOption(page, "Result mode", "Manual");
   await page.getByRole("button", { name: manual.title }).click();
+  await expect(drawer.getByText("90004", { exact: true })).toBeVisible();
+  await expect(drawer).not.toContainText("Keep the closing note.");
+  await drawer.getByRole("button", { name: "Show more", exact: true }).click();
+  await expect(drawer).toContainText("Keep the closing note.");
   await drawer.getByRole("button", { name: "Mark done", exact: true }).click();
   await drawer.getByRole("button", { name: "Add result" }).click();
   await drawer.getByRole("textbox", { name: "Result note", exact: true }).fill("Partner approved the listing");
@@ -838,7 +869,7 @@ test("detail drawers remember dragged widths after reopening and across viewport
   await mockApp(page, { viewer: true });
   await page.route("**/api/brands/mockreal-id/plan", route => route.fulfill({ json: {
     summary: {}, setup: [], business: [], strategy: [], routine: [], manual: [], members: [],
-    fix: [{ id: "links", seq: 1, title: "Repair links", section: "fix", category: "website", cadence: "once",
+    fix: [{ id: "links", code: 1, title: "Repair links", section: "fix", category: "website", cadence: "once",
       status: "todo", steps: [], target_urls: [], target_keywords: [], evidence: [], suggestions: {} }],
   } }));
   await page.setViewportSize({ width: 1360, height: 800 });
@@ -1566,7 +1597,7 @@ test("brand chat uses the latest workspace position and sends Markdown for page 
   const taskTitle = "Repair canonical links";
   await page.route("**/api/brands/mockreal-id/plan", route => route.fulfill({ json: {
     summary: {}, setup: [], business: [], strategy: [], routine: [], manual: [], members: [],
-    fix: [{ id: "links", seq: 7, title: taskTitle, section: "fix", category: "website", cadence: "once", status: "done" }],
+    fix: [{ id: "links", code: 7, title: taskTitle, section: "fix", category: "website", cadence: "once", status: "done" }],
   } }));
   await page.route("**/api/brands/mockreal-id/chat", route => {
     snapshots.push(route.request().postDataJSON().page_context);
@@ -2593,7 +2624,7 @@ test("copy site findings and re-check one plan item from the drawer and full pag
     { area: "Contact", stage: "Support", found: false, examples: [] as string[], why: "Customers need help." },
   ];
   const checklist = ["offer", "purchase", "delivery", "support", "feedback"].map(id => ({ id, label: "Check " + id, checked: false }));
-  const loop = { id: "loop", key: "business:closed_loop", title: "Check your customer journey end to end",
+  const loop = { id: "loop", code: 10003, seq: 19, key: "business:closed_loop", title: "Check your customer journey end to end",
     category: "business", section: "business", cadence: "once", status: "todo", result_mode: "manual",
     suggestions: { coverage, checklist, audit_at: "2026-12-26T10:30:00Z",
       audit_job: null as null | { id: string; status: string; progress: number; applied: boolean } } };
@@ -2624,6 +2655,7 @@ test("copy site findings and re-check one plan item from the drawer and full pag
   await page.goto("/brand/mockreal/plan?item=loop");
   const drawer = page.getByRole("dialog");
   const panel = drawer.getByRole("region", { name: "Website coverage" });
+  await expect(drawer.getByText("10003", { exact: true })).toBeVisible();
   await expect(panel.getByText("1/2 found")).toBeVisible();
   await expect(panel.getByText(/Last audit/)).toBeVisible();
   await expect(panel.locator("tbody tr").first()).toContainText("Contact");

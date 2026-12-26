@@ -48,6 +48,12 @@ Set a personal time zone under **Profile** or use the device default. This chang
 - **Growth Plan** also suggests longer projects such as a topic hub or an expert-reviewed Q&A library. Refresh the plan after collecting search data. The AI analyst can refine open initiatives. Review any proposed topics and generated drafts before publishing.
 - **Overview** includes landing page analytics and CSV import. Under **Scorecard**, use **Explain changes** to compare two snapshots. Review the inputs behind each score and compare changes with tasks completed on the same pages or keywords. Overlapping changes can make attribution uncertain.
 
+## Find a Growth Plan task by code
+
+Use the **Code** column or search by title or code. For example, **10003** always means **Check your customer journey end to end**. A built-in task keeps its code across brands, even when it only applies to some of them. A fix affecting several websites can appear once per website with the same code. Each task has its own link, status and activity.
+
+Codes from **90000** are specific to a brand and cover custom tasks, including one-off AI recommendations. Deleting a task leaves its code in activity history. Open **How to do it** for the full instructions and supporting evidence.
+
 ## Re-check a Growth Plan task
 
 In **Check your customer journey end to end**, select **Re-check** under **Website coverage** to audit the primary website. Cloud charges normal crawl credits. If an audit is already queued or running, Seenmesh follows it without starting another. You can close the task while it runs. A successful audit updates the findings and timestamp. If the audit fails, is cancelled or finds no usable pages, the previous findings stay visible.

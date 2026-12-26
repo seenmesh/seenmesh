@@ -274,7 +274,7 @@ export function PlanItemResults({ item, pid, canEdit, schedules, onRechecked }: 
   const sharedSchedule = verificationSchedule && measurementSchedule && verificationSchedule.task_type === measurementSchedule.task_type &&
     verificationSchedule.status === measurementSchedule.status && verificationSchedule.next_run_at === measurementSchedule.next_run_at;
   return (
-    <section aria-label="Task results" className="space-y-2 rounded-md border bg-white p-4 dark:bg-slate-900">
+    <section aria-label="Task results" className="space-y-2 rounded-md border px-3 py-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2"><h2 className="font-semibold">Results</h2><Badge variant={automatic ? "info" : "muted"}>{automatic ? "Auto" : "Manual"}</Badge></div>
         {recheck.button}
@@ -285,7 +285,7 @@ export function PlanItemResults({ item, pid, canEdit, schedules, onRechecked }: 
         <p className="text-sm">{proof.evidence}</p>
         <p className="text-xs text-muted-foreground">Observed <TimeAgo value={proof.observed_at || proof.at} /></p>
       </div> : item.status === "done" && <p className="text-xs text-muted-foreground">Completion recorded{completed && <> · <TimeAgo value={completed} /></>}</p>}
-      {source && !proof && item.status !== "skipped" && <p>SeenMesh records completion when a check finds confirming evidence in <span className="font-medium">{source}</span>.</p>}
+      {source && !proof && item.status !== "skipped" && <p>Awaiting verification · <span className="font-medium">{source}</span></p>}
       {!automatic && !routine && item.status === "done" && item.note && (
         <p className="whitespace-pre-wrap break-words"><span className="font-medium">Recorded result</span><br />{item.note}</p>
       )}
@@ -293,12 +293,8 @@ export function PlanItemResults({ item, pid, canEdit, schedules, onRechecked }: 
         <p className="text-xs text-muted-foreground">Last logged <TimeAgo value={latestLog.at} /></p>
         {latestLog.note && <p className="whitespace-pre-wrap break-words">{latestLog.note}</p>}
       </div>}
-      {!automatic && item.status !== "skipped" && (routine || open || !item.note) && (
-        <p className="text-sm text-muted-foreground">{routine
-          ? (canEdit ? "Use Mark done today to log each completion and its result." : "Your team logs the result each time it completes this routine.")
-          : item.status === "done" ? (canEdit ? "Use Add result to record what happened." : "A result note has yet to be recorded.")
-          : (canEdit ? "Use Mark done to record completion. Include a result note to capture what happened." : "Your team records the result when it completes this task.")}</p>
-      )}
+      {!automatic && !routine && item.status === "done" && !item.note &&
+        <p className="text-xs text-muted-foreground">No result recorded yet.</p>}
       {item.status === "skipped" && !action && <p className="text-sm text-muted-foreground">This task was skipped.</p>}
       {action?.owner && ![item.assignee?.email, item.assignee?.name].includes(action.owner) && (
         <p className="text-xs text-muted-foreground">Recorded owner · {action.owner}</p>
@@ -314,16 +310,15 @@ export function PlanItemResults({ item, pid, canEdit, schedules, onRechecked }: 
       </details>}
       {brandWide && <p className="text-xs text-muted-foreground">These measurements cover the whole brand.</p>}
       {!pending && !dataError && measuring && !current.some(comparable) && <div>
-        <p className="text-sm">Waiting for comparable data from before and after this task.</p>
-        {firstComparison.getTime() > Date.now() && <p className="mt-1 text-xs text-muted-foreground">The first comparison can appear from {firstComparison.toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" })} if both periods have data.</p>}
+        <p className="text-sm">Waiting for comparable data.</p>
+        {firstComparison.getTime() > Date.now() && <p className="mt-1 text-xs text-muted-foreground">Earliest comparison · {firstComparison.toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" })}.</p>}
       </div>}
       {awaitingEnrollment && <p className="text-sm text-muted-foreground">{completed
         ? "This task is ready for its first scheduled measurement."
         : "A recorded completion date is needed to compare before and after."}</p>}
       {current.length > 0 && <MeasurementTable measurements={current} />}
       {!active && startsOnCompletion && (
-        <p className="text-sm text-muted-foreground">{source ? "Once completion is recorded, SeenMesh compares data for the task’s targets before and after that date."
-          : "Marking this task done records the implementation date. SeenMesh uses that date to compare results for the task’s targets."}</p>
+        <p className="text-xs text-muted-foreground">Before-and-after tracking starts on completion.</p>
       )}
       {action && automatic && !active && !startsOnCompletion && <p className="text-sm text-muted-foreground">Measurement is paused.</p>}
       {(verificationSchedule || measurementSchedule) && <div className="space-y-1 text-xs text-muted-foreground">
