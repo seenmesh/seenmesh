@@ -26,7 +26,7 @@ from app.models import (AIAnswerObservation, BrandMention, CollectionJob, PageSn
 from app.services.manual_tasks import lock_plan_writes, next_plan_seq
 from app.services.plan_tracking import complete_actions_for_item, sync_reopened_action_status
 from app.services.plan_activity import record_activity
-from app.services.plan_verification import duplicate_pages, keep_verification_urls, verify_plan_completions
+from app.services.plan_verification import duplicate_pages, keep_verification_urls, usable_audit, verify_plan_completions
 from app.services.providers import list_connections_for
 
 CADENCE_DAYS = {"daily": 1, "weekly": 7, "monthly": 30}
@@ -798,14 +798,13 @@ def _known_listings(db: Session, brand: Brand, sig: dict[str, Any]) -> set[str]:
 
 def business_items(db: Session, brand: Brand) -> list[Draft]:
     """Trust and customer-journey basics. Detected where possible; a guided self-check where judgement is needed."""
+    domain = next(iter(D.primary_domains(db, brand.id)), None)
+    run = D.latest_crawl_run(db, domain.id) if domain else None
+    return _business_findings(db, brand, domain, run) if run else []
+
+
+def _business_findings(db: Session, brand: Brand, domain, run) -> list[Draft]:
     out: list[Draft] = []
-    domains = D.primary_domains(db, brand.id)
-    if not domains:
-        return out
-    domain = domains[0]
-    run = D.latest_crawl_run(db, domain.id)
-    if not run:
-        return out
     pages = D.html_pages(db, run.id)
     paths = [(p.path or "/").lower() + " " + (p.title or "").lower() for p in pages]
     coverage = []
@@ -1045,6 +1044,59 @@ def build_drafts(db: Session, brand: Brand) -> list[Draft]:
     return setup_items(db, brand) + business_items(db, brand) + strategy_items(db, brand) + fix_items(db, brand) + routine_items(db, brand)
 
 
+def _refresh_draft(db: Session, item: PlanItem, d: Draft, now: datetime) -> None:
+    """Apply the same findings, scoring and reopening rules for one task or the full plan."""
+    prio, breakdown = priority_score(d.impact, d.confidence, d.effort)
+    breakdown["source"] = d.source
+    if abs((item.priority or 0) - prio) >= 0.05:
+        record_activity(db, item, "rescored", "system", at=now, details={"from": item.priority, "to": prio})
+        item.history = [*(item.history or []), {"at": now.isoformat(), "event": "rescored",
+                                                "from": item.priority, "to": prio}][-50:]
+    suggestions = d.suggestions if item.resolved_at else keep_verification_urls(db, item, d.suggestions)
+    item.title, item.why, item.steps, item.suggestions, item.evidence = d.title, d.why, d.steps, suggestions, d.evidence
+    item.impact, item.confidence, item.effort = d.impact, d.confidence, d.effort
+    item.priority, item.score_breakdown, item.category, item.last_seen_at = prio, breakdown, d.category, now
+    item.target_urls, item.target_keywords = d.target_urls[:50], d.target_keywords[:50]
+    if item.section in ("fix", "setup", "business") and item.status == "done" and item.resolved_at is not None:
+        item.resolved_at = None
+        if not item.last_done_at:   # the finding returned; keep any separate human completion
+            item.status = "todo"
+            record_activity(db, item, "reopened", "system", at=now,
+                            details={"from": "done", "to": "todo", "reason": "The finding returned."})
+            sync_reopened_action_status(db, item)
+
+
+def recheck_item(db: Session, brand: Brand, item: PlanItem) -> dict:
+    """Re-evaluate just the locked task against collected data. Never run a provider or replace custom work."""
+    from app.intelligence.strategy import strategy_items
+
+    now = datetime.now(UTC)
+    result = {"refreshed": False, "verified": False, "reopened": False, "audit_at": None}
+    if item.origin != "rule":
+        return result
+    if item.section == "business":
+        domain = next(iter(D.primary_domains(db, brand.id)), None)
+        run = D.latest_crawl_run(db, domain.id) if domain else None
+        if not usable_audit(db, run):
+            return result
+        result["audit_at"] = run.finished_at
+        drafts = _business_findings(db, brand, domain, run)
+    else:
+        builders = {"setup": setup_items, "strategy": strategy_items, "fix": fix_items, "routine": routine_items}
+        builder = builders.get(item.section)
+        if not builder:
+            return result
+        drafts = builder(db, brand)
+    draft = next((d for d in drafts if d.key == item.key), None)
+    if draft:
+        previous = item.status
+        _refresh_draft(db, item, draft, now)
+        result.update(refreshed=True, reopened=previous == "done" and item.status == "todo")
+    else:
+        result["verified"] = bool(verify_plan_completions(db, brand.id, [item], now))
+    return result
+
+
 def sync_plan(db: Session, brand: Brand) -> dict[str, Any]:
     drafts = build_drafts(db, brand)
     now = datetime.now(UTC)
@@ -1055,10 +1107,10 @@ def sync_plan(db: Session, brand: Brand) -> dict[str, Any]:
     seen_keys = set()
     for d in drafts:
         seen_keys.add(d.key)
-        prio, breakdown = priority_score(d.impact, d.confidence, d.effort)
-        breakdown["source"] = d.source
         item = existing.get(d.key)
         if item is None:
+            prio, breakdown = priority_score(d.impact, d.confidence, d.effort)
+            breakdown["source"] = d.source
             item = PlanItem(id=uuid.uuid4(), brand_id=brand.id, key=d.key, seq=next_seq, section=d.section, cadence=d.cadence, category=d.category,
                             title=d.title, why=d.why, steps=d.steps, suggestions=d.suggestions, evidence=d.evidence,
                             impact=d.impact, confidence=d.confidence, effort=d.effort, priority=prio,
@@ -1074,22 +1126,7 @@ def sync_plan(db: Session, brand: Brand) -> dict[str, Any]:
             # Keep the expert's personalized initiative when the rule checklist is refreshed.
             if item.section == "strategy" and item.origin == "ai":
                 continue
-            if abs((item.priority or 0) - prio) >= 0.05:
-                record_activity(db, item, "rescored", "system", at=now, details={"from": item.priority, "to": prio})
-                item.history = [*(item.history or []), {"at": now.isoformat(), "event": "rescored",
-                                                        "from": item.priority, "to": prio}][-50:]
-            suggestions = d.suggestions if item.resolved_at else keep_verification_urls(db, item, d.suggestions)
-            item.title, item.why, item.steps, item.suggestions, item.evidence = d.title, d.why, d.steps, suggestions, d.evidence
-            item.impact, item.confidence, item.effort = d.impact, d.confidence, d.effort
-            item.priority, item.score_breakdown, item.category, item.last_seen_at = prio, breakdown, d.category, now
-            item.target_urls, item.target_keywords = d.target_urls[:50], d.target_keywords[:50]
-            if item.section in ("fix", "setup", "business") and item.status == "done" and item.resolved_at is not None:
-                item.resolved_at = None
-                if not item.last_done_at:   # the finding returned; keep any separate human completion
-                    item.status = "todo"
-                    record_activity(db, item, "reopened", "system", at=now,
-                                    details={"from": "done", "to": "todo", "reason": "The finding returned."})
-                    sync_reopened_action_status(db, item)
+            _refresh_draft(db, item, d, now)
             updated += 1
     resolved = verify_plan_completions(db, brand.id, (item for key, item in existing.items()
                                                       if key not in seen_keys and item.section in ("setup", "fix", "business")), now)

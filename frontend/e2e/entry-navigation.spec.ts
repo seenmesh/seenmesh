@@ -2583,3 +2583,58 @@ test.describe("personal time zone", () => {
     expect(timezone).toBeNull();
   });
 });
+
+test("copy site findings and re-check one plan item from the drawer and full page", async ({ page }) => {
+  await mockApp(page);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const base = "**/api/brands/mockreal-id/plan";
+  const coverage = [
+    { area: "Pricing", stage: "Decide", found: true, examples: ["https://mockreal.com/pricing", "https://mockreal.com/plans"] },
+    { area: "Contact", stage: "Support", found: false, examples: [] as string[], why: "Customers need help." },
+  ];
+  const loop = { id: "loop", key: "business:closed_loop", title: "Check your business runs as a closed loop, end to end",
+    category: "business", section: "business", cadence: "once", status: "todo", result_mode: "manual", suggestions: { coverage } };
+  const other = { ...loop, id: "call", key: "manual:call", title: "Call a customer", section: "manual", suggestions: {} };
+  await page.route(base, route => route.fulfill({ json: {
+    summary: {}, setup: [], routine: [], fix: [], members: [], business: [loop], manual: [other],
+  } }));
+  const requests: string[] = [];
+  await page.route(base + "/items/*/recheck", async route => {
+    expect(route.request().method()).toBe("POST");
+    requests.push(new URL(route.request().url()).pathname);
+    if (requests.length === 1) return route.fulfill({ status: 503, json: { detail: "Check unavailable" } });
+    coverage[1] = { ...coverage[1], found: true, examples: ["https://mockreal.com/contact"] };
+    return route.fulfill({ json: { refreshed: requests.length === 2, audit_at: "2026-12-26T10:30:00Z" } });
+  });
+  await page.goto("/brand/mockreal/plan?item=loop");
+  const drawer = page.getByRole("dialog");
+  const copy = drawer.getByRole("button", { name: "Copy site findings" });
+  await copy.click();
+  await expect(drawer.getByRole("button", { name: "Site findings copied" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "Pricing (Decide) · Found · https://mockreal.com/pricing · https://mockreal.com/plans\nContact (Support) · Not found — Customers need help.");
+  const recheck = page.getByRole("button", { name: "Re-check", exact: true });
+  await recheck.click();
+  await expect(drawer.getByText("Check unavailable")).toBeVisible();
+  await recheck.click();
+  await expect(drawer.getByText(/Site findings refreshed from the audit/)).toBeVisible();
+  await expect(drawer.locator('a[href="https://mockreal.com/contact"]')).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Mark done", exact: true })).toBeVisible();
+  await page.goto("/brand/mockreal/plan/call");
+  await recheck.click();
+  await expect(page.getByText(/This task needs manual review/)).toBeVisible();
+  expect(requests).toEqual(["loop", "loop", "call"].map(id => `/api/brands/mockreal-id/plan/items/${id}/recheck`));
+});
+
+test("a viewer can copy site findings but cannot re-check or change the task", async ({ page }) => {
+  await mockApp(page, { viewer: true });
+  await page.route("**/api/brands/mockreal-id/plan", route => route.fulfill({ json: {
+    summary: {}, setup: [], routine: [], fix: [], members: [], business: [
+      { id: "loop", key: "business:closed_loop", title: "Check the customer journey", category: "business",
+        section: "business", cadence: "once", status: "todo", suggestions: { coverage: [{ area: "Pricing", stage: "Decide", found: false }] } },
+    ],
+  } }));
+  await page.goto("/brand/mockreal/plan/loop");
+  await expect(page.getByRole("button", { name: "Copy site findings" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Re-check", exact: true })).toHaveCount(0);
+});

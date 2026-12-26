@@ -1,6 +1,7 @@
 import { useColumnFilters } from "@/components/ui/header-filter";
 import { useNumericSort } from "@/components/ui/numeric-sort";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { RefreshCw } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, type Outcome } from "@/lib/api";
 import type { PlanItem, ResultSchedules } from "@/pages/Plan";
 import { Badge } from "@/components/ui/badge";
@@ -156,23 +157,50 @@ function ScheduleLine({ schedule, label }: { schedule: ResultSchedules["verifica
   return <p>{due && due.getTime() <= Date.now() ? `Scheduled ${label} check due` : `Next ${label} check`} · <time dateTime={schedule.next_run_at}>{fmtDateTime(schedule.next_run_at)}</time></p>;
 }
 
-export function PlanItemResults({ item, pid, canEdit, schedules }: { item: PlanItem; pid: string; canEdit: boolean; schedules?: ResultSchedules }) {
+interface RecheckResult {
+  refreshed: boolean;
+  verified: boolean;
+  reopened: boolean;
+  audit_at: string | null;
+  measurement_checked: boolean;
+  metrics: number;
+}
+
+function checkMessage(item: PlanItem, result: RecheckResult) {
+  if (item.status === "skipped") return "Checked the latest data. This task remains skipped.";
+  if (result.reopened) return "The issue appeared again. This task has reopened.";
+  if (result.verified) return "Completion verified using the latest data.";
+  if (item.key === "business:closed_loop") {
+    if (!result.audit_at || !result.refreshed) return "No completed audit is available. Run Website crawl & SEO audit, then re-check.";
+    return `Site findings refreshed from the audit on ${fmtDateTime(result.audit_at)}. For newer data, run Website crawl & SEO audit.`;
+  }
+  if (result.measurement_checked) return result.metrics
+    ? "Results checked against the latest available measurements."
+    : "No comparable measurements are available yet.";
+  if (completionEvidence(item)) return "Checked the latest data. The existing verification still stands.";
+  if (item.verification_source) return item.verification_source === "Website audit"
+    ? "The latest audit hasn’t confirmed this fix. If the site changed, run Website crawl & SEO audit first."
+    : `The latest data from ${item.verification_source} hasn’t confirmed completion yet.`;
+  if (item.status === "done") return "Checked the saved result. Completion was recorded manually.";
+  if (result.refreshed) return "Suggestions refreshed from the latest data. Completion requires manual review.";
+  return "This task needs manual review. Record the result when you finish it.";
+}
+
+export function PlanItemResults({ item, pid, canEdit, schedules, onRechecked }: {
+  item: PlanItem; pid: string; canEdit: boolean; schedules?: ResultSchedules; onRechecked: () => Promise<unknown>;
+}) {
   const links = useLinkedPlanActions(pid);
   const action = links.data?.[item.id];
   const actionId = action?.action_id;
-  const qc = useQueryClient();
   const outcomes = useQuery({
     queryKey: ["outcomes", pid, actionId],
     queryFn: () => api.get<Measurement[]>(`/brands/${pid}/actions/${actionId}/outcomes`),
     enabled: !!actionId,
     refetchInterval: 60000,
   });
-  const measure = useMutation({
-    mutationFn: () => api.post<Outcome[]>(`/brands/${pid}/actions/${actionId}/measure`),
-    onSuccess: () => Promise.all([
-      qc.invalidateQueries({ queryKey: ["outcomes", pid, actionId] }),
-      qc.invalidateQueries({ queryKey: ["scorecard", pid] }),
-    ]),
+  const recheck = useMutation({
+    mutationFn: () => api.post<RecheckResult>(`/brands/${pid}/plan/items/${item.id}/recheck`),
+    onSuccess: onRechecked,
   });
   const pending = links.isLoading || (actionId && outcomes.isLoading);
   const dataError = links.error || outcomes.error;
@@ -212,10 +240,14 @@ export function PlanItemResults({ item, pid, canEdit, schedules }: { item: PlanI
     <section aria-label="Task results" className="space-y-2 rounded-md border bg-white p-4 dark:bg-slate-900">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2"><h2 className="font-semibold">Results</h2><Badge variant={automatic ? "info" : "muted"}>{automatic ? "Auto" : "Manual"}</Badge></div>
-        {measuring && canEdit && <Button size="sm" variant="outline" disabled={measure.isPending} onClick={() => measure.mutate()}>
-          {measure.isPending ? "Checking…" : "Check for new data"}
+        {canEdit && <Button type="button" size="sm" variant="outline" disabled={recheck.isPending} onClick={() => recheck.mutate()}
+          data-tooltip="Check this task against the latest collected data without starting new jobs">
+          <RefreshCw aria-hidden="true" className={`h-3.5 w-3.5 ${recheck.isPending ? "animate-spin" : ""}`} />
+          {recheck.isPending ? "Checking…" : "Re-check"}
         </Button>}
       </div>
+      {recheck.data && <p role="status" className="text-xs text-muted-foreground">{checkMessage(item, recheck.data)}</p>}
+      <ErrorBox error={recheck.error} />
       {proof ? <div>
         <p className="font-medium">Verified by {proof.source || source || "SeenMesh"}</p>
         <p className="text-sm">{proof.evidence}</p>
@@ -268,7 +300,7 @@ export function PlanItemResults({ item, pid, canEdit, schedules }: { item: PlanI
       </div>}
       {previous.length > 0 && <details><summary className="cursor-pointer text-xs font-medium">Previous measurements</summary><MeasurementTable measurements={previous} /></details>}
       {pending && <p className="text-xs text-muted-foreground">Loading results…</p>}
-      <ErrorBox error={dataError || measure.error} />
+      <ErrorBox error={dataError} />
     </section>
   );
 }

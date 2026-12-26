@@ -127,6 +127,15 @@ def keep_verification_urls(db: Session, item: PlanItem, suggestions: dict) -> di
     return scope
 
 
+def usable_audit(db: Session, run) -> bool:
+    if not run or not run.html_pages:
+        return False
+    if not run.job_id:
+        return True
+    job = db.get(CollectionJob, run.job_id)
+    return bool(job and job.status == "succeeded")
+
+
 class _Evidence:
     def __init__(self, db: Session, brand_id: UUID, now: datetime):
         self.db, self.brand_id, self.now = db, brand_id, now
@@ -138,13 +147,7 @@ class _Evidence:
     @cached_property
     def crawl(self):
         run = D.latest_crawl_run(self.db, self.domain.id) if self.domain else None
-        if not run or not run.html_pages:
-            return None
-        if run.job_id:
-            job = self.db.get(CollectionJob, run.job_id)
-            if not job or job.status != "succeeded":
-                return None
-        return run
+        return run if usable_audit(self.db, run) else None
 
     @cached_property
     def pages(self):

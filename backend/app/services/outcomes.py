@@ -91,7 +91,7 @@ def measure_action(db: Session, action: ActionRecord, window_days: int = 28, *,
                 out[index] = existing
             else:
                 db.add(measurement)
-    db.commit()
+    db.flush()  # The caller commits the measurement and its activity together.
     return out
 
 

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_editable_brand, Principal, get_principal, get_brand
 from app.core.db import get_db
 from app.intelligence.developer_brief import build_brief, is_developer_item
-from app.intelligence.playbook import complete_actions_for_item, mark_complete, plan_summary, undo_complete
+from app.intelligence.playbook import complete_actions_for_item, mark_complete, plan_summary, recheck_item, undo_complete
 from app.intelligence.scorecard import INDEX_LABELS, INDEX_LEVERS
 from app.models.growth import plan_status_to_action
 from app.models import ActionRecord, PlanActivity, PlanItem, Brand, BrandMember, Schedule, User
@@ -22,10 +22,11 @@ from app.models.plan import PLAN_SECTIONS, PLAN_STATUSES
 from app.queue import get_queue
 from app.schemas.common import JobOut
 from app.services.manual_tasks import add_manual_task
+from app.services.outcomes import measure_action
 from app.services.archived_outcomes import archive_plan_outcomes
 from app.services.plan_activity import record_activity, record_status_change
 from app.services.plan_tracking import (auto_measurable, implementation_date, linked_actions_for_item, plan_targets,
-                                        sync_reopened_action_status)
+                                        refresh_action_targets, sync_reopened_action_status)
 from app.services.plan_verification import verification_source
 
 router = APIRouter(prefix="/brands/{brand_id}/plan", tags=["plan"])
@@ -197,6 +198,32 @@ def _locked_item(db: Session, brand_id: uuid.UUID, item_id: uuid.UUID) -> PlanIt
     if item is None:
         raise HTTPException(404, "Plan item not found")
     return item
+
+
+@router.post("/items/{item_id}/recheck")
+def recheck(item_id: uuid.UUID, brand: Brand = Depends(get_editable_brand), db: Session = Depends(get_db),
+            principal: Principal = Depends(get_principal)):
+    item = _locked_item(db, brand.id, item_id)
+    result = recheck_item(db, brand, item)
+    db.flush()  # Verification may have enrolled a new action.
+    actions = linked_actions_for_item(db, item)
+    if not actions and item.status == "done" and auto_measurable(item) and implementation_date(item):
+        complete_actions_for_item(db, item)
+        db.flush()
+        actions = linked_actions_for_item(db, item)
+    checked = measured = 0
+    for action in actions:
+        if item.status == "skipped" or action.status not in ("done", "in_progress"):
+            continue
+        refresh_action_targets(action, item)
+        if not (action.target_urls or action.target_keywords or action.target_prompt_ids or item.key.startswith("legacy-action:")):
+            continue
+        measured += len(measure_action(db, action))
+        checked += 1
+    result.update(measurement_checked=bool(checked), metrics=measured)
+    record_activity(db, item, "rechecked", principal.label, details={"refreshed": result["refreshed"], "metrics": measured})
+    db.commit()
+    return result
 
 
 @router.delete("/items/{item_id}", status_code=204)

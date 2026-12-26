@@ -48,6 +48,12 @@ Set a personal time zone under **Profile** or use the device default. This chang
 - **Growth Plan** also suggests longer projects such as a topic hub or an expert-reviewed Q&A library. Refresh the plan after collecting search data. The AI analyst can refine open initiatives. Review any proposed topics and generated drafts before publishing.
 - **Overview** includes landing page analytics and CSV import. Under **Scorecard**, use **Explain changes** to compare two snapshots. Review the inputs behind each score and compare changes with tasks completed on the same pages or keywords. Overlapping changes can make attribution uncertain.
 
+## Re-check a Growth Plan task
+
+Open a task and select **Re-check** in **Results**. Seenmesh uses the latest collected data for that task, checks any automatic completion criteria and updates tracked measurements when comparable data exists. Manual tasks still need your confirmation. Re-checking does not run a new crawl or call a paid provider.
+
+If you changed the site, run **Website crawl & SEO audit** in **Run jobs** first. Once it finishes, re-check the task. In the closed-loop checklist, use the copy icon beside **What we found on your site** to copy the findings, example URLs and reasons for missing pages.
+
 ## Manage team access
 
 Use **Team** to add people and assign Admin, Editor or Viewer access per brand. Account administrators can access all brands in the account. Brand admins can manage membership for their brand. Viewers have read-only access.

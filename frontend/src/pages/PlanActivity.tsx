@@ -79,6 +79,7 @@ const eventLabels: Record<string, string> = {
   tracking_started: "Result tracking started", tracking_updated: "Result tracking updated",
   tracking_removed: "Result tracking removed", rescored: "Priority recalculated",
   measurement_requested: "Checked for new data",
+  rechecked: "Re-checked task",
   draft_requested: "Content draft requested", draft_created: "Content draft created",
   draft_updated: "Content draft edited", draft_published: "Draft marked published", draft_deleted: "Content draft deleted",
 };

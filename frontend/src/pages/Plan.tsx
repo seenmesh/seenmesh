@@ -1,4 +1,5 @@
 import { integrationPaths } from "@/lib/integrationPaths";
+import { CopyButton } from "@/components/ui/copy-button";
 import { CsvExportButton, type CsvColumn } from "@/components/ui/csv-export";
 import { RowSelection, SelectAllRows, SelectRow } from "@/components/ui/row-selection";
 import { BatchActions } from "@/components/ui/batch-actions";
@@ -517,7 +518,7 @@ function ItemWorking({ item, pid, members, schedules, onDeleted }: ItemDetailPro
     <div className="space-y-4 text-sm">
       {item.why && <p className="whitespace-pre-line text-muted-foreground">{item.why}</p>}
       {item.key === "strategy:paid_traffic" && <PaidTrafficPlatforms />}
-      <PlanItemResults item={item} pid={pid} canEdit={canEdit} schedules={schedules} />
+      <PlanItemResults item={item} pid={pid} canEdit={canEdit} schedules={schedules} onRechecked={refresh} />
       {canEdit && done && manualResult && (
         resultDraft === null ? <Button variant="outline" size="sm" onClick={() => setResultDraft(item.note ?? "")}>{item.note ? "Edit result" : "Add result"}</Button> :
         <form className="space-y-2" onSubmit={e => { e.preventDefault(); if (resultDraft.trim()) saveResult.mutate(resultDraft.trim()); }}>
@@ -822,9 +823,11 @@ function Suggestions({ s }: { s: Record<string, any> }) {
   const filters = useColumnFilters<SearchSuggestion>();
   const sort = useNumericSort<SearchSuggestion>({ impressions: q => q.impressions, position: q => q.position });
   const blocks: JSX.Element[] = [];
-  const panel = (title: string, body: JSX.Element, key: string) => (
+  const panel = (title: string, body: JSX.Element, key: string, action?: JSX.Element) => (
     <div key={key} className="rounded-md border bg-slate-50 dark:bg-slate-800/60 p-3">
-      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">{title}</div>{body}
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</span>{action}
+      </div>{body}
     </div>
   );
   if (Array.isArray(s.success_criteria) && s.success_criteria.length) {
@@ -893,13 +896,19 @@ function Suggestions({ s }: { s: Record<string, any> }) {
       <li key={i} className="flex gap-2"><span className="font-semibold shrink-0 w-24">{c.stage}</span><span>{c.question}</span></li>))}</ol>, "checks"));
   }
   if (Array.isArray(s.coverage) && s.coverage.length) {
-    blocks.push(panel("What we found on your site", <ul className="space-y-1 text-xs">{s.coverage.map((c: any, i: number) => (
+    const coverage: { area: string; stage: string; found: boolean; examples?: string[]; why?: string }[] = s.coverage;
+    const text = coverage.map(c => {
+      const detail = c.found ? ["Found", ...(c.examples ?? [])].join(" · ") : ["Not found", c.why].filter(Boolean).join(" — ");
+      return `${c.area} (${c.stage}) · ${detail}`;
+    }).join("\n");
+    blocks.push(panel("What we found on your site", <ul className="space-y-1 text-xs">{coverage.map((c, i) => (
       <li key={i} className="flex gap-2 items-start min-w-0">
         <span className={cn("shrink-0", c.found ? "text-emerald-600" : "text-amber-600")}>{c.found ? <Check className="inline h-3.5 w-3.5" /> : <Minus className="inline h-3.5 w-3.5" />}</span>
-        <span className="min-w-0"><b>{c.area}</b> <span className="text-muted-foreground">({c.stage})</span>{c.found && c.examples?.[0]
-          ? <> · <PathLink url={String(c.examples[0])} /></>
+        <span className="min-w-0"><b>{c.area}</b> <span className="text-muted-foreground">({c.stage})</span>{c.found
+          ? <> · {c.examples?.[0] ? <PathLink url={c.examples[0]} /> : "Found"}</>
           : <span className="text-muted-foreground"> · not found — {c.why}</span>}</span>
-      </li>))}</ul>, "coverage"));
+      </li>))}</ul>, "coverage",
+      <CopyButton text={text} label="Copy site findings" copiedLabel="Site findings copied" />));
   }
   if (Array.isArray(s.missing) && s.missing.length) {
     blocks.push(panel("Pages to create", <ul className="space-y-1 text-xs">{s.missing.map((c: any, i: number) => (

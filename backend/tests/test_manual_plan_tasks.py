@@ -154,3 +154,79 @@ def test_manual_result_and_scheduled_verification_contract():
                                 target_keywords=["partner"])
             db.add(historic)
         assert client.post(f"{base}/items/{historic.id}/track", json={}).status_code == 409
+
+
+@pytest.mark.skipif(os.environ.get("RUN_DB_TESTS") != "1", reason="requires test PostgreSQL")
+def test_recheck_is_scoped_and_preserves_human_decisions():
+    from app.models import CrawlRun, Domain, PageSnapshot, PlanActivity, SearchObservation
+
+    Base.metadata.create_all(get_engine())
+    now = datetime.now(UTC)
+    completed = now - timedelta(days=15)
+    with session_scope() as db:
+        brand, other = (Brand(name="Test", slug=str(uuid4()), brand_name="Test") for _ in range(2))
+        viewer = User(email=f"{uuid4()}@example.test", password_hash="test")
+        db.add_all([brand, other, viewer])
+        db.flush()
+        db.add(BrandMember(brand_id=brand.id, user_id=viewer.id, role="viewer"))
+        domain = Domain(brand_id=brand.id, hostname="site.test", base_url="https://site.test")
+        db.add(domain)
+        db.flush()
+        run = CrawlRun(brand_id=brand.id, domain_id=domain.id, provider_key="siteone", html_pages=1, finished_at=now)
+        db.add(run)
+        db.flush()
+        db.add(PageSnapshot(brand_id=brand.id, domain_id=domain.id, crawl_run_id=run.id, url="https://site.test/pricing",
+                            path="/pricing", status_code=200, title="Plans", content_type="html"))
+
+        def task(key, **values):
+            section = key.split(":")[0]
+            return PlanItem(brand_id=brand.id, section=section, category="business", source="test", key=key,
+                            title=key, why="Check", last_seen_at=completed, **values)
+
+        loop = task("business:closed_loop", status="in_progress", note="Review checkout")
+        website = task("setup:website")
+        skipped = task("setup:crawl", status="skipped")
+        custom = task("manual:task", origin="user", status="done", note="Signed off", last_done_at=completed)
+        tracked = task("manual:tracked", origin="user", status="done", last_done_at=completed, target_keywords=["pricing"])
+        ai = task("strategy:discovery", origin="ai", suggestions={"personalized": True})
+        db.add_all([loop, website, skipped, custom, tracked, ai])
+        for days, clicks in ((-1, 2), (1, 4)):
+            db.add(SearchObservation(brand_id=brand.id, domain_id=domain.id, property_uri="site.test",
+                                     date=completed.date() + timedelta(days=days), page="https://site.test/pricing",
+                                     query="pricing", clicks=clicks, impressions=100, position=3))
+
+    principal = Principal(is_system=True)
+    app = FastAPI()
+    app.include_router(plan.router)
+    app.dependency_overrides[get_principal] = lambda: principal
+    with TestClient(app) as client:
+        def check(item, target=brand):
+            return client.post(f"/brands/{target.id}/plan/items/{item.id}/recheck")
+
+        assert check(loop, other).status_code == 404
+        principal = Principal(user=viewer)
+        assert check(loop).status_code == 403
+        principal = Principal(is_system=True)
+        result = check(loop).json()
+        assert result["refreshed"] and result["audit_at"] and not result["verified"]
+        with session_scope() as db:
+            changed = db.get(PlanItem, loop.id)
+            assert changed.suggestions["coverage"][0]["examples"] == ["https://site.test/pricing"]
+            assert changed.status == "in_progress" and changed.note == "Review checkout"
+            assert db.get(PlanItem, website.id).status == "todo"
+            assert len(db.scalars(select(PlanItem).where(PlanItem.brand_id == brand.id)).all()) == 6
+        assert check(website).json()["verified"]
+        assert not check(website).json()["verified"]
+        assert not check(skipped).json()["verified"]
+        assert not check(custom).json()["refreshed"]
+        assert not check(ai).json()["refreshed"]
+        metrics = check(tracked).json()["metrics"]
+        assert metrics > 0 and check(tracked).json()["metrics"] == metrics
+        with session_scope() as db:
+            assert db.get(PlanItem, website.id).status == "done"
+            assert db.get(PlanItem, skipped.id).status == "skipped"
+            assert db.get(PlanItem, custom.id).note == "Signed off"
+            assert db.get(PlanItem, ai.id).suggestions == {"personalized": True}
+            assert len(db.scalars(select(OutcomeMeasurement).where(OutcomeMeasurement.brand_id == brand.id)).all()) == metrics
+            assert db.scalars(select(PlanActivity).where(PlanActivity.plan_item_id == loop.id,
+                                                         PlanActivity.event == "rechecked")).one().actor == "system"
