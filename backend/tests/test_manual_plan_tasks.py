@@ -230,3 +230,75 @@ def test_recheck_is_scoped_and_preserves_human_decisions():
             assert len(db.scalars(select(OutcomeMeasurement).where(OutcomeMeasurement.brand_id == brand.id)).all()) == metrics
             assert db.scalars(select(PlanActivity).where(PlanActivity.plan_item_id == loop.id,
                                                          PlanActivity.event == "rechecked")).one().actor == "system"
+
+
+@pytest.mark.skipif(os.environ.get("RUN_DB_TESTS") != "1", reason="requires test PostgreSQL")
+def test_journey_checklist_survives_new_audits_and_plan_rebuilds():
+    from app.models import CrawlRun, Domain, PageSnapshot, PlanActivity
+
+    Base.metadata.create_all(get_engine())
+    now = datetime.now(UTC)
+    with session_scope() as db:
+        brand, other = (Brand(name="Journey", slug=str(uuid4()), brand_name="Journey") for _ in range(2))
+        viewer = User(email=f"{uuid4()}@example.test", password_hash="test")
+        db.add_all([brand, other, viewer])
+        db.flush()
+        domain = Domain(brand_id=brand.id, hostname="site.test", base_url="https://site.test")
+        db.add_all([domain, BrandMember(brand_id=brand.id, user_id=viewer.id, role="viewer")])
+        db.flush()
+        for hours, path in [(4, "/pricing"), (1, "/contact")]:
+            run = CrawlRun(brand_id=brand.id, domain_id=domain.id, provider_key="siteone",
+                           html_pages=1, finished_at=now - timedelta(hours=hours))
+            db.add(run)
+            db.flush()
+            db.add(PageSnapshot(brand_id=brand.id, domain_id=domain.id, crawl_run_id=run.id,
+                                url="https://site.test" + path, path=path, status_code=200, content_type="html"))
+        task = PlanItem(brand_id=brand.id, key="business:closed_loop", section="business", category="business",
+                        title="Old title", why="Old explanation", steps=["Old instructions"], source="business:loop",
+                        last_seen_at=now - timedelta(hours=2), note="Keep my note",
+                        suggestions={"checks": [{"stage": "old"}], "coverage": [{"area": "What you sell / pricing",
+                                     "found": True, "examples": ["https://site.test/pricing"]}]})
+        unrelated = PlanItem(brand_id=brand.id, key="setup:test", section="setup", category="setup",
+                             title="Other task", why="Other", source="playbook")
+        db.add_all([task, unrelated])
+
+    principal = Principal(is_system=True)
+    app = FastAPI()
+    app.include_router(plan.router)
+    app.dependency_overrides[get_principal] = lambda: principal
+    base = f"/brands/{brand.id}/plan"
+    path = f"{base}/items/{task.id}"
+    with TestClient(app) as client:
+        def current():
+            return next(i for i in client.get(base).json()["business"] if i["id"] == str(task.id))
+
+        def change(key, checked=True, item_path=path):
+            return client.put(f"{item_path}/checks/{key}", json={"checked": checked})
+
+        before = current()
+        assert before["title"] == "Check your customer journey end to end" and not before["steps"]
+        assert before["suggestions"]["coverage"][0]["label"] == "Pricing"
+        assert datetime.fromisoformat(before["suggestions"]["audit_at"]) == now - timedelta(hours=4)
+        assert len(before["suggestions"]["checklist"]) == 5 and "checks" not in before["suggestions"]
+        assert change("invalid").status_code == 404
+        assert change("offer", item_path=f"{base}/items/{unrelated.id}").status_code == 404
+        assert change("offer", item_path=path.replace(str(brand.id), str(other.id))).status_code == 404
+        principal = Principal(user=viewer)
+        assert change("offer").status_code == 403
+        principal = Principal(is_system=True)
+        for key in ("offer", "offer", "purchase", "delivery", "support", "feedback"):
+            assert change(key).status_code == 204
+        assert current()["status"] == "todo"
+        assert change("feedback", False).status_code == 204
+        assert client.post(path + "/recheck").json()["refreshed"]
+        assert sum(c["checked"] for c in current()["suggestions"]["checklist"]) == 4
+        with session_scope() as db:
+            sync_plan(db, db.get(Brand, brand.id))
+            events = db.scalars(select(PlanActivity).where(PlanActivity.plan_item_id == task.id,
+                                                          PlanActivity.event == "checklist_updated")).all()
+            assert len(events) == 6
+        after = current()
+        assert after["note"] == "Keep my note" and after["status"] == "todo"
+        assert [c["checked"] for c in after["suggestions"]["checklist"]] == [True, True, True, True, False]
+        assert datetime.fromisoformat(after["suggestions"]["audit_at"]) == now - timedelta(hours=1)
+        assert after["suggestions"]["coverage"][1]["examples"] == ["https://site.test/contact"]

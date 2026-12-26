@@ -2592,8 +2592,18 @@ test("copy site findings and re-check one plan item from the drawer and full pag
     { area: "Pricing", stage: "Decide", found: true, examples: ["https://mockreal.com/pricing", "https://mockreal.com/plans"] },
     { area: "Contact", stage: "Support", found: false, examples: [] as string[], why: "Customers need help." },
   ];
-  const loop = { id: "loop", key: "business:closed_loop", title: "Check your business runs as a closed loop, end to end",
-    category: "business", section: "business", cadence: "once", status: "todo", result_mode: "manual", suggestions: { coverage } };
+  const checklist = ["offer", "purchase", "delivery", "support", "feedback"].map(id => ({ id, label: "Check " + id, checked: false }));
+  const loop = { id: "loop", key: "business:closed_loop", title: "Check your customer journey end to end",
+    category: "business", section: "business", cadence: "once", status: "todo", result_mode: "manual",
+    suggestions: { coverage, checklist, audit_at: "2026-12-26T10:30:00Z" } };
+  await page.route(base + "/items/loop/checks/*", async route => {
+    expect(route.request().method()).toBe("PUT");
+    const key = route.request().url().split("/").at(-1);
+    const step = checklist.find(c => c.id === key)!;
+    if (key === "delivery") return route.fulfill({ status: 503, json: { detail: "Unable to save" } });
+    step.checked = route.request().postDataJSON().checked;
+    return route.fulfill({ status: 204 });
+  });
   const other = { ...loop, id: "call", key: "manual:call", title: "Call a customer", section: "manual", suggestions: {} };
   await page.route(base, route => route.fulfill({ json: {
     summary: {}, setup: [], routine: [], fix: [], members: [], business: [loop], manual: [other],
@@ -2608,18 +2618,37 @@ test("copy site findings and re-check one plan item from the drawer and full pag
   });
   await page.goto("/brand/mockreal/plan?item=loop");
   const drawer = page.getByRole("dialog");
+  const panel = drawer.getByRole("region", { name: "Website coverage" });
+  await expect(panel.getByText("1/2 found")).toBeVisible();
+  await expect(panel.getByText(/Last audit/)).toBeVisible();
+  await expect(panel.locator("tbody tr").first()).toContainText("Contact");
+  await expect(drawer.getByRole("heading", { name: "Results" })).toHaveCount(0);
+  await expect(drawer.getByRole("checkbox")).toHaveCount(5);
+  await drawer.getByRole("checkbox", { name: "Check offer" }).check();
+  await expect(drawer.getByText("1/5", { exact: true })).toBeVisible();
+  await drawer.getByRole("checkbox", { name: "Check delivery" }).click();
+  await expect(drawer.getByText("Unable to save")).toBeVisible();
+  await expect(drawer.getByRole("checkbox", { name: "Check delivery" })).not.toBeChecked();
   const copy = drawer.getByRole("button", { name: "Copy site findings" });
   await copy.click();
   await expect(drawer.getByRole("button", { name: "Site findings copied" })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    "Pricing (Decide) · Found · https://mockreal.com/pricing · https://mockreal.com/plans\nContact (Support) · Not found — Customers need help.");
+    "Contact (Support) · Not found — Customers need help.\nPricing (Decide) · Found · https://mockreal.com/pricing · https://mockreal.com/plans");
   const recheck = page.getByRole("button", { name: "Re-check", exact: true });
   await recheck.click();
   await expect(drawer.getByText("Check unavailable")).toBeVisible();
   await recheck.click();
-  await expect(drawer.getByText(/Site findings refreshed from the audit/)).toBeVisible();
+  await expect(drawer.getByText("Coverage refreshed.")).toBeVisible();
+  await expect(panel.getByText("2/2 found")).toBeVisible();
+  await expect(drawer.getByRole("checkbox", { name: "Check offer" })).toBeChecked();
   await expect(drawer.locator('a[href="https://mockreal.com/contact"]')).toBeVisible();
   await expect(drawer.getByRole("button", { name: "Mark done", exact: true })).toBeVisible();
+  await drawer.getByRole("button", { name: "Expand", exact: true }).click();
+  await page.reload();
+  const offer = page.getByRole("checkbox", { name: "Check offer" });
+  await expect(offer).toBeChecked();
+  await offer.uncheck();
+  await expect(page.getByText("0/5", { exact: true })).toBeVisible();
   await page.goto("/brand/mockreal/plan/call");
   await recheck.click();
   await expect(page.getByText(/This task needs manual review/)).toBeVisible();
@@ -2631,10 +2660,11 @@ test("a viewer can copy site findings but cannot re-check or change the task", a
   await page.route("**/api/brands/mockreal-id/plan", route => route.fulfill({ json: {
     summary: {}, setup: [], routine: [], fix: [], members: [], business: [
       { id: "loop", key: "business:closed_loop", title: "Check the customer journey", category: "business",
-        section: "business", cadence: "once", status: "todo", suggestions: { coverage: [{ area: "Pricing", stage: "Decide", found: false }] } },
+        section: "business", cadence: "once", status: "todo", suggestions: { coverage: [{ area: "Pricing", stage: "Decide", found: false }], checklist: [{ id: "offer", label: "Pricing is clear.", checked: true }] } },
     ],
   } }));
   await page.goto("/brand/mockreal/plan/loop");
   await expect(page.getByRole("button", { name: "Copy site findings" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Pricing is clear." })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Re-check", exact: true })).toHaveCount(0);
 });

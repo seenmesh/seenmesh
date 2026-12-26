@@ -751,17 +751,27 @@ JOURNEY_PAGES: dict[str, dict[str, Any]] = {
                  "stage": "Decide", "why": "Proof from other customers is the strongest conversion lever and gets quoted by AI assistants."},
 }
 
-CLOSED_LOOP_CHECKS = [
-    {"stage": "1. Attract", "question": "Can a stranger understand what you sell and for whom within 10 seconds of landing?"},
-    {"stage": "2. Decide", "question": "Is pricing (or a clear 'how to get a quote') visible without talking to anyone?"},
-    {"stage": "3. Buy", "question": "Can someone actually buy or book right now — and does that path work end to end today?"},
-    {"stage": "4. Deliver", "question": "After paying, does the customer get what they bought without you doing manual work each time?"},
-    {"stage": "5. Onboard", "question": "Is there a first-run guide, welcome email or walkthrough so they reach value quickly?"},
-    {"stage": "6. Support", "question": "Is there one place to ask for help, and do you answer within a stated time?"},
-    {"stage": "7. After-sales", "question": "Do you follow up, ask for a review, and have a clear refund/renewal policy?"},
-    {"stage": "8. Feedback", "question": "Do support questions and lost deals get fed back into the product and the website copy?"},
-]
+JOURNEY_KEY = "business:closed_loop"
+JOURNEY_TITLE = "Check your customer journey end to end"
+JOURNEY_SUMMARY = "Make sure customers can discover, buy, use and get support for your product."
+JOURNEY_CHECKS = {
+    "offer": "Customers understand the offer and price.",
+    "purchase": "Customers can buy or book successfully.",
+    "delivery": "Delivery and onboarding work as expected.",
+    "support": "Customers can get help and request refunds.",
+    "feedback": "You collect and act on customer feedback.",
+}
+JOURNEY_LABELS = {JOURNEY_PAGES[key]["label"]: label for key, label in {
+    "offer": "Pricing", "contact": "Contact", "about": "About", "help": "Help & FAQ",
+    "terms": "Terms of service", "privacy": "Privacy policy", "refund": "Refund policy", "proof": "Customer testimonials",
+}.items()}
 
+
+def _preserve_checklist(item: PlanItem, draft: Draft, suggestions: dict) -> dict:
+    # Refreshing site evidence must never replace the team's manual review.
+    if draft.key == JOURNEY_KEY:
+        return {**suggestions, "completed_checks": (item.suggestions or {}).get("completed_checks", [])}
+    return suggestions
 
 
 # Places where buyers compare options and where AI assistants look for evidence about a brand.
@@ -816,16 +826,8 @@ def _business_findings(db: Session, brand: Brand, domain, run) -> list[Draft]:
         if not hits:
             missing.append(entry)
 
-    out.append(Draft("business:closed_loop", "business", "business", "Check your business runs as a closed loop, end to end",
-                     "Traffic only turns into revenue if every stage works: attract → decide → buy → deliver → support → after-sales → feedback. "
-                     "Gaps here waste every visit the rest of this plan earns you.",
-                     ["Walk through the 8 questions below as if you were a new customer — ideally buy from yourself once",
-                      "Write down where the loop breaks (no pricing, manual delivery, no follow-up …)",
-                      "Fix the weakest stage first; it caps everything upstream of it",
-                      "Tick this off once you have been through the full loop yourself"],
-                     impact=95, effort=3,
-                     suggestions={"checks": CLOSED_LOOP_CHECKS, "coverage": coverage,
-                                  "note": f"Detected from {len(pages)} crawled pages — a missing page is a hint, not proof; you may cover the stage elsewhere."},
+    out.append(Draft(JOURNEY_KEY, "business", "business", JOURNEY_TITLE, JOURNEY_SUMMARY, [],
+                     impact=95, effort=3, suggestions={"coverage": coverage, "audit_at": run.finished_at.isoformat()},
                      source="business:loop"))
 
     if missing:
@@ -1053,7 +1055,8 @@ def _refresh_draft(db: Session, item: PlanItem, d: Draft, now: datetime) -> None
         item.history = [*(item.history or []), {"at": now.isoformat(), "event": "rescored",
                                                 "from": item.priority, "to": prio}][-50:]
     suggestions = d.suggestions if item.resolved_at else keep_verification_urls(db, item, d.suggestions)
-    item.title, item.why, item.steps, item.suggestions, item.evidence = d.title, d.why, d.steps, suggestions, d.evidence
+    item.title, item.why, item.steps = d.title, d.why, d.steps
+    item.suggestions, item.evidence = _preserve_checklist(item, d, suggestions), d.evidence
     item.impact, item.confidence, item.effort = d.impact, d.confidence, d.effort
     item.priority, item.score_breakdown, item.category, item.last_seen_at = prio, breakdown, d.category, now
     item.target_urls, item.target_keywords = d.target_urls[:50], d.target_keywords[:50]
@@ -1156,7 +1159,7 @@ def sync_one(db: Session, brand_id: uuid.UUID, draft: Draft) -> PlanItem:
             item.section, item.category, item.origin, item.source = draft.section, draft.category, draft.origin, draft.source
             item.target_urls, item.target_keywords = draft.target_urls[:50], draft.target_keywords[:50]
         item.title, item.why, item.steps = draft.title, draft.why, draft.steps
-        item.suggestions, item.evidence = draft.suggestions, draft.evidence
+        item.suggestions, item.evidence = _preserve_checklist(item, draft, draft.suggestions), draft.evidence
         item.impact, item.confidence, item.effort = draft.impact, draft.confidence, draft.effort
         item.priority, item.score_breakdown, item.last_seen_at = prio, breakdown, now
     db.commit()

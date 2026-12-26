@@ -52,7 +52,7 @@ Set a personal time zone under **Profile** or use the device default. This chang
 
 Open a task and select **Re-check** in **Results**. Seenmesh uses the latest collected data for that task, checks any automatic completion criteria and updates tracked measurements when comparable data exists. Manual tasks still need your confirmation. Re-checking does not run a new crawl or call a paid provider.
 
-If you changed the site, run **Website crawl & SEO audit** in **Run jobs** first. Once it finishes, re-check the task. In the closed-loop checklist, use the copy icon beside **What we found on your site** to copy the findings, example URLs and reasons for missing pages.
+If you changed the site, run **Website crawl & SEO audit** in **Run jobs** first. Once it finishes, re-check the task. In **Check your customer journey end to end**, **Website coverage** lists missing pages first. The copy icon copies the findings, example URLs and reasons for missing pages. The five manual checks save as you go and stay checked across audits and plan refreshes. Select **Mark done** when you finish your review.
 
 ## Manage team access
 

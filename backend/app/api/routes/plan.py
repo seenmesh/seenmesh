@@ -14,10 +14,12 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_editable_brand, Principal, get_principal, get_brand
 from app.core.db import get_db
 from app.intelligence.developer_brief import build_brief, is_developer_item
-from app.intelligence.playbook import complete_actions_for_item, mark_complete, plan_summary, recheck_item, undo_complete
+from app.intelligence import data as D
+from app.intelligence.playbook import (JOURNEY_CHECKS, JOURNEY_KEY, JOURNEY_LABELS, JOURNEY_SUMMARY, JOURNEY_TITLE,
+                                       complete_actions_for_item, mark_complete, plan_summary, recheck_item, undo_complete)
 from app.intelligence.scorecard import INDEX_LABELS, INDEX_LEVERS
 from app.models.growth import plan_status_to_action
-from app.models import ActionRecord, PlanActivity, PlanItem, Brand, BrandMember, Schedule, User
+from app.models import ActionRecord, CrawlRun, PlanActivity, PlanItem, Brand, BrandMember, Schedule, User
 from app.models.plan import PLAN_SECTIONS, PLAN_STATUSES
 from app.queue import get_queue
 from app.schemas.common import JobOut
@@ -30,6 +32,10 @@ from app.services.plan_tracking import (auto_measurable, implementation_date, li
 from app.services.plan_verification import verification_source
 
 router = APIRouter(prefix="/brands/{brand_id}/plan", tags=["plan"])
+
+
+class ChecklistIn(BaseModel):
+    checked: bool
 
 
 class StatusIn(BaseModel):
@@ -104,13 +110,23 @@ def _out(i: PlanItem, people: dict[uuid.UUID, dict] | None = None, tracked_metri
     assignee = (people or {}).get(i.assignee_id) if i.assignee_id else None
     verifies = verification_source(i)
     measures = auto_measurable(i)
+    title, why, steps, suggestions = i.title, i.why, i.steps, i.suggestions or {}
+    if i.key == JOURNEY_KEY:
+        # Older plans stored the long instructions and eight questions in the generated payload.
+        title, why, steps = JOURNEY_TITLE, JOURNEY_SUMMARY, []
+        suggestions = {
+            "coverage": [{**c, "label": JOURNEY_LABELS.get(c["area"], c["area"])} for c in suggestions.get("coverage", [])],
+            "audit_at": suggestions.get("audit_at"),
+            "checklist": [{"id": key, "label": label, "checked": key in suggestions.get("completed_checks", [])}
+                          for key, label in JOURNEY_CHECKS.items()],
+        }
     return {
         "assignee_id": str(i.assignee_id) if i.assignee_id else None, "assignee": assignee, "due_date": i.due_date,
         "confidence": i.confidence, "score_breakdown": i.score_breakdown, "origin": i.origin, "auto_measurable": measures,
         "result_mode": "auto" if verifies or measures or tracked_metrics else "manual", "verification_source": verifies,
         "target_urls": i.target_urls, "target_keywords": i.target_keywords, "history": i.history, "affects": _affects(i.category),
-        "developer": is_developer_item(i), "id": str(i.id), "seq": i.seq, "key": i.key, "section": i.section, "cadence": i.cadence, "category": i.category, "title": i.title, "why": i.why,
-            "steps": i.steps, "suggestions": i.suggestions or {}, "evidence": i.evidence, "impact": i.impact, "effort": i.effort, "priority": i.priority,
+        "developer": is_developer_item(i), "id": str(i.id), "seq": i.seq, "key": i.key, "section": i.section, "cadence": i.cadence, "category": i.category, "title": title, "why": why,
+        "steps": steps, "suggestions": suggestions, "evidence": i.evidence, "impact": i.impact, "effort": i.effort, "priority": i.priority,
             "status": i.status, "completions": i.completions, "next_due_at": i.next_due_at, "last_done_at": i.last_done_at, "resolved_at": i.resolved_at,
             "source": i.source, "note": i.note, "updated_at": i.updated_at,
             "due": i.section == "routine" and i.status != "skipped" and (i.next_due_at is None or i.next_due_at <= now)}
@@ -154,7 +170,14 @@ def get_plan(brand: Brand = Depends(get_brand), assignee_id: uuid.UUID | None = 
     sections = {section: [] for section in PLAN_SECTIONS}
     for item, tracked in db.execute(stmt):
         if item.section in sections:
-            sections[item.section].append(_out(item, people, tracked_metrics=tracked))
+            row = _out(item, people, tracked_metrics=tracked)
+            if item.key == JOURNEY_KEY and not row["suggestions"]["audit_at"]:
+                # Legacy findings predate audit_at. Never attribute them to a newer crawl.
+                domain = next(iter(D.primary_domains(db, brand.id)), None)
+                if domain:
+                    row["suggestions"]["audit_at"] = db.scalar(select(func.max(CrawlRun.finished_at)).where(
+                        CrawlRun.domain_id == domain.id, CrawlRun.brand_id == brand.id, CrawlRun.finished_at <= item.last_seen_at))
+            sections[item.section].append(row)
     cadence_order = {"daily": 0, "weekly": 1, "monthly": 2}
     sections["routine"].sort(key=lambda i: (cadence_order.get(i["cadence"], 9), -i["priority"]))
     return {"summary": plan_summary(db, brand.id), "members": list(people.values()),
@@ -198,6 +221,26 @@ def _locked_item(db: Session, brand_id: uuid.UUID, item_id: uuid.UUID) -> PlanIt
     if item is None:
         raise HTTPException(404, "Plan item not found")
     return item
+
+
+@router.put("/items/{item_id}/checks/{check_id}", status_code=204)
+def set_journey_check(item_id: uuid.UUID, check_id: str, body: ChecklistIn, brand: Brand = Depends(get_editable_brand),
+                      db: Session = Depends(get_db), principal: Principal = Depends(get_principal)):
+    item = _locked_item(db, brand.id, item_id)
+    if item.key != JOURNEY_KEY or check_id not in JOURNEY_CHECKS:
+        raise HTTPException(404, "Checklist step not found")
+    suggestions = item.suggestions or {}
+    completed = set(suggestions.get("completed_checks", []))
+    if (check_id in completed) != body.checked:
+        if body.checked:
+            completed.add(check_id)
+        else:
+            completed.discard(check_id)
+        item.suggestions = {**suggestions, "completed_checks": sorted(completed)}
+        record_activity(db, item, "checklist_updated", principal.label,
+                        details={"step": JOURNEY_CHECKS[check_id], "checked": body.checked})
+        db.commit()
+    return Response(status_code=204)
 
 
 @router.post("/items/{item_id}/recheck")
