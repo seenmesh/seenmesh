@@ -810,24 +810,47 @@ def business_items(db: Session, brand: Brand) -> list[Draft]:
     """Trust and customer-journey basics. Detected where possible; a guided self-check where judgement is needed."""
     domain = next(iter(D.primary_domains(db, brand.id)), None)
     run = D.latest_crawl_run(db, domain.id) if domain else None
-    return _business_findings(db, brand, domain, run) if run else []
+    return _business_findings(db, brand, domain, run) if usable_audit(db, run) else []
+
+
+def _journey_evidence(pages, run) -> dict:
+    paths = [(p.path or "/").lower() + " " + (p.title or "").lower() for p in pages]
+    coverage = []
+    for cfg in JOURNEY_PAGES.values():
+        hits = [p.url for p, blob in zip(pages, paths, strict=False) if any(pat in blob for pat in cfg["patterns"])]
+        entry = {"area": cfg["label"], "stage": cfg["stage"], "found": bool(hits), "examples": hits[:3], "why": cfg["why"]}
+        coverage.append(entry)
+    return {"coverage": coverage, "audit_at": run.finished_at.isoformat(),
+            "audit_job_id": str(run.job_id) if run.job_id else None}
+
+
+def stage_journey_coverage(db: Session, domain, run) -> None:
+    """Save evidence in the job completion transaction, preserving concurrent manual edits."""
+    if not run.html_pages or not run.finished_at or run.domain_id != domain.id or run.brand_id != domain.brand_id:
+        return
+    primary = next(iter(D.primary_domains(db, domain.brand_id)), None)
+    if not primary or primary.id != domain.id:
+        return
+    item = db.scalar(select(PlanItem).where(
+        PlanItem.brand_id == domain.brand_id, PlanItem.key == JOURNEY_KEY,
+    ).with_for_update().execution_options(populate_existing=True))
+    if not item or D.latest_crawl_run(db, domain.id) != run:
+        return
+    pages = db.execute(select(PageSnapshot.path, PageSnapshot.title, PageSnapshot.url).where(
+        PageSnapshot.crawl_run_id == run.id, PageSnapshot.content_type == "html", PageSnapshot.status_code == 200,
+    )).all()
+    if pages:
+        item.suggestions = {**(item.suggestions or {}), **_journey_evidence(pages, run)}
 
 
 def _business_findings(db: Session, brand: Brand, domain, run) -> list[Draft]:
     out: list[Draft] = []
     pages = D.html_pages(db, run.id)
-    paths = [(p.path or "/").lower() + " " + (p.title or "").lower() for p in pages]
-    coverage = []
-    missing = []
-    for key, cfg in JOURNEY_PAGES.items():
-        hits = [p.url for p, blob in zip(pages, paths, strict=False) if any(pat in blob for pat in cfg["patterns"])]
-        entry = {"area": cfg["label"], "stage": cfg["stage"], "found": bool(hits), "examples": hits[:3], "why": cfg["why"]}
-        coverage.append(entry)
-        if not hits:
-            missing.append(entry)
-
+    evidence = _journey_evidence(pages, run)
+    coverage = evidence["coverage"]
+    missing = [c for c in coverage if not c["found"]]
     out.append(Draft(JOURNEY_KEY, "business", "business", JOURNEY_TITLE, JOURNEY_SUMMARY, [],
-                     impact=95, effort=3, suggestions={"coverage": coverage, "audit_at": run.finished_at.isoformat()},
+                     impact=95, effort=3, suggestions=evidence,
                      source="business:loop"))
 
     if missing:

@@ -50,9 +50,11 @@ Set a personal time zone under **Profile** or use the device default. This chang
 
 ## Re-check a Growth Plan task
 
-Open a task and select **Re-check** in **Results**. Seenmesh uses the latest collected data for that task, checks any automatic completion criteria and updates tracked measurements when comparable data exists. Manual tasks still need your confirmation. Re-checking does not run a new crawl or call a paid provider.
+In **Check your customer journey end to end**, select **Re-check** under **Website coverage** to audit the primary website. Cloud charges normal crawl credits. If an audit is already queued or running, Seenmesh follows it without starting another. You can close the task while it runs. A successful audit updates the findings and timestamp. If the audit fails, is cancelled or finds no usable pages, the previous findings stay visible.
 
-If you changed the site, run **Website crawl & SEO audit** in **Run jobs** first. Once it finishes, re-check the task. In **Check your customer journey end to end**, **Website coverage** lists missing pages first. The copy icon copies the findings, example URLs and reasons for missing pages. The five manual checks save as you go and stay checked across audits and plan refreshes. Select **Mark done** when you finish your review.
+Missing pages appear first. The copy icon copies findings, example URLs and reasons for missing pages. The five manual checks stay checked across audits and plan refreshes. Select **Mark done** when you finish your review.
+
+For other tasks, **Re-check** in **Results** checks completion criteria and tracked measurements using existing data. It does not start a crawl or call a paid provider. To collect new site data first, run **Website crawl & SEO audit** in **Run jobs**. Manual tasks still need your confirmation.
 
 ## Manage team access
 

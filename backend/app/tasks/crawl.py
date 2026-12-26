@@ -112,6 +112,10 @@ def crawl_domain(ctx: TaskContext) -> dict[str, Any]:
     ctx.db.commit()
 
     ctx.progress(100, "Done")
+    # Progress commits independently. Keep the plan update atomic with queue.complete().
+    from app.intelligence.playbook import stage_journey_coverage
+
+    stage_journey_coverage(ctx.db, domain, run)
     return {"crawl_run_id": str(run.id), "total_urls": run.total_urls, "html_pages": run.html_pages,
             "findings": dict(counts), "overall_score": (normalized.quality_scores.get("overall") or {}).get("score"),
             "signal_pages": signal_pages,

@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import delete, func, or_, select, tuple_
 from sqlalchemy.orm import Session
@@ -19,7 +19,7 @@ from app.intelligence.playbook import (JOURNEY_CHECKS, JOURNEY_KEY, JOURNEY_LABE
                                        complete_actions_for_item, mark_complete, plan_summary, recheck_item, undo_complete)
 from app.intelligence.scorecard import INDEX_LABELS, INDEX_LEVERS
 from app.models.growth import plan_status_to_action
-from app.models import ActionRecord, CrawlRun, PlanActivity, PlanItem, Brand, BrandMember, Schedule, User
+from app.models import ActionRecord, CollectionJob, CrawlRun, PlanActivity, PlanItem, Brand, BrandMember, Schedule, User
 from app.models.plan import PLAN_SECTIONS, PLAN_STATUSES
 from app.queue import get_queue
 from app.schemas.common import JobOut
@@ -159,6 +159,14 @@ def _result_schedules(db: Session, brand_id: uuid.UUID) -> dict:
     return {"verification": next_schedule(jobs), "measurement": next_schedule(("measure_outcomes",))}
 
 
+def _website_audit(db: Session, brand_id: uuid.UUID, domain_id: uuid.UUID) -> CollectionJob | None:
+    active = CollectionJob.status.in_(("queued", "running"))
+    return db.scalar(select(CollectionJob).where(
+        CollectionJob.brand_id == brand_id, CollectionJob.task_type == "crawl_domain",
+        CollectionJob.params["domain_id"].astext == str(domain_id),
+    ).order_by(active.desc(), CollectionJob.created_at.desc()).limit(1))
+
+
 @router.get("")
 def get_plan(brand: Brand = Depends(get_brand), assignee_id: uuid.UUID | None = None,
              db: Session = Depends(get_db)):
@@ -168,13 +176,20 @@ def get_plan(brand: Brand = Depends(get_brand), assignee_id: uuid.UUID | None = 
         stmt = stmt.where(PlanItem.assignee_id == assignee_id)
     people = _people(db, brand.id)
     sections = {section: [] for section in PLAN_SECTIONS}
+    # Read job state first so a completed job always comes with its committed findings.
+    domain = next(iter(D.primary_domains(db, brand.id)), None)
+    audit = _website_audit(db, brand.id, domain.id) if domain else None
     for item, tracked in db.execute(stmt):
         if item.section in sections:
             row = _out(item, people, tracked_metrics=tracked)
-            if item.key == JOURNEY_KEY and not row["suggestions"]["audit_at"]:
+            if item.key == JOURNEY_KEY and domain:
+                if audit:
+                    row["suggestions"]["audit_job"] = {
+                        "id": str(audit.id), "status": audit.status, "progress": audit.progress,
+                        "applied": (item.suggestions or {}).get("audit_job_id") == str(audit.id),
+                    }
                 # Legacy findings predate audit_at. Never attribute them to a newer crawl.
-                domain = next(iter(D.primary_domains(db, brand.id)), None)
-                if domain:
+                if not row["suggestions"]["audit_at"]:
                     row["suggestions"]["audit_at"] = db.scalar(select(func.max(CrawlRun.finished_at)).where(
                         CrawlRun.domain_id == domain.id, CrawlRun.brand_id == brand.id, CrawlRun.finished_at <= item.last_seen_at))
             sections[item.section].append(row)
@@ -247,6 +262,20 @@ def set_journey_check(item_id: uuid.UUID, check_id: str, body: ChecklistIn, bran
 def recheck(item_id: uuid.UUID, brand: Brand = Depends(get_editable_brand), db: Session = Depends(get_db),
             principal: Principal = Depends(get_principal)):
     item = _locked_item(db, brand.id, item_id)
+    if item.key == JOURNEY_KEY:
+        domain = next(iter(D.primary_domains(db, brand.id)), None)
+        if not domain:
+            raise HTTPException(409, "Add an active primary website before running a website audit.")
+        job = _website_audit(db, brand.id, domain.id)
+        if not job or job.status not in ("queued", "running"):
+            job = get_queue().enqueue(
+                db, task_type="crawl_domain", brand_id=brand.id, params={"domain_id": str(domain.id)},
+                idempotency_key=f"crawl_domain:{brand.id}:{domain.id}", run_label="Re-check website coverage",
+                max_attempts=1,
+            )
+            record_activity(db, item, "audit_requested", principal.label, details={"job_id": str(job.id)})
+        db.commit()
+        return JSONResponse({"audit_job_id": str(job.id)}, status_code=202)
     result = recheck_item(db, brand, item)
     db.flush()  # Verification may have enrolled a new action.
     actions = linked_actions_for_item(db, item)

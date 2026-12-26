@@ -161,7 +161,6 @@ interface RecheckResult {
   refreshed: boolean;
   verified: boolean;
   reopened: boolean;
-  audit_at: string | null;
   measurement_checked: boolean;
   metrics: number;
 }
@@ -170,10 +169,6 @@ function checkMessage(item: PlanItem, result: RecheckResult) {
   if (item.status === "skipped") return "Checked the latest data. This task remains skipped.";
   if (result.reopened) return "The issue appeared again. This task has reopened.";
   if (result.verified) return "Completion verified using the latest data.";
-  if (item.key === "business:closed_loop") {
-    if (!result.audit_at || !result.refreshed) return "No completed audit is available. Run Website crawl & SEO audit, then re-check.";
-    return "Coverage refreshed.";
-  }
   if (result.measurement_checked) return result.metrics
     ? "Results checked against the latest available measurements."
     : "No comparable measurements are available yet.";
@@ -186,19 +181,46 @@ function checkMessage(item: PlanItem, result: RecheckResult) {
   return "This task needs manual review. Record the result when you finish it.";
 }
 
+interface AuditJob {
+  id: string;
+  status: string;
+  progress: number;
+  applied: boolean;
+}
+
+export function auditInProgress(item: PlanItem) {
+  const audit: AuditJob | undefined = item.suggestions?.audit_job;
+  return item.key === "business:closed_loop" && (audit?.status === "queued" || audit?.status === "running");
+}
+
+function auditMessage(audit: AuditJob | undefined, requested?: string) {
+  if (audit?.status === "queued") return "Website audit queued…";
+  if (audit?.status === "running") return `Checking website… ${audit.progress}%`;
+  if (!requested || audit?.id !== requested) return null;
+  if (audit.status === "cancelled") return "Audit cancelled. Previous findings kept.";
+  if (audit.status === "failed") return "Website audit failed. Previous findings kept.";
+  return audit.applied ? "Coverage refreshed." : "No new coverage data. Previous findings kept.";
+}
+
 export function useTaskRecheck(item: PlanItem, pid: string, canEdit: boolean, onRechecked: () => Promise<unknown>) {
   const recheck = useMutation({
-    mutationFn: () => api.post<RecheckResult>(`/brands/${pid}/plan/items/${item.id}/recheck`),
+    mutationFn: () => api.post<RecheckResult | { audit_job_id: string }>(`/brands/${pid}/plan/items/${item.id}/recheck`),
     onSuccess: onRechecked,
   });
+  const journey = item.key === "business:closed_loop";
+  const checking = recheck.isPending || auditInProgress(item);
+  const result = recheck.data;
+  const message = journey
+    ? auditMessage(item.suggestions.audit_job, result && "audit_job_id" in result ? result.audit_job_id : undefined)
+    : result && "refreshed" in result && checkMessage(item, result);
   return {
-    button: canEdit && <Button type="button" size="sm" variant="outline" disabled={recheck.isPending} onClick={() => recheck.mutate()}
-      data-tooltip="Check this task against the latest collected data without starting new jobs">
-      <RefreshCw aria-hidden="true" className={`h-3.5 w-3.5 ${recheck.isPending ? "animate-spin" : ""}`} />
-      {recheck.isPending ? "Checking…" : "Re-check"}
+    button: canEdit && <Button type="button" size="sm" variant="outline" disabled={checking} onClick={() => recheck.mutate()}
+      data-tooltip={journey ? "Run a fresh website audit" : "Check this task against the latest collected data without starting new jobs"}>
+      <RefreshCw aria-hidden="true" className={`h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`} />
+      {checking ? "Checking…" : "Re-check"}
     </Button>,
     feedback: <>
-      {recheck.data && <p role="status" className="text-xs text-muted-foreground">{checkMessage(item, recheck.data)}</p>}
+      {message && <p role="status" className="text-xs text-muted-foreground">{message}</p>}
       <ErrorBox error={recheck.error} />
     </>,
   };

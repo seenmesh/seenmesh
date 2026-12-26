@@ -2595,7 +2595,8 @@ test("copy site findings and re-check one plan item from the drawer and full pag
   const checklist = ["offer", "purchase", "delivery", "support", "feedback"].map(id => ({ id, label: "Check " + id, checked: false }));
   const loop = { id: "loop", key: "business:closed_loop", title: "Check your customer journey end to end",
     category: "business", section: "business", cadence: "once", status: "todo", result_mode: "manual",
-    suggestions: { coverage, checklist, audit_at: "2026-12-26T10:30:00Z" } };
+    suggestions: { coverage, checklist, audit_at: "2026-12-26T10:30:00Z",
+      audit_job: null as null | { id: string; status: string; progress: number; applied: boolean } } };
   await page.route(base + "/items/loop/checks/*", async route => {
     expect(route.request().method()).toBe("PUT");
     const key = route.request().url().split("/").at(-1);
@@ -2613,8 +2614,12 @@ test("copy site findings and re-check one plan item from the drawer and full pag
     expect(route.request().method()).toBe("POST");
     requests.push(new URL(route.request().url()).pathname);
     if (requests.length === 1) return route.fulfill({ status: 503, json: { detail: "Check unavailable" } });
-    coverage[1] = { ...coverage[1], found: true, examples: ["https://mockreal.com/contact"] };
-    return route.fulfill({ json: { refreshed: requests.length === 2, audit_at: "2026-12-26T10:30:00Z" } });
+    if (route.request().url().endsWith("/loop/recheck")) {
+      const id = "audit-" + requests.length;
+      loop.suggestions.audit_job = { id, status: "running", progress: 45, applied: false };
+      return route.fulfill({ status: 202, json: { audit_job_id: id } });
+    }
+    return route.fulfill({ json: { refreshed: false } });
   });
   await page.goto("/brand/mockreal/plan?item=loop");
   const drawer = page.getByRole("dialog");
@@ -2638,7 +2643,18 @@ test("copy site findings and re-check one plan item from the drawer and full pag
   await recheck.click();
   await expect(drawer.getByText("Check unavailable")).toBeVisible();
   await recheck.click();
+  await expect(panel.getByText("Checking website… 45%")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Checking…" })).toBeDisabled();
+  await expect(panel.getByText("1/2 found")).toBeVisible();
+  loop.suggestions.audit_job!.status = "failed";
+  await expect(panel.getByText("Website audit failed. Previous findings kept.")).toBeVisible();
+  await recheck.click();
+  await expect(panel.getByText("Checking website… 45%")).toBeVisible();
+  coverage[1] = { ...coverage[1], found: true, examples: ["https://mockreal.com/contact"] };
+  loop.suggestions.audit_at = "2026-12-27T10:30:00Z";
+  Object.assign(loop.suggestions.audit_job!, { status: "succeeded", progress: 100, applied: true });
   await expect(drawer.getByText("Coverage refreshed.")).toBeVisible();
+  await expect(panel.locator("time")).toHaveAttribute("datetime", loop.suggestions.audit_at);
   await expect(panel.getByText("2/2 found")).toBeVisible();
   await expect(drawer.getByRole("checkbox", { name: "Check offer" })).toBeChecked();
   await expect(drawer.locator('a[href="https://mockreal.com/contact"]')).toBeVisible();
@@ -2652,7 +2668,7 @@ test("copy site findings and re-check one plan item from the drawer and full pag
   await page.goto("/brand/mockreal/plan/call");
   await recheck.click();
   await expect(page.getByText(/This task needs manual review/)).toBeVisible();
-  expect(requests).toEqual(["loop", "loop", "call"].map(id => `/api/brands/mockreal-id/plan/items/${id}/recheck`));
+  expect(requests).toEqual(["loop", "loop", "loop", "call"].map(id => `/api/brands/mockreal-id/plan/items/${id}/recheck`));
 });
 
 test("a viewer can copy site findings but cannot re-check or change the task", async ({ page }) => {

@@ -12,8 +12,9 @@ from sqlalchemy import select
 from app.api.deps import Principal, get_principal
 from app.api.routes import plan
 from app.core.db import get_engine, session_scope
-from app.intelligence.playbook import sync_plan
-from app.models import ActionRecord, Base, Brand, BrandMember, OutcomeMeasurement, PlanItem, PlanOutcomeArchive, Schedule, User
+from app.intelligence.playbook import stage_journey_coverage, sync_plan
+from app.queue import get_queue
+from app.models import ActionRecord, Base, Brand, BrandMember, CollectionJob, OutcomeMeasurement, PlanItem, PlanOutcomeArchive, Schedule, User
 
 
 def test_manual_task_input():
@@ -157,7 +158,13 @@ def test_manual_result_and_scheduled_verification_contract():
 
 
 @pytest.mark.skipif(os.environ.get("RUN_DB_TESTS") != "1", reason="requires test PostgreSQL")
-def test_recheck_is_scoped_and_preserves_human_decisions():
+def test_recheck_is_scoped_and_preserves_human_decisions(monkeypatch):
+    from unittest.mock import Mock
+
+    from app.adapters.base import CollectResult
+    from app.adapters.crawling.siteone import NormalizedCrawl, NormalizedPage
+    from app.tasks import crawl
+    from app.tasks.context import TaskContext
     from app.models import CrawlRun, Domain, PageSnapshot, PlanActivity, SearchObservation
 
     Base.metadata.create_all(get_engine())
@@ -207,11 +214,32 @@ def test_recheck_is_scoped_and_preserves_human_decisions():
         principal = Principal(user=viewer)
         assert check(loop).status_code == 403
         principal = Principal(is_system=True)
-        result = check(loop).json()
-        assert result["refreshed"] and result["audit_at"] and not result["verified"]
+        result = check(loop)
+        assert result.status_code == 202 and check(loop).json() == result.json()
+        job_id = UUID(result.json()["audit_job_id"])
+        with session_scope() as db:
+            job = db.get(CollectionJob, job_id)
+            assert job.task_type == "crawl_domain" and job.params == {"domain_id": str(domain.id)}
+            assert job.brand_id == brand.id and job.max_attempts == 1
+            assert not (db.get(PlanItem, loop.id).suggestions or {}).get("coverage")
+            job.status = "running"
+            db.commit()
+            # Exercise the real crawler task and completion transaction without external traffic.
+            adapter = Mock(config={})
+            adapter.collect.return_value = CollectResult(raw={})
+            page = NormalizedPage("https://site.test/plans", "/plans", 200, "html", 10, 100)
+            adapter.normalize.return_value = NormalizedCrawl([page], [], {}, [], {}, "test", 1, 1, {"200": 1})
+            monkeypatch.setattr(crawl, "get_adapter", lambda *_: (adapter, None))
+            monkeypatch.setattr(crawl, "_collect_signals", lambda *_: 0)
+            monkeypatch.setattr(crawl, "_check_ai_crawlers", lambda *_: {})
+            ctx = TaskContext(db, get_queue(), job)
+            monkeypatch.setattr(ctx, "save_artifact", Mock(return_value=Mock(id=None)))
+            report = crawl.crawl_domain(ctx)
+            ctx.queue.complete(db, job.id, report)
+            adapter.collect.assert_called_once()
         with session_scope() as db:
             changed = db.get(PlanItem, loop.id)
-            assert changed.suggestions["coverage"][0]["examples"] == ["https://site.test/pricing"]
+            assert changed.suggestions["coverage"][0]["examples"] == ["https://site.test/plans"]
             assert changed.status == "in_progress" and changed.note == "Review checkout"
             assert db.get(PlanItem, website.id).status == "todo"
             assert len(db.scalars(select(PlanItem).where(PlanItem.brand_id == brand.id)).all()) == 6
@@ -229,7 +257,7 @@ def test_recheck_is_scoped_and_preserves_human_decisions():
             assert db.get(PlanItem, ai.id).suggestions == {"personalized": True}
             assert len(db.scalars(select(OutcomeMeasurement).where(OutcomeMeasurement.brand_id == brand.id)).all()) == metrics
             assert db.scalars(select(PlanActivity).where(PlanActivity.plan_item_id == loop.id,
-                                                         PlanActivity.event == "rechecked")).one().actor == "system"
+                                                         PlanActivity.event == "audit_requested")).one().actor == "system"
 
 
 @pytest.mark.skipif(os.environ.get("RUN_DB_TESTS") != "1", reason="requires test PostgreSQL")
@@ -290,7 +318,19 @@ def test_journey_checklist_survives_new_audits_and_plan_rebuilds():
             assert change(key).status_code == 204
         assert current()["status"] == "todo"
         assert change("feedback", False).status_code == 204
-        assert client.post(path + "/recheck").json()["refreshed"]
+        job_id = client.post(path + "/recheck").json()["audit_job_id"]
+        pending = current()["suggestions"]
+        assert pending["audit_job"]["status"] == "queued" and pending["audit_job"]["id"] == job_id
+        assert pending["coverage"] == before["suggestions"]["coverage"]
+        with session_scope() as db:
+            job = db.get(CollectionJob, UUID(job_id))
+            job.status = "running"
+            crawl = db.get(CrawlRun, run.id)
+            crawl.job_id = job.id
+            db.commit()
+            stage_journey_coverage(db, db.get(Domain, domain.id), crawl)
+            get_queue().complete(db, job.id)
+        assert current()["suggestions"]["audit_job"]["applied"]
         assert sum(c["checked"] for c in current()["suggestions"]["checklist"]) == 4
         with session_scope() as db:
             sync_plan(db, db.get(Brand, brand.id))
@@ -302,3 +342,26 @@ def test_journey_checklist_survives_new_audits_and_plan_rebuilds():
         assert [c["checked"] for c in after["suggestions"]["checklist"]] == [True, True, True, True, False]
         assert datetime.fromisoformat(after["suggestions"]["audit_at"]) == now - timedelta(hours=1)
         assert after["suggestions"]["coverage"][1]["examples"] == ["https://site.test/contact"]
+        assert after["suggestions"]["audit_job"]["applied"]
+
+        for cancel in (False, True):
+            job_id = UUID(client.post(path + "/recheck").json()["audit_job_id"])
+            with session_scope() as db:
+                job = db.get(CollectionJob, job_id)
+                job.status, job.cancel_requested = "running", cancel
+                crawl = CrawlRun(brand_id=brand.id, domain_id=domain.id, provider_key="siteone", job_id=job.id,
+                                 html_pages=int(cancel), finished_at=datetime.now(UTC))
+                db.add(crawl)
+                db.flush()
+                if cancel:
+                    db.add(PageSnapshot(brand_id=brand.id, domain_id=domain.id, crawl_run_id=crawl.id,
+                                        url="https://site.test/about", path="/about", status_code=200, content_type="html"))
+                db.commit()
+                stage_journey_coverage(db, db.get(Domain, domain.id), crawl)
+                get_queue().complete(db, job_id)
+                sync_plan(db, db.get(Brand, brand.id))
+            kept = current()["suggestions"]
+            assert kept["audit_job"]["status"] == ("cancelled" if cancel else "succeeded")
+            assert not kept["audit_job"]["applied"]
+            assert kept["coverage"] == after["suggestions"]["coverage"]
+            assert kept["audit_at"] == after["suggestions"]["audit_at"]

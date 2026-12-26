@@ -5,7 +5,7 @@ import { RowSelection, SelectAllRows, SelectRow } from "@/components/ui/row-sele
 import { BatchActions } from "@/components/ui/batch-actions";
 import { AddPlanTask } from "@/components/AddPlanTask";
 import { PaidTrafficPlatforms } from "@/components/PaidTrafficPlatforms";
-import { completionEvidence, PlanItemResults, useTaskRecheck } from "@/components/PlanItemResults";
+import { auditInProgress, completionEvidence, PlanItemResults, useTaskRecheck } from "@/components/PlanItemResults";
 import { useBrandAccess } from "@/hooks/useBrandAccess";
 import { creditAmount, remaining, useAccountUsage } from "@/hooks/useAccountUsage";
 import { hostedDashboard } from "@/lib/workspace";
@@ -60,6 +60,13 @@ interface Plan { result_schedules?: ResultSchedules; summary: { open_fixes: numb
 
 function allPlanItems(plan: Plan) {
   return [...plan.setup, ...(plan.business ?? []), ...(plan.strategy ?? []), ...plan.fix, ...plan.routine, ...(plan.manual ?? [])];
+}
+
+function usePlan(pid: string) {
+  return useQuery({
+    queryKey: ["plan", pid], queryFn: () => api.get<Plan>(`/brands/${pid}/plan`), enabled: !!pid,
+    refetchInterval: query => query.state.data?.business?.some(auditInProgress) ? 2500 : 20000,
+  });
 }
 
 function refreshPlan(qc: QueryClient, pid: string) {
@@ -230,7 +237,7 @@ export function PlanPage() {
   const { canEdit } = useBrandAccess();
   const pid = useBrandId();
   const qc = useQueryClient();
-  const { data, isLoading, error } = useQuery({ queryKey: ["plan", pid], queryFn: () => api.get<Plan>(`/brands/${pid}/plan`), enabled: !!pid, refetchInterval: 20000 });
+  const { data, isLoading, error } = usePlan(pid);
   const generate = useMutation({ mutationFn: () => api.post<Job>(`/brands/${pid}/plan/generate`), onSuccess: () => { qc.invalidateQueries({ queryKey: ["jobs"] }); setTimeout(() => qc.invalidateQueries({ queryKey: ["plan", pid] }), 6000); } });
   const extraFilters = useColumnFilters<PlanItem>();
   const [frequency, setFrequency] = useState("");
@@ -437,7 +444,7 @@ export function PlanItemPage() {
   const { itemId } = useParams<{ itemId: string }>();
   const navigate = useNavigate();
   const brandPath = useBrandPath();
-  const { data, isLoading, error } = useQuery({ queryKey: ["plan", pid], queryFn: () => api.get<Plan>(`/brands/${pid}/plan`), enabled: !!pid, refetchInterval: 20000 });
+  const { data, isLoading, error } = usePlan(pid);
   if (itemId === "developer-fixes") return <CodeFixesRedirect />;
   if (isLoading) return <Loading />;
   if (error) return <ErrorBox error={error} />;
@@ -856,6 +863,8 @@ function JourneyReview({ item, pid, canEdit, onRechecked }: {
     coverage?: JourneyPage[]; checklist?: JourneyStep[]; audit_at?: string;
   } = item.suggestions;
   const recheck = useTaskRecheck(item, pid, canEdit, onRechecked);
+  const { data: usage } = useAccountUsage(hostedDashboard && canEdit);
+  const rate = usage?.credit_rates?.crawl_urls;
   const rows = [...coverage].sort((a, b) => Number(a.found) - Number(b.found));
   const text = rows.map(c => {
     const detail = c.found ? ["Found", ...(c.examples ?? [])].join(" · ") : ["Not found", c.why].filter(Boolean).join(" — ");
@@ -875,6 +884,9 @@ function JourneyReview({ item, pid, canEdit, onRechecked }: {
           <CopyButton text={text} label="Copy site findings" copiedLabel="Site findings copied" />
           {recheck.button}
         </div>
+        {hostedDashboard && canEdit && <p className="w-full text-xs text-muted-foreground">
+          {rate == null ? "Re-check uses normal website crawl credits." : `Re-check · ${creditAmount(rate)} per URL · 1 credit minimum`}
+        </p>}
       </div>
       <div className="px-3 [&>p]:pb-2">{recheck.feedback}</div>
       {rows.length ? <table className="w-full table-fixed text-left text-sm">
