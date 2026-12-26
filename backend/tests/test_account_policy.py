@@ -295,3 +295,64 @@ def test_failed_crawl_releases_credit_estimate_and_keeps_raw_attempt(account):
         checks.settle(4)
         raise TimeoutError("remaining batches not started")
     assert account_usage(db)["used"]["credits"] == 4
+
+
+def test_flexible_repeat_limits_roundtrip_and_dispatch(account):
+    from app.api.routes.jobs import create_schedule, jobs_catalog, update_schedule
+    from app.schemas.common import ScheduleIn
+    from app.services.policy_jobs import skip_unavailable
+    db, _, brand, policy = account
+    task = "snapshot_scorecard"
+    monthly = ScheduleIn(task_type=task, interval_minutes=8640, repeat_count=5, repeat_period="month")
+    twice = ScheduleIn(task_type=task, interval_minutes=720, repeat_count=2, repeat_period="day")
+    with pytest.raises(BudgetExceeded):
+        create_schedule(monthly, brand, db)
+    policy.limits = {**policy.limits, "schedule_mode": "daily", "schedule_intervals": {task: [1440, 10080, 43200]}}
+    db.commit()
+    assert account_usage(db)["repeat_limits"][task] == {"day": 1, "week": 7, "month": 30}
+    with pytest.raises(BudgetExceeded):
+        create_schedule(twice, brand, db)
+    row = create_schedule(monthly, brand, db)
+    assert row.repeat_count == 5 and row.repeat_period == "month"
+    assert row.next_run_at > row.repeat_anchor
+    assert not skip_unavailable(db, row)
+    info = next(i for i in jobs_catalog(brand, db) if i["task_type"] == task)
+    assert info["schedule_repeats"] == [{"interval_minutes": 8640, "repeat_count": 5, "repeat_period": "month"}]
+    policy.limits = {**policy.limits, "schedule_mode": "advanced", "schedule_intervals": {task: [360, 1440, 10080, 43200]}}
+    db.commit()
+    update_schedule(row.id, twice, brand, db)
+    assert row.next_run_at == row.repeat_anchor + timedelta(hours=12)
+    assert not skip_unavailable(db, row)
+    policy.limits = {**policy.limits, "schedule_mode": "fixed", "schedule_intervals": {task: [1440]}}
+    db.commit()
+    with pytest.raises(BudgetExceeded):
+        skip_unavailable(db, row)
+    update_schedule(row.id, ScheduleIn(task_type=task, interval_minutes=1440), brand, db)
+    assert row.repeat_count is None and row.repeat_anchor is None and row.repeat_period is None
+
+
+def test_weekday_selection_respects_cloud_limits_and_retains_clock(account):
+    from app.api.routes.jobs import create_schedule, jobs_catalog, update_schedule
+    from app.schemas.common import ScheduleIn
+    db, _, brand, policy = account
+    task = "snapshot_scorecard"
+    policy.limits = {**policy.limits, "schedule_mode": "daily", "schedule_intervals": {task: [1440, 10080]}}
+    db.commit()
+    body = ScheduleIn(task_type=task, interval_minutes=3360, repeat_count=3, repeat_period="week",
+                      weekdays=[4, 0, 2], repeat_timezone="Asia/Dubai")
+    row = create_schedule(body, brand, db)
+    assert row.weekdays == [0, 2, 4] and row.next_run_at > row.repeat_anchor
+    anchor = row.repeat_anchor
+    body.weekdays = [1, 3, 5]
+    update_schedule(row.id, body, brand, db)
+    assert row.repeat_anchor == anchor
+    info = next(i for i in jobs_catalog(brand, db) if i["task_type"] == task)
+    assert info["schedule_repeats"][0]["weekdays"] == [1, 3, 5]
+    policy.limits = {**policy.limits, "schedule_mode": "fixed", "schedule_intervals": {task: [10080]}}
+    db.commit()
+    with pytest.raises(BudgetExceeded):
+        update_schedule(row.id, body, brand, db)
+    body = ScheduleIn(task_type=task, interval_minutes=10080, repeat_count=1, repeat_period="week",
+                      weekdays=[3], repeat_timezone="Asia/Dubai")
+    update_schedule(row.id, body, brand, db)
+    assert row.weekdays == [3]

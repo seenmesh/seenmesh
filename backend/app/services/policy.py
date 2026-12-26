@@ -19,6 +19,7 @@ from app.core.config import get_settings
 from app.models import AccountPolicy, Brand, CollectionJob, UsageEntry
 from app.services.credits import CREDIT_METRIC, CreditRate, affordable_units, credit_totals, rate_for
 from app.services.credit_notifications import notify_credit_threshold
+from app.services.recurrence import repeat_limits
 from app.services.usage import BudgetExceeded
 
 METRICS = ("jobs", "checks", "crawl_urls", "ai_calls", "provider_requests", "storage_bytes")
@@ -134,6 +135,7 @@ def account_usage(db: Session) -> dict:
     used["brands"] = db.scalar(select(func.count()).select_from(Brand).where(
         Brand.account_id == account, Brand.deleted_at.is_(None)))
     limits = dict(policy.limits) if policy else {}
+    repeats = repeat_limits(limits)
     schedules = limits.pop("schedule_intervals", {})
     extra = {}
     if "credits" in limits:
@@ -144,7 +146,7 @@ def account_usage(db: Session) -> dict:
         extra["credit_rates"] = {key: value / 10 for key, value in rates.items()}
     return {**extra, "managed": policy is not None, "enabled": policy is None or current(policy, now),
             "starts_at": start, "ends_at": end, "limits": limits, "used": used, "reserved": reserved,
-            "schedules": schedules}
+            "schedules": schedules, "repeat_limits": repeats}
 
 
 def charge_job(db: Session, job, account: UUID) -> None:

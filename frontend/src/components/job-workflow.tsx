@@ -1,3 +1,4 @@
+import type { Frequency } from "@/components/RecurringSchedules";
 import type { ReactNode } from "react";
 import { ArrowDown, ArrowRight } from "lucide-react";
 import { InfoHint } from "@/components/ui/info-hint";
@@ -6,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { hostedDashboard } from "@/lib/workspace";
 
 export interface CatalogItem { task_type: string; label: string; cost: "free" | "paid"; scope: string; default: boolean; estimated_checks?: number | null
-  schedule_minutes?: number[]; source_count?: number; active_prompts?: number; prompt_samples?: number; samples_per_prompt?: number | null
+  schedule_repeats?: Frequency[]; schedule_minutes?: number[]; source_count?: number; active_prompts?: number; prompt_samples?: number; samples_per_prompt?: number | null
 }
 
 // The catalog's cost flag describes provider fees only. In Cloud, opt in to

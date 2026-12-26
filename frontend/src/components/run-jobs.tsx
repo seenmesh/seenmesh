@@ -10,7 +10,7 @@ import { hostedDashboard } from "@/lib/workspace";
 import { AccountUsageNotice } from "@/edition";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
-import { FREQUENCIES, ScheduleFrequency, useScheduleControls } from "@/components/RecurringSchedules";
+import { frequencyLabel, ScheduleFrequency, useScheduleControls } from "@/components/RecurringSchedules";
 import { isFreeJob, JobWorkflow, type CatalogItem } from "@/components/job-workflow";
 
 function JobPicker({ pid, runDisabled, jobsRunning, onDone }: { pid: string; runDisabled: boolean; jobsRunning: boolean; onDone: () => void }) {
@@ -58,17 +58,15 @@ function JobPicker({ pid, runDisabled, jobsRunning, onDone }: { pid: string; run
 
   function schedule(job: CatalogItem) {
     const { task_type: task, scope, schedule_minutes: minutes } = job;
-    const summary = minutes?.length
-      ? minutes.map(m => FREQUENCIES.find(f => f.value === m)?.label ?? `Every ${m} min`).join(", ")
-      : "Never";
+    const summary = (job.schedule_repeats ?? minutes?.map(interval_minutes => ({ interval_minutes })) ?? [])
+      .map(frequencyLabel).join(", ") || "Never";
     const rows = controls.rowsFor(task, job.label, scope === "domain");
-    return <div className="mx-3 space-y-1 border-t py-2 text-xs text-muted-foreground">
-      {!canManage || controls.error || !rows.length
-        ? <>Repeat · {summary}</>
-        : controls.loading ? "Loading schedule…" : rows.map(row => (
-          <div key={row.key} className="flex items-center gap-2">
-            <span className="max-w-[45%] truncate" title={row.domain?.hostname}>{row.domain && rows.length > 1 ? row.domain.hostname : "Repeat"}</span>
-            <ScheduleFrequency compact controls={controls} row={row} disabled={run.isPending} />
+    return <div className="ml-9 mr-3 -mt-2 space-y-1 pb-2 text-xs text-muted-foreground">
+      {canManage && controls.loading ? "Loading schedule…" : !canManage || controls.error || !rows.length
+        ? <span>{summary}</span> : rows.map(row => (
+          <div key={row.key} className="flex flex-wrap items-center gap-x-2">
+            {row.domain && rows.length > 1 && <span className="max-w-[55%] truncate" title={row.domain.hostname}>{row.domain.hostname}</span>}
+            <ScheduleFrequency compact controls={controls} row={row} disabled={run.isPending} checks={job.estimated_checks} />
           </div>
         ))}
     </div>;
@@ -78,7 +76,7 @@ function JobPicker({ pid, runDisabled, jobsRunning, onDone }: { pid: string; run
     <hr className="my-4 shrink-0 border-t" />
     <div className="min-h-0 max-h-[55vh] overflow-y-auto">
       <AccountUsageNotice scope="manual" />
-      {canManage && <p className="mb-3 text-xs text-muted-foreground">Checkboxes select jobs to run now. Repeat changes save immediately and may incur charges.</p>}
+      {canManage && <p className="mb-3 text-xs text-muted-foreground">Check jobs to run now. Click a frequency to edit the schedule. Scheduled jobs may incur charges.</p>}
       {canManage && controls.error && <p role="alert" className="mb-3 text-sm text-destructive">Could not load schedule controls. Reopen Run jobs to retry.</p>}
       {expectedChecks != null && <p className="mb-3 text-sm">Estimated AI visibility checks for this run · {expectedChecks.toLocaleString()}
         {checkCredits != null && <> · {creditAmount(checkCredits)}</>}

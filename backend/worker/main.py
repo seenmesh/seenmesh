@@ -8,7 +8,7 @@ import threading
 import time
 import traceback
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from sqlalchemy import select
@@ -25,6 +25,7 @@ from app.services.artifact_retention import run_retention
 from app.services.brand_deletion import purge_deleted_brands
 from app.services.providers import ProviderNotConfigured
 from app.services.policy import get_policy, monitored_brand_ids, require_active
+from app.services.recurrence import next_run
 from app.services.policy_jobs import skip_unavailable
 from app.services.usage import BudgetExceeded, public_job_error
 from app.tasks.context import JobCancelled, TaskContext
@@ -127,7 +128,7 @@ def enqueue_due_schedules() -> None:
                          .order_by(Schedule.next_run_at).limit(500).with_for_update(skip_locked=True)).all()
         runs: dict[uuid.UUID, uuid.UUID] = {}
         for s in due:
-            s.next_run_at = now + timedelta(minutes=s.interval_minutes)
+            s.next_run_at = next_run(s, now)
             try:
                 if skip_unavailable(db, s):
                     continue

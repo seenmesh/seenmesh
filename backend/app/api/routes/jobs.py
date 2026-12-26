@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import Principal, get_admin_brand, get_editable_brand, get_principal, get_brand
 from app.core.config import get_settings
 from app.core.db import get_db
+from app.services.recurrence import next_run
 from app.services.policy_jobs import check_schedule, estimated_checks, visibility_estimate
 from app.models import CollectionJob, JobLog, Brand, Schedule
 from app.models.jobs import JOB_STATUSES
@@ -59,12 +60,19 @@ def jobs_catalog(brand: Brand = Depends(get_brand), db: Session = Depends(get_db
     from app.services.job_catalog import build_catalog
     catalog = build_catalog(db, brand)
     # Editors can run jobs and see their cadence without access to the owner-only schedule payloads.
-    frequencies: dict[str, list[int]] = {}
-    for task, interval in db.execute(select(Schedule.task_type, Schedule.interval_minutes).where(
-            Schedule.brand_id == brand.id, Schedule.is_enabled.is_(True))):
-        frequencies.setdefault(task, []).append(interval)
+    frequencies: dict[str, list[dict]] = {}
+    for task, interval, count, period, weekdays in db.execute(select(
+            Schedule.task_type, Schedule.interval_minutes, Schedule.repeat_count, Schedule.repeat_period, Schedule.weekdays
+    ).where(Schedule.brand_id == brand.id, Schedule.is_enabled.is_(True)).order_by(Schedule.interval_minutes)):
+        frequencies.setdefault(task, []).append({"interval_minutes": interval, "repeat_count": count,
+                                                  "repeat_period": period})
+        if weekdays:
+            frequencies[task][-1]["weekdays"] = weekdays
     for item in catalog:
-        item["schedule_minutes"] = sorted(frequencies.get(item["task_type"], []))
+        rows = frequencies.get(item["task_type"], [])
+        item["schedule_minutes"] = [row["interval_minutes"] for row in rows]
+        if any(row["repeat_count"] for row in rows):
+            item["schedule_repeats"] = rows
         if item["task_type"] == "run_ai_visibility":
             item.update(visibility_estimate(db, brand.id))
     return catalog
@@ -191,6 +199,15 @@ def retry_job(job_id: uuid.UUID, db: Session = Depends(get_db), principal: Princ
 
 
 # ------------------------------------------------------------------ schedules
+def _restart_schedule(schedule: Schedule, body: ScheduleIn):
+    now = datetime.now(UTC)
+    schedule.repeat_count, schedule.repeat_period = body.repeat_count, body.repeat_period
+    previous = schedule.repeat_anchor if schedule.weekdays else schedule.next_run_at
+    schedule.weekdays, schedule.repeat_timezone = body.weekdays, body.repeat_timezone
+    schedule.repeat_anchor = (previous or now) if body.weekdays else now if body.repeat_count else None
+    schedule.next_run_at = next_run(schedule, now)
+
+
 @router.get("/brands/{brand_id}/schedules", response_model=list[ScheduleOut])
 def list_schedules(brand: Brand = Depends(get_admin_brand), db: Session = Depends(get_db)):
     rows = db.scalars(select(Schedule).where(Schedule.brand_id == brand.id).order_by(Schedule.created_at))
@@ -205,8 +222,7 @@ def list_schedules(brand: Brand = Depends(get_admin_brand), db: Session = Depend
 def create_schedule(body: ScheduleIn, brand: Brand = Depends(get_admin_brand), db: Session = Depends(get_db)):
     if body.task_type not in all_tasks():
         raise HTTPException(400, f"Unknown task type {body.task_type}")
-    policy = check_schedule(db, brand.id, body.task_type, body.params, body.interval_minutes, saving=True)
-    start = datetime.now(UTC) + timedelta(minutes=body.interval_minutes)
+    policy = check_schedule(db, brand.id, body.task_type, body.params, body.interval_minutes, saving=True, repeat=body)
     # A preset may already exist in a paused state from onboarding. Reuse it
     # under the schedule lock so repeated creates cannot accumulate hidden rows.
     s = db.scalar(select(Schedule).where(
@@ -216,7 +232,8 @@ def create_schedule(body: ScheduleIn, brand: Brand = Depends(get_admin_brand), d
         s = Schedule(brand_id=brand.id, task_type=body.task_type)
         db.add(s)
     s.params, s.interval_minutes = body.params, body.interval_minutes
-    s.label, s.is_enabled, s.next_run_at = body.label, body.is_enabled, start
+    s.label, s.is_enabled = body.label, body.is_enabled
+    _restart_schedule(s, body)
     db.commit()
     db.refresh(s)
     return s
@@ -237,13 +254,15 @@ def update_schedule(schedule_id: uuid.UUID, body: ScheduleIn, brand: Brand = Dep
         return s
     if body.task_type not in all_tasks():
         raise HTTPException(400, f"Unknown task type {body.task_type}")
-    check_schedule(db, brand.id, body.task_type, body.params, body.interval_minutes, editing_id=s.id, saving=True)
+    check_schedule(db, brand.id, body.task_type, body.params, body.interval_minutes, editing_id=s.id, saving=True, repeat=body)
     cadence_changed = (s.interval_minutes != body.interval_minutes or s.task_type != body.task_type
-                       or s.params != body.params)
+                       or s.params != body.params or s.repeat_period != body.repeat_period
+                       or s.repeat_count != body.repeat_count or s.weekdays != body.weekdays
+                       or s.repeat_timezone != body.repeat_timezone)
     was_enabled = s.is_enabled
     s.task_type, s.params, s.interval_minutes, s.label, s.is_enabled = body.task_type, body.params, body.interval_minutes, body.label, body.is_enabled
-    if body.is_enabled and (not was_enabled or cadence_changed):
-        s.next_run_at = datetime.now(UTC) + timedelta(minutes=body.interval_minutes)
+    if cadence_changed or (body.is_enabled and not was_enabled):
+        _restart_schedule(s, body)
     db.commit()
     db.refresh(s)
     return s

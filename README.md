@@ -139,7 +139,7 @@ in front of the hostname. Set `PUBLIC_BASE_URL` to the public hostname so the Go
 
    Open **Activity** to see when work was recorded, corrected, or undone, including work on deleted tasks. Under **Overview → Scorecard**, choose **Explain changes** on an index to compare a saved date with the previous snapshot. Component changes explain how the score moved. Related tasks and measurements on their targets can suggest which work helped, including when several tasks overlapped. Component comparisons begin once two snapshots contain component data.
 8. **Overview** → open *Landing page analytics* to review or import website analytics.
-9. **Run jobs** → use **Repeat** to set a frequency or **Never** to pause. Owners and admins can change a schedule per website or for the entire brand. Changes save immediately. A new schedule waits one interval before running. The checkboxes select jobs for a manual run only. **Jobs → Monitoring settings** lists schedules and next run times.
+9. In **Run jobs**, click a frequency to edit it. Choose days from Monday through Sunday, then **Save**. Daily selects all seven days. Weekly defaults to Monday. Use **Run count** for evenly spaced repeats such as twice a day or five times per calendar month. **Pause** stops future runs and keeps the selection. Checkboxes only select jobs to run now. Owners and admins can edit schedules per website or for the whole brand. **Jobs → Monitoring settings** lists the next run times.
 
 ## Verify the deployment
 
@@ -276,3 +276,10 @@ The private cloud Compose deployment runs one dashboard, API, database and worke
 The cloud organization owner administers the workspace. Other cloud members first open the
 workspace, then a workspace admin assigns their brand roles in Team. Self-hosted installations
 use the existing sign-in options when `CLOUD_CLIENT_ID` is empty.
+
+
+### Schedule timing
+
+Weekday schedules keep their local clock time in the displayed time zone. The scheduler skips missed slots after downtime or brand restoration. Count-based daily and weekly runs are evenly spaced. Monthly counts follow UTC calendar months, including February. The first partial month can have fewer runs. A single monthly run keeps the day of the month when possible and uses the last day of shorter months.
+
+When upgrading from minute-only schedules, the migration maps daily to every day and weekly to Monday, preserving the time of day and the enabled state. The default migration time zone is UTC. To convert in a specific zone, pass the Alembic argument before upgrading, for example `alembic -x schedule_timezone=Asia/Dubai upgrade head`. Other existing intervals are unchanged. Fixed account schedules retain their presets. Flexible schedules respect the highest rate configured for each task.

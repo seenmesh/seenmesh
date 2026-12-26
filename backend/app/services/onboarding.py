@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Domain, Schedule
+from app.services.recurrence import next_run
 
 # (task_type, interval_minutes, needs a primary domain?). These are the cadence the roadmap recommends.
 DEFAULT_SCHEDULES = [
@@ -50,11 +51,18 @@ def seed_default_schedules(db: Session, brand_id: uuid.UUID) -> int:
             did = str(d.id) if d else None
             if (task, did) in existing:
                 continue
-            db.add(Schedule(brand_id=brand_id, task_type=task, params={"domain_id": did} if did else {},
+            schedule = Schedule(brand_id=brand_id, task_type=task, params={"domain_id": did} if did else {},
                             interval_minutes=interval,
                             is_enabled=policy is None or task in policy.limits["auto_start_tasks"],
                             # Stagger first runs so a new brand does not fire everything at once.
                             next_run_at=now + timedelta(minutes=interval if policy and task == "crawl_domain" else 2 * (i + 1)),
-                            label=f"{task} (auto)"))
+                            label=f"{task} (auto)")
+            if interval in (1440, 10080):
+                schedule.weekdays = list(range(7)) if interval == 1440 else [0]
+                schedule.repeat_period, schedule.repeat_count = "week", len(schedule.weekdays)
+                schedule.repeat_anchor, schedule.repeat_timezone = schedule.next_run_at, "UTC"
+                if interval == 10080:
+                    schedule.next_run_at = next_run(schedule, now)
+            db.add(schedule)
             made += 1
     return made

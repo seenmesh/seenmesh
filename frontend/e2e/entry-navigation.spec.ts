@@ -2545,7 +2545,7 @@ test("editors see frequencies without requesting owner schedule details", async 
   await page.goto("/brand/mockreal/overview");
   await page.getByRole("button", { name: "Run", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText("Repeat · Weekly")).toBeVisible();
+  await expect(dialog.getByText("Weekly", { exact: true })).toBeVisible();
   await expect(dialog.getByRole("combobox")).toHaveCount(0);
   expect(requests.some(r => r.path.endsWith("/schedules"))).toBe(false);
 });

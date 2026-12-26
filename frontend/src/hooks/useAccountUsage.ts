@@ -30,6 +30,7 @@ export interface AccountUsage {
   credit_rates?: Record<CreditActivity, number>;
   credit_breakdown?: Partial<Record<CreditActivity, number>>;
   schedules: Record<string, number[]>;
+  repeat_limits?: Record<string, Record<"day" | "week" | "month", number>>;
 }
 
 export function remaining(usage: AccountUsage, key: keyof Counters) {

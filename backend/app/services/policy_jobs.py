@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from app.models import CollectionJob, Domain, PromptDefinition, Schedule
 from app.services.onboarding import DEFAULT_SCHEDULES
 from app.services.policy import check_capacity, lock_account, require_active
+from app.services.recurrence import repeat_limits
 from app.services.usage import BudgetExceeded
 
 DOMAIN_TASKS = {task for task, _, per_domain in DEFAULT_SCHEDULES if per_domain} | {"sync_backlinks"}
@@ -58,11 +59,16 @@ def validate_target(db, brand_id, task_type, params):
         raise BudgetExceeded("This task runs for the entire brand.")
 
 
-def check_schedule(db, brand_id, task, params, interval, *, editing_id=None, saving=False):
+def check_schedule(db, brand_id, task, params, interval, *, editing_id=None, saving=False, repeat=None):
     policy = require_active(db, brand_id, lock_brand=saving)
     if policy is None:
         return
-    if interval not in policy.limits["schedule_intervals"].get(task, []):
+    flexible = repeat_limits(policy.limits).get(task, {})
+    if repeat and repeat.repeat_count and flexible:
+        permitted = repeat.repeat_count <= flexible[repeat.repeat_period]
+    else:
+        permitted = interval in policy.limits["schedule_intervals"].get(task, [])
+    if not permitted:
         raise BudgetExceeded("This monitoring frequency is unavailable for your account.")
     if set(params) - {"domain_id"}:
         raise BudgetExceeded("Choose a monitoring preset without custom parameters.")
@@ -129,7 +135,7 @@ def check_scheduled_dispatch(db, job):
     item = db.get(Schedule, schedule_id)
     if not item or not item.is_enabled or item.brand_id != job.brand_id or item.task_type != job.task_type or item.params != job.params:
         raise BudgetExceeded("Schedule changed or paused.")
-    check_schedule(db, job.brand_id, job.task_type, job.params, item.interval_minutes)
+    check_schedule(db, job.brand_id, job.task_type, job.params, item.interval_minutes, repeat=item)
 
 
 def skip_unavailable(db, schedule):
@@ -137,7 +143,7 @@ def skip_unavailable(db, schedule):
     from app.services.job_catalog import build_catalog
     from app.models import Brand
 
-    policy = check_schedule(db, schedule.brand_id, schedule.task_type, schedule.params, schedule.interval_minutes)
+    policy = check_schedule(db, schedule.brand_id, schedule.task_type, schedule.params, schedule.interval_minutes, repeat=schedule)
     if policy is None:
         return False
     if schedule.task_type in {"sync_analytics", "sync_search_console", "sync_bing_webmaster",
