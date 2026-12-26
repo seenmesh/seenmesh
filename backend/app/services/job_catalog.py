@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Domain, Brand, PromptDefinition
 from app.services.brand_rss import rss_enabled
-from app.services.providers import list_connections_for
+from app.services.providers import connection_features, list_connections_for
 from app.tasks.brand import LINKEDIN_BACKUP
 from app.tasks.backlinks import connected_provider as backlinks_provider
 from app.tasks.search_data import search_data_connections
@@ -32,6 +32,8 @@ def build_catalog(db: Session, brand: Brand) -> list[dict[str, Any]]:
     domains = _primary_domains(db, brand)
     active_prompts = db.scalar(select(func.count()).select_from(PromptDefinition).where(
         PromptDefinition.brand_id == brand.id, PromptDefinition.is_active.is_(True))) or 0
+    search_features = {feature for conn in search_data_connections(db, brand.id)
+                       for feature in connection_features(conn)}
     # (task_type, label, cost, scope, available)
     specs = [
         ("crawl_domain", "Website crawl & SEO audit", FREE, "domain", bool(domains)),
@@ -51,9 +53,9 @@ def build_catalog(db: Session, brand: Brand) -> list[dict[str, Any]]:
         ("suggest_competitors", "Suggest competitors (may use AI tokens)", PAID, "brand", bool(domains)),
         ("suggest_prompts", "Suggest AI visibility prompts (SERP credits / AI tokens)", PAID, "brand", bool(domains)),
         ("sync_rankings", "Keyword rankings (SERP credits)", PAID, "brand",
-         bool(search_data_connections(db, brand.id))),
+         "rank_tracking" in search_features),
         ("sync_keyword_metrics", "Keyword metrics (credits)", PAID, "brand",
-         bool(search_data_connections(db, brand.id))),
+         "keyword_metrics" in search_features),
         ("sync_backlinks", "Backlinks (credits)", PAID, "domain",
          backlinks_provider(db, brand.id) is not None),
         ("monitor_brand_mentions", "Brand mentions (credits)", PAID, "brand",

@@ -10,14 +10,15 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.adapters.base import ProviderError
-from app.adapters.registry import provider_features, providers_with_feature
+from app.adapters.registry import ADAPTERS, provider_features, providers_with_feature
 from app.adapters.search_data.common import clean_keyword
 from app.models.provider import SystemProvider
 from app.models import (Competitor, Domain, Keyword, KeywordMetric, Brand, RankedKeyword,
                         RankObservation)
 from app.services.policy import get_policy, reserve
 from app.services.usage import BudgetExceeded
-from app.services.providers import connection_features, get_adapter, record_usage
+from app.services.providers import (ProviderNotConfigured, connection_features, get_adapter, record_usage,
+                                    resolved_credentials)
 from app.tasks.context import TaskContext
 from app.tasks.registry import task
 
@@ -33,12 +34,26 @@ FEATURE_LABELS = {
 }
 
 
-def search_data_connections(db, brand_id: uuid.UUID | None) -> list[SystemProvider]:
+def _enabled_connections(db) -> list[SystemProvider]:
     """Enabled installation providers, oldest first."""
     conns = [c for c in db.scalars(select(SystemProvider).where(SystemProvider.category == "search_data")).all()
              if c.is_enabled]
     conns.sort(key=lambda c: c.created_at)
     return conns
+
+
+def _has_credentials(conn: SystemProvider) -> bool:
+    cls = ADAPTERS.get(conn.provider_key)
+    if cls is None:
+        return False
+    # Resolve a complete credential slot without consuming a turn or contacting the vendor.
+    credentials = resolved_credentials(None, cls, None, conn.config, rotate=False)
+    return all(credentials.get(field.key) for field in cls.credential_fields if field.required)
+
+
+def search_data_connections(db, brand_id: uuid.UUID | None) -> list[SystemProvider]:
+    """Only offer connections that can authenticate, before choosing a paid provider."""
+    return [c for c in _enabled_connections(db) if _has_credentials(c)]
 
 
 def connected_provider(db, brand_id: uuid.UUID, feature: str | None = None) -> str | None:
@@ -49,10 +64,13 @@ def connected_provider(db, brand_id: uuid.UUID, feature: str | None = None) -> s
     return None
 
 
-def _no_provider(ctx: TaskContext, brand_id: uuid.UUID, feature: str) -> None:
+def _no_provider(ctx: TaskContext, feature: str) -> None:
     """Raise the most useful error available when nothing connected can do `feature`."""
     label = FEATURE_LABELS.get(feature, feature)
-    connected = [c.provider_key for c in search_data_connections(ctx.db, brand_id)]
+    enabled = _enabled_connections(ctx.db)
+    if any(feature in connection_features(c) for c in enabled):
+        raise ProviderNotConfigured("No selected keyword provider has complete credentials.")
+    connected = [c.provider_key for c in enabled]
     if connected:
         able = providers_with_feature(feature, category="search_data")
         raise ValueError(f"None of the connected keyword providers ({', '.join(connected)}) can {label}. "
@@ -63,9 +81,12 @@ def _no_provider(ctx: TaskContext, brand_id: uuid.UUID, feature: str) -> None:
 def _provider(ctx: TaskContext, brand_id: uuid.UUID, feature: str):
     """The single provider for jobs that only make sense once — pricing a keyword list, charting a trend."""
     label = FEATURE_LABELS.get(feature, feature)
-    provider = ctx.params.get("provider_key") or connected_provider(ctx.db, brand_id, feature)
+    provider = ctx.params.get("provider_key")
+    if provider and not any(c.provider_key == provider for c in search_data_connections(ctx.db, brand_id)):
+        raise ProviderNotConfigured("The selected keyword provider is unavailable.")
+    provider = provider or connected_provider(ctx.db, brand_id, feature)
     if not provider:
-        _no_provider(ctx, brand_id, feature)
+        _no_provider(ctx, feature)
     if feature not in provider_features(provider):
         raise ValueError(f"{provider} cannot {label}")
     return provider, *get_adapter(ctx.db, brand_id, provider)
@@ -85,7 +106,9 @@ def _providers(ctx: TaskContext, brand_id: uuid.UUID, feature: str) -> list[tupl
     if wanted:
         keys = [k for k in keys if k in wanted]
     if not keys:
-        _no_provider(ctx, brand_id, feature)
+        if wanted:
+            raise ProviderNotConfigured("No selected keyword provider is available for this task.")
+        _no_provider(ctx, feature)
     return [(k, *get_adapter(ctx.db, brand_id, k)) for k in keys]
 
 

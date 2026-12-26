@@ -334,13 +334,14 @@ def test_extract_demands_html_rather_than_quietly_returning_a_shell():
 
 # ------------------------------------------------------------------ feature-based provider selection
 class FakeConn:
-    """Just enough of a ProviderConnection for the selection logic, which reads four attributes."""
+    """Minimal saved provider for selection tests."""
 
     def __init__(self, provider_key, brand_id=None, created_at=0, is_enabled=True):
         self.provider_key = provider_key
         self.brand_id = brand_id
         self.created_at = created_at
         self.is_enabled = is_enabled
+        self.config = {}
 
 
 class FakeDB:
@@ -351,7 +352,13 @@ class FakeDB:
         return type("R", (), {"all": lambda _s: self._conns})()
 
 
-def test_the_first_connection_no_longer_gets_handed_every_job_in_the_category():
+@pytest.fixture
+def search_credentials(monkeypatch):
+    use_settings(monkeypatch, serpapi_api_key="test", dataforseo_login="login",
+                 dataforseo_password="password", ahrefs_api_token="test")
+
+
+def test_the_first_connection_no_longer_gets_handed_every_job_in_the_category(search_credentials):
     """The bug feature selection exists to prevent: SerpApi added first used to capture keyword pricing too."""
     from app.tasks.search_data import connected_provider
     db = FakeDB([FakeConn("serpapi_serp", created_at=1), FakeConn("dataforseo_labs", created_at=2)])
@@ -361,20 +368,20 @@ def test_the_first_connection_no_longer_gets_handed_every_job_in_the_category():
     assert connected_provider(db, None) == "serpapi_serp"          # no feature asked: oldest wins, as before
 
 
-def test_account_dataforseo_serves_all_brands():
+def test_account_dataforseo_serves_all_brands(search_credentials):
     from app.tasks.search_data import connected_provider
     db = FakeDB([FakeConn("dataforseo_labs")])
     for brand_id in ("brand-one", "brand-two"):
         assert connected_provider(db, brand_id, "keyword_metrics") == "dataforseo_labs"
 
 
-def test_a_disabled_system_connection_is_not_selected():
+def test_a_disabled_system_connection_is_not_selected(search_credentials):
     from app.tasks.search_data import connected_provider
     db = FakeDB([FakeConn("serpapi_serp", is_enabled=False)])
     assert connected_provider(db, "p", "rank_tracking") is None
 
 
-def test_no_capable_provider_returns_none_rather_than_a_provider_that_will_fail():
+def test_no_capable_provider_returns_none_rather_than_a_provider_that_will_fail(search_credentials):
     from app.tasks.search_data import connected_provider
     db = FakeDB([FakeConn("ahrefs_keywords")])
     assert connected_provider(db, None, "rank_tracking") is None
@@ -562,7 +569,71 @@ def fake_ctx(db, **params):
     return types.SimpleNamespace(db=db, params=params)
 
 
-def test_rank_tracking_runs_on_every_connected_engine(monkeypatch):
+@pytest.mark.parametrize("login,password", [("", ""), ("user", " "), ("user,", ",password")])
+def test_managed_metrics_skip_missing_or_misaligned_credentials_before_spending(monkeypatch, login, password):
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+    from app.tasks import search_data as sd
+
+    use_settings(monkeypatch, dataforseo_login=login, dataforseo_password=password,
+                 semrush_api_key="test", serpapi_api_key="test")
+    db = FakeDB([FakeConn("dataforseo_labs"), FakeConn("serpapi_serp"), FakeConn("semrush_keywords")])
+    ctx = fake_ctx(db)
+    ctx.job = Mock()
+    reserve = Mock(return_value=nullcontext())
+    adapter = Mock(return_value=("semrush", None))
+    monkeypatch.setattr(sd, "get_policy", lambda _: object())
+    monkeypatch.setattr(sd, "reserve", reserve)
+    monkeypatch.setattr(sd, "get_adapter", adapter)
+    collect = Mock(return_value="metrics")
+    assert sd._collect_fallback(ctx, None, "keyword_metrics", collect)[0] == "semrush_keywords"
+    adapter.assert_called_once_with(db, None, "semrush_keywords")
+    reserve.assert_called_once()
+    collect.assert_called_once_with("semrush")
+
+    ctx.params = {"provider_key": "dataforseo_labs"}
+    with pytest.raises(sd.ProviderNotConfigured):
+        sd._collect_fallback(ctx, None, "keyword_metrics", collect)
+    reserve.assert_called_once()
+    collect.assert_called_once_with("semrush")
+
+
+def test_keyword_selection_does_not_advance_key_rotation(monkeypatch):
+    from app.tasks import search_data as sd
+
+    sp = use_settings(monkeypatch, dataforseo_login=",one,two", dataforseo_password=",first,second")
+    monkeypatch.setattr(sp, "_turns", {("DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"): iter([0, 1])})
+    db = FakeDB([FakeConn("dataforseo_labs")])
+    assert sd.connected_provider(db, None, "keyword_metrics") == "dataforseo_labs"
+    assert sp.env_credentials("dataforseo_labs") == {"login": "one", "password": "first"}
+
+
+def test_catalog_requires_credentials_and_the_specific_keyword_feature(monkeypatch):
+    from types import SimpleNamespace
+    from app.services import job_catalog as catalog
+    from app.tasks import search_data as sd
+
+    db = FakeDB([FakeConn("dataforseo_labs"), FakeConn("serpapi_serp"), FakeConn("semrush_keywords")])
+    db.scalar = lambda _: 0
+    monkeypatch.setattr(catalog, "_primary_domains", lambda *_: [])
+    monkeypatch.setattr(catalog, "list_connections_for", lambda *_: [])
+    monkeypatch.setattr(catalog, "backlinks_provider", lambda *_: None)
+    brand = SimpleNamespace(id=None, settings={})
+
+    def offered():
+        return {job["task_type"] for job in catalog.build_catalog(db, brand)} & {"sync_keyword_metrics", "sync_rankings"}
+
+    use_settings(monkeypatch)
+    assert offered() == set()
+    with pytest.raises(sd.ProviderNotConfigured):
+        sd._providers(fake_ctx(db), None, "keyword_metrics")
+    use_settings(monkeypatch, serpapi_api_key="test")
+    assert offered() == {"sync_rankings"}
+    use_settings(monkeypatch, semrush_api_key="test")
+    assert offered() == {"sync_keyword_metrics"}
+
+
+def test_rank_tracking_runs_on_every_connected_engine(monkeypatch, search_credentials):
     """Google and Bing are different result pages, so both are measured — unlike pricing, which runs once."""
     import app.tasks.search_data as sd
     monkeypatch.setattr(sd, "get_adapter", lambda _db, _pid, key: (f"adapter:{key}", None))
@@ -573,7 +644,7 @@ def test_rank_tracking_runs_on_every_connected_engine(monkeypatch):
     assert sd.connected_provider(db, None, "keyword_metrics") == "ahrefs_keywords"
 
 
-def test_a_run_can_be_narrowed_to_one_engine(monkeypatch):
+def test_a_run_can_be_narrowed_to_one_engine(monkeypatch, search_credentials):
     import app.tasks.search_data as sd
     monkeypatch.setattr(sd, "get_adapter", lambda _db, _pid, key: (f"adapter:{key}", None))
     db = FakeDB([FakeConn("serpapi_serp"), FakeConn("serpapi_bing")])
@@ -581,7 +652,7 @@ def test_a_run_can_be_narrowed_to_one_engine(monkeypatch):
     assert [p for p, _a, _c in sd._providers(ctx, None, "rank_tracking")] == ["serpapi_bing"]
 
 
-def test_asking_for_an_engine_that_cannot_rank_track_explains_which_ones_can(monkeypatch):
+def test_asking_for_an_engine_that_cannot_rank_track_explains_which_ones_can(monkeypatch, search_credentials):
     import app.tasks.search_data as sd
     monkeypatch.setattr(sd, "get_adapter", lambda _db, _pid, key: (f"adapter:{key}", None))
     db = FakeDB([FakeConn("ahrefs_keywords")])
