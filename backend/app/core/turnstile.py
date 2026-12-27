@@ -1,4 +1,4 @@
-"""Cloudflare Turnstile verification for browser authentication."""
+"""Cloudflare Turnstile verification for browser forms."""
 
 from urllib.parse import urlsplit
 
@@ -25,14 +25,14 @@ def public_config(action: str = AUTH_ACTION) -> dict[str, str] | None:
     return {"siteKey": site, "action": action}
 
 
-def verify(token: str, action: str = AUTH_ACTION) -> None:
+def verify(token: str, action: str = AUTH_ACTION, *, expected_origin: str | None = None) -> None:
     if public_config(action) is None:
         return
     if not token or len(token) > 2048 or not token.isascii() or token.isspace():
         raise HTTPException(403, REJECTED)
     settings = get_settings()
     try:
-        hostname = urlsplit(settings.public_base_url).hostname
+        hostname = urlsplit(expected_origin or settings.public_base_url).hostname
         if not hostname:
             raise HTTPException(503, UNAVAILABLE)
         response = httpx.post(
