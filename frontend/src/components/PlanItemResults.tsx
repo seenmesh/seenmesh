@@ -213,20 +213,19 @@ export function useTaskRecheck(item: PlanItem, pid: string, canEdit: boolean, on
     ? auditMessage(item.suggestions.audit_job, result && "audit_job_id" in result ? result.audit_job_id : undefined)
     : result && "refreshed" in result && checkMessage(item, result);
   return {
-    button: canEdit && <Button type="button" size="sm" variant="outline" disabled={checking} onClick={() => recheck.mutate()}
+    button: canEdit && <Button type="button" size="sm" variant="ghost" disabled={checking} onClick={() => recheck.mutate()}
+      className="h-7 gap-1.5 rounded-l-none border-l border-black/15 px-2 hover:bg-black/5 hover:text-inherit focus-visible:z-10 dark:border-white/20 dark:hover:bg-white/10"
       data-tooltip={journey ? "Run a fresh website audit" : "Check this task against the latest collected data without starting new jobs"}>
       <RefreshCw aria-hidden="true" className={`h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`} />
       {checking ? "Checking…" : "Re-check"}
     </Button>,
-    feedback: <>
-      {message && <p role="status" className="text-xs text-muted-foreground">{message}</p>}
-      <ErrorBox error={recheck.error} />
-    </>,
+    feedback: recheck.error ? <ErrorBox error={recheck.error} /> : message
+      ? <p role="status" className="text-xs text-muted-foreground">{message}</p> : null,
   };
 }
 
-export function PlanItemResults({ item, pid, canEdit, schedules, onRechecked }: {
-  item: PlanItem; pid: string; canEdit: boolean; schedules?: ResultSchedules; onRechecked: () => Promise<unknown>;
+export function PlanItemResults({ item, pid, schedules }: {
+  item: PlanItem; pid: string; schedules?: ResultSchedules;
 }) {
   const links = useLinkedPlanActions(pid);
   const action = links.data?.[item.id];
@@ -237,7 +236,6 @@ export function PlanItemResults({ item, pid, canEdit, schedules, onRechecked }: 
     enabled: !!actionId,
     refetchInterval: 60000,
   });
-  const recheck = useTaskRecheck(item, pid, canEdit, onRechecked);
   const pending = links.isLoading || (actionId && outcomes.isLoading);
   const dataError = links.error || outcomes.error;
   const open = item.status === "todo" || item.status === "in_progress";
@@ -274,25 +272,21 @@ export function PlanItemResults({ item, pid, canEdit, schedules, onRechecked }: 
     verificationSchedule.status === measurementSchedule.status && verificationSchedule.next_run_at === measurementSchedule.next_run_at;
   const waiting = source && !proof && item.status !== "skipped";
   const heading = proof ? "Verified" : waiting ? "Awaiting verification" : measuring || item.status === "done"
-    ? "Results" : automatic ? "Automatic tracking" : "Manual review";
+    ? "Results" : automatic ? "Automatic tracking" : null;
   return (
-    <section aria-label="Task results" className="space-y-2 rounded-md border px-3 py-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0 flex-1 space-y-1">
-          <h2 className="text-sm font-medium">
-            {heading}
-            {(proof || waiting) && <span className="font-normal text-muted-foreground"> · {proof?.source || source || "Seenmesh"}</span>}
-          </h2>
-          <div className="text-xs text-muted-foreground">
-            {proof && <TimeAgo value={proof.observed_at || proof.at} />}
-            {!proof && item.status === "done" && completed && <p>Completed <TimeAgo value={completed} /></p>}
-            {verificationSchedule && <ScheduleLine schedule={verificationSchedule} label={sharedSchedule ? "check and measurement" : "check"} />}
-            {measurementSchedule && !sharedSchedule && <ScheduleLine schedule={measurementSchedule} label="measurement" />}
-          </div>
+    <section aria-label="Task results" className="min-w-0 space-y-2 empty:hidden">
+      {heading && <div className="space-y-1">
+        <h2 className="text-sm font-medium">
+          {heading}
+          {(proof || waiting) && <span className="font-normal text-muted-foreground"> · {proof?.source || source || "Seenmesh"}</span>}
+        </h2>
+        <div className="text-xs text-muted-foreground empty:hidden">
+          {proof && <TimeAgo value={proof.observed_at || proof.at} />}
+          {!proof && item.status === "done" && completed && <p>Completed <TimeAgo value={completed} /></p>}
+          {verificationSchedule && <ScheduleLine schedule={verificationSchedule} label={sharedSchedule ? "check and measurement" : "check"} />}
+          {measurementSchedule && !sharedSchedule && <ScheduleLine schedule={measurementSchedule} label="measurement" />}
         </div>
-        {recheck.button}
-      </div>
-      {recheck.feedback}
+      </div>}
       {proof && <p className="text-sm [overflow-wrap:anywhere]">{proof.evidence}</p>}
       {!automatic && !routine && item.status === "done" && item.note && (
         <p className="whitespace-pre-wrap break-words"><span className="font-medium">Recorded result</span><br />{item.note}</p>

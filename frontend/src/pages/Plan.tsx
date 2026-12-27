@@ -114,9 +114,15 @@ function taskStatus(item: PlanItem) {
   return TASK_STATUS[item.status] ?? { label: item.status, variant: "muted" as const };
 }
 
-function TaskStatusBadge({ item }: { item: PlanItem }) {
+function TaskStatusBadge({ item, action }: { item: PlanItem; action?: ReactNode }) {
   const status = taskStatus(item);
-  return <Badge variant={status.variant}>{status.label}</Badge>;
+  if (!action) return <Badge variant={status.variant}>{status.label}</Badge>;
+  return (
+    <Badge variant={status.variant} role="group" aria-label="Task status" className="shrink-0 whitespace-nowrap p-0">
+      <span className="px-2" aria-live="polite">{status.label}</span>
+      {action}
+    </Badge>
+  );
 }
 
 const resultMode = (item: PlanItem) => item.result_mode ?? (item.auto_measurable || item.verification_source ? "auto" : "manual");
@@ -491,24 +497,25 @@ export function PlanItemPage() {
 type ItemDetailProps = { item: PlanItem; pid: string; members: Plan["members"]; schedules?: ResultSchedules; onDeleted: () => void };
 
 function ItemDetail({ item, pid, members, schedules, onDeleted, drawer = false }: ItemDetailProps & { drawer?: boolean }) {
+  const { canEdit } = useBrandAccess();
+  const qc = useQueryClient();
+  const recheck = useTaskRecheck(item, pid, canEdit, () => refreshPlan(qc, pid));
   return (
-    <div className="max-w-3xl">
-      <div className="mb-4 flex items-start gap-3">
+    <div className="max-w-3xl [container-type:inline-size]">
+      <section aria-label="Task overview" className="mb-4 grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2">
         <TaskCode n={item.code} />
-        <div className="min-w-0 flex-1">
-          {!drawer && <h1 className="text-xl font-semibold">{item.title}</h1>}
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <Badge variant="muted">{frequencyLabel(item)}</Badge>
-            <Badge variant="muted">{categoryLabel(item)}</Badge>
-            <TaskStatusBadge item={item} />
-            {item.origin === "ai" && <span>Added by the AI analyst</span>}
-            {item.section === "routine" && item.completions?.length > 0 && (
-              <span>{item.completions.length} {item.completions.length === 1 ? "completion" : "completions"}</span>
-            )}
-            {item.website && <span>{item.website}</span>}
-          </div>
+        {!drawer && <h1 className="min-w-0 text-xl font-semibold">{item.title}</h1>}
+        <div className="task-meta flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <Badge variant="muted">{frequencyLabel(item)}</Badge>
+          <Badge variant="muted">{categoryLabel(item)}</Badge>
+          <TaskStatusBadge item={item} action={recheck.button} />
+          {item.origin === "ai" && <span>Added by the AI analyst</span>}
+          {item.section === "routine" && item.completions?.length > 0 && (
+            <span>{item.completions.length} {item.completions.length === 1 ? "completion" : "completions"}</span>
+          )}
+          {item.website && <span className="[overflow-wrap:anywhere]">{item.website}</span>}
         </div>
-        {hasImpactEstimate(item) && <div className="shrink-0 text-right">
+        {hasImpactEstimate(item) && <div className="task-impact col-start-3 row-start-1 text-right">
           <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground">impact
             {item.score_breakdown?.effort_factor != null && <InfoHint hover label="How priority is calculated">
               Priority {item.priority} = impact {Math.round(item.impact)} × confidence {fmtPct(item.confidence, 0)} × effort factor {item.score_breakdown.effort_factor}
@@ -516,7 +523,8 @@ function ItemDetail({ item, pid, members, schedules, onDeleted, drawer = false }
           </div>
           <div className="text-2xl font-semibold tabular-nums text-primary">{Math.round(item.impact)}</div>
         </div>}
-      </div>
+        {recheck.feedback && <div className="col-span-full">{recheck.feedback}</div>}
+      </section>
       <ItemWorking item={item} pid={pid} members={members} schedules={schedules} onDeleted={onDeleted} />
       <Link to={`/plan/activity?item=${item.id}`} className="mt-4 inline-flex items-center gap-1.5 text-sm text-primary hover:underline">
         <History aria-hidden="true" className="h-3.5 w-3.5" /> Task activity
@@ -558,8 +566,8 @@ function ItemWorking({ item, pid, members, schedules, onDeleted }: ItemDetailPro
     <div className="space-y-4 text-sm">
       <TaskSummary text={item.summary || item.why} />
       {!journey && sugg.page && !sugg.pages && <div className="!mt-1 text-xs"><PathLink url={String(sugg.page)} showHost /></div>}
-      {journey ? <JourneyReview item={item} pid={pid} canEdit={canEdit} onRechecked={refresh} />
-        : <PlanItemResults item={item} pid={pid} canEdit={canEdit} schedules={schedules} onRechecked={refresh} />}
+      {journey ? <JourneyReview item={item} pid={pid} canEdit={canEdit} />
+        : <PlanItemResults item={item} pid={pid} schedules={schedules} />}
       {journey && done && item.note && <p className="whitespace-pre-wrap break-words"><b>Recorded result</b><br />{item.note}</p>}
       {canEdit && done && manualResult && (
         resultDraft === null ? <Button variant="outline" size="sm" onClick={() => setResultDraft(item.note ?? "")}>{item.note ? "Edit result" : "Add result"}</Button> :
@@ -576,12 +584,12 @@ function ItemWorking({ item, pid, members, schedules, onDeleted }: ItemDetailPro
       )}
       {!journey && <TaskDetails item={item} />}
       {item.key === "strategy:paid_traffic" && <PaidTrafficPlatforms />}
-      {item.source === "business:listings" && <details className="rounded-md border px-3 py-2">
+      {item.source === "business:listings" && <details className="min-w-0">
         <summary className="cursor-pointer font-medium">Where to submit</summary>
         <DestinationsPanel pid={pid} />
       </details>}
       {!journey && <Suggestions s={sugg} />}
-      <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
+      <div className="flex flex-wrap items-center gap-2 border-t pt-4 text-xs">
         <span className="text-muted-foreground">Assigned to</span>
         <Select disabled={!canEdit} className="w-56 h-8" value={item.assignee_id ?? ""} onChange={(e) => assign.mutate(e.target.value || null)}>
           <option value="">nobody yet</option>
@@ -718,60 +726,67 @@ function TaskSummary({ text }: { text?: string }) {
 function TaskDetails({ item }: { item: PlanItem }) {
   const ev = item.evidence || [];
   const explanation = item.summary && item.why !== item.summary ? item.why : null;
-  const steps = item.quick_steps ?? item.steps ?? [];
-  const originalSteps = item.quick_steps?.length ? item.steps : [];
+  const steps = item.quick_steps?.length ? item.quick_steps : item.steps ?? [];
+  const originalSteps = item.quick_steps?.length ? item.steps ?? [] : [];
   const { success_criteria: criteria, measurement } = item.suggestions || {};
   const targets = item.section === "manual" && item.status !== "done" ? [] : [...(item.target_urls ?? []), ...(item.target_keywords ?? [])];
-  if (!steps.length && !explanation && !ev.length && !criteria?.length && !measurement && !targets.length && !item.affects?.length && !item.history?.length) return null;
-  return (
-    <details className="rounded-md border px-3 py-2">
-      <summary className="cursor-pointer text-sm font-medium">
-        {steps.length ? `How to do it (${steps.length} ${steps.length === 1 ? "step" : "steps"})` : "Task details"}
-      </summary>
-      <div className="mt-3 space-y-3 [overflow-wrap:anywhere]">
-        {steps.length > 0 && <ol className="list-decimal pl-5 space-y-2">{steps.map((st, n) =>
-          <li key={n}><TaskText text={st} step /></li>)}</ol>}
-        {(explanation || originalSteps?.length > 0 || ev.length > 0 || criteria?.length > 0 || measurement ||
-          targets.length > 0 || item.affects?.length > 0 || item.history?.length > 0 || item.original_title) && (
-          <details open={!steps.length} className="text-xs">
-            <summary className="cursor-pointer text-muted-foreground">Background and evidence</summary>
-            <div className="mt-2 space-y-3">
-              {item.original_title && <p className="font-medium">{item.original_title}</p>}
-              {explanation && <div className="text-muted-foreground"><TaskText text={explanation} /></div>}
-              {originalSteps?.length > 0 && <ol className="list-decimal space-y-1 pl-5">
-                {originalSteps.map((step, i) => <li key={i}><TaskText text={step} step /></li>)}
-              </ol>}
-              {Array.isArray(criteria) && criteria.length > 0 && <div><b>Done when</b>
-                <ul className="list-disc pl-5">{criteria.map((v: string, i: number) => <li key={i}><TaskText text={v} /></li>)}</ul></div>}
-              {measurement && <div><b>How to measure</b><TaskText text={measurement} /></div>}
-              {item.affects?.length > 0 && <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                <Target className="h-3 w-3" /> Related indices · {item.affects.map(a => a.label).join(", ")}</p>}
-              {ev.length > 0 && (
-                <div>
-                  <div className="font-medium mb-1">Evidence ({ev.length})</div>
-                  <ul className="space-y-1">{ev.map((e: any, i: number) => (
-                    <li key={i} className="rounded border bg-white dark:bg-slate-900 p-2">
-                      <div className="flex gap-2 items-center">
-                        <Badge variant={e.measurement_type === "first_party" ? "success" : "muted"}>{String(e.measurement_type || "observed").replace("_", " ")}</Badge>
-                        <span className="text-muted-foreground">{e.table} · {(e.record_ids || []).length} record(s)</span>
-                      </div>
-                      {e.summary && <div className="mt-1"><TaskText text={e.summary} /></div>}
-                    </li>))}</ul>
-                </div>
-              )}
-              {targets.length > 0 && <p className="text-xs text-muted-foreground">Targets · {targets.join(", ")}</p>}
-              {item.history?.length > 0 && (
-                <details><summary className="cursor-pointer text-muted-foreground">History</summary>
-                  <ul className="mt-1 space-y-0.5 text-muted-foreground">{item.history.slice(-8).reverse().map((h, i) => (
-                    <li key={i}><TimeAgo value={h.at} /> · {h.event.replace(/_/g, " ")}{h.from != null ? ` ${h.from} → ${h.to}` : ""}{h.actor ? ` · ${h.actor}` : ""}</li>))}</ul>
-                </details>
-              )}
+  const background = explanation || originalSteps?.length || ev.length || criteria?.length ||
+    measurement || targets.length || item.affects?.length || item.original_title;
+  const instructions = <ol className="mt-2 list-decimal space-y-1.5 pl-5">
+    {steps.map((step, i) => <li key={i}><TaskText text={step} step /></li>)}
+  </ol>;
+  const heading = `How to do it (${steps.length} ${steps.length === 1 ? "step" : "steps"})`;
+  return <>
+    {steps.length > 0 && (item.quick_steps?.length ? (
+      <section>
+        <h2 className="font-medium">{heading}</h2>
+        {instructions}
+      </section>
+    ) : (
+      <details>
+        <summary className="cursor-pointer font-medium">{heading}</summary>
+        {instructions}
+      </details>
+    ))}
+    {Boolean(background) && (
+      <details className="text-xs [overflow-wrap:anywhere]">
+        <summary className="cursor-pointer font-medium text-muted-foreground">Background and evidence</summary>
+        <div className="mt-2 space-y-3">
+          {item.original_title && <p className="font-medium">{item.original_title}</p>}
+          {explanation && <div className="text-muted-foreground"><TaskText text={explanation} /></div>}
+          {originalSteps?.length > 0 && <ol className="list-decimal space-y-1 pl-5">
+            {originalSteps.map((step, i) => <li key={i}><TaskText text={step} step /></li>)}
+          </ol>}
+          {Array.isArray(criteria) && criteria.length > 0 && <div><b>Done when</b>
+            <ul className="list-disc pl-5">{criteria.map((v: string, i: number) => <li key={i}><TaskText text={v} /></li>)}</ul></div>}
+          {measurement && <div><b>How to measure</b><TaskText text={measurement} /></div>}
+          {item.affects?.length > 0 && <p className="flex items-center gap-1 text-xs text-muted-foreground">
+            <Target className="h-3 w-3" /> Related indices · {item.affects.map(a => a.label).join(", ")}</p>}
+          {ev.length > 0 && (
+            <div>
+              <div className="font-medium mb-1">Evidence ({ev.length})</div>
+              <ul className="space-y-1">{ev.map((e: any, i: number) => (
+                <li key={i} className="py-1">
+                  <div className="flex gap-2 items-center">
+                    <Badge variant={e.measurement_type === "first_party" ? "success" : "muted"}>{String(e.measurement_type || "observed").replace("_", " ")}</Badge>
+                    <span className="text-muted-foreground">{e.table} · {(e.record_ids || []).length} record(s)</span>
+                  </div>
+                  {e.summary && <div className="mt-1"><TaskText text={e.summary} /></div>}
+                </li>))}</ul>
             </div>
-          </details>
-        )}
-      </div>
-    </details>
-  );
+          )}
+          {targets.length > 0 && <p className="text-xs text-muted-foreground">Targets · {targets.join(", ")}</p>}
+        </div>
+      </details>
+    )}
+    {item.history?.length > 0 && (
+      <details className="text-xs text-muted-foreground">
+        <summary className="cursor-pointer font-medium">History</summary>
+        <ul className="mt-1 space-y-0.5 text-muted-foreground">{item.history.slice(-8).reverse().map((h, i) => (
+          <li key={i}><TimeAgo value={h.at} /> · {h.event.replace(/_/g, " ")}{h.from != null ? ` ${h.from} → ${h.to}` : ""}{h.actor ? ` · ${h.actor}` : ""}</li>))}</ul>
+      </details>
+    )}
+  </>;
 }
 
 function ContentPanel({ pid, item }: { pid: string; item: PlanItem }) {
@@ -792,7 +807,7 @@ function ContentPanel({ pid, item }: { pid: string; item: PlanItem }) {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["jobs"] }); setTimeout(() => qc.invalidateQueries({ queryKey: ["drafts", pid, item.id] }), 8000); },
   });
   return (
-    <RowSelection rows={drafts ?? []} rowKey={r => r.id}><div className="rounded-md border px-3 py-2">
+    <RowSelection rows={drafts ?? []} rowKey={r => r.id}><div className="min-w-0">
       <div className="flex items-center justify-between">
         <div className="text-sm font-medium">AI drafts</div>
         {canEdit && <Button size="sm" variant="ghost" onClick={() => setOpen(!open)}><PenLine className="h-3 w-3" /> {open ? "Hide" : "Draft something"}</Button>}
@@ -830,7 +845,7 @@ function ContentPanel({ pid, item }: { pid: string; item: PlanItem }) {
         { label: "Delete", confirm: true, run: async d => { await api.delete(`/brands/${pid}/content/${d.id}`); await qc.invalidateQueries({ queryKey: ["drafts", pid, item.id] }); } },
         { label: "Mark published", allowed: d => d.status !== "published", run: async d => { await api.patch(`/brands/${pid}/content/${d.id}`, { status: "published" }); await qc.invalidateQueries({ queryKey: ["drafts", pid, item.id] }); } },
       ]} /></>}
-      {(drafts ?? []).length > 0 && <div className="mt-3 space-y-2">{drafts!.map((d) => <DraftCard key={d.id} pid={pid} draft={d} itemId={item.id} />)}</div>}
+      {(drafts ?? []).length > 0 && <div className="mt-3 divide-y">{drafts!.map((d) => <DraftCard key={d.id} pid={pid} draft={d} itemId={item.id} />)}</div>}
     </div></RowSelection>
   );
 }
@@ -846,7 +861,7 @@ function DraftCard({ pid, draft, itemId }: { pid: string; draft: ContentDraft; i
   const copy = (text: string) => navigator.clipboard?.writeText(text);
   const a = draft.assets || {};
   return (
-    <div className="rounded border bg-white dark:bg-slate-900 p-2">
+    <div className="py-1">
       <div className="flex flex-wrap items-center gap-2"><SelectRow row={draft} label={draft.title || draft.topic} />
         <Badge variant="muted">{draft.kind.replace("_", " ")}</Badge>
         <Badge variant="outline">{draft.channel.replace("_", " ")}</Badge>
@@ -914,13 +929,12 @@ function JourneyCheckbox({ step, pid, itemId, canEdit }: { step: JourneyStep; pi
   </div>;
 }
 
-function JourneyReview({ item, pid, canEdit, onRechecked }: {
-  item: PlanItem; pid: string; canEdit: boolean; onRechecked: () => Promise<unknown>;
+function JourneyReview({ item, pid, canEdit }: {
+  item: PlanItem; pid: string; canEdit: boolean;
 }) {
   const { coverage = [], checklist = [], audit_at }: {
     coverage?: JourneyPage[]; checklist?: JourneyStep[]; audit_at?: string;
   } = item.suggestions;
-  const recheck = useTaskRecheck(item, pid, canEdit, onRechecked);
   const { data: usage } = useAccountUsage(hostedDashboard && canEdit);
   const rate = usage?.credit_rates?.crawl_urls;
   const rows = [...coverage].sort((a, b) => Number(a.found) - Number(b.found));
@@ -929,8 +943,8 @@ function JourneyReview({ item, pid, canEdit, onRechecked }: {
     return `${c.area} (${c.stage}) · ${detail}`;
   }).join("\n");
   return <>
-    <section aria-label="Website coverage" className="rounded-md border">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+    <section aria-label="Website coverage" className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-semibold">Website coverage</h2>
@@ -938,24 +952,20 @@ function JourneyReview({ item, pid, canEdit, onRechecked }: {
           </div>
           {audit_at && <p className="mt-1 text-xs text-muted-foreground">Last audit <time dateTime={audit_at}>{fmtDateTime(audit_at)}</time></p>}
         </div>
-        <div className="flex items-center gap-2">
-          <CopyButton text={text} label="Copy site findings" copiedLabel="Site findings copied" />
-          {recheck.button}
-        </div>
+        <CopyButton text={text} label="Copy site findings" copiedLabel="Site findings copied" />
         {hostedDashboard && canEdit && <p className="w-full text-xs text-muted-foreground">
           {rate == null ? "Re-check uses normal website crawl credits." : `Re-check · ${creditAmount(rate)} per URL · 1 credit minimum`}
         </p>}
       </div>
-      <div className="px-3 [&>p]:pb-2">{recheck.feedback}</div>
-      {rows.some(row => !row.found) && <p className="px-3 pb-2 text-xs text-muted-foreground">
+      {rows.some(row => !row.found) && <p className="text-xs text-muted-foreground">
         Publish missing pages and link them from your footer.
       </p>}
       {rows.length ? <table className="w-full table-fixed text-left text-sm">
         <thead className="sr-only"><tr><th>Page</th><th>Status</th></tr></thead>
         <tbody>{rows.map(row => (
           <tr key={row.area} className="border-t">
-            <th scope="row" className="px-3 py-1.5 font-normal">{row.label ?? row.area}</th>
-            <td className="px-3 py-1.5">
+            <th scope="row" className="pr-3 py-1.5 font-normal">{row.label ?? row.area}</th>
+            <td className="py-1.5">
               {row.found ? <span className="flex min-w-0 items-center gap-1.5">
                 <Check aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 {row.examples?.[0] ? <><span className="sr-only">Found </span><PathLink url={row.examples[0]} /></> : "Found"}
@@ -965,7 +975,7 @@ function JourneyReview({ item, pid, canEdit, onRechecked }: {
             </td>
           </tr>
         ))}</tbody>
-      </table> : <p className="border-t p-3 text-xs text-muted-foreground">Run a website audit to check these pages.</p>}
+      </table> : <p className="text-xs text-muted-foreground">Run a website audit to check these pages.</p>}
     </section>
     <fieldset className="min-w-0">
       <legend className="mb-1 flex items-center gap-2 font-semibold">Manual checklist
@@ -983,14 +993,14 @@ function Suggestions({ s }: { s: Record<string, any> }) {
   const sort = useNumericSort<SearchSuggestion>({ impressions: q => q.impressions, position: q => q.position });
   const blocks: JSX.Element[] = [];
   const panel = (title: string, body: JSX.Element, key: string) => (
-    <details key={key} className="rounded-md border px-3 py-2">
+    <details key={key} className="min-w-0">
       <summary className="cursor-pointer font-medium">{title}</summary>
       <div className="mt-2 max-h-56 overflow-auto [overflow-wrap:anywhere]">{body}</div>
     </details>
   );
   if (Array.isArray(s.topics) && s.topics.length) {
     blocks.push(panel(`Topics (${s.topics.length})`, <div className="space-y-3">{s.topics.map((t: any, i: number) => (
-      <div key={i} className="border-l-2 border-primary/40 pl-3">
+      <div key={i} className="space-y-1">
         <div className="font-medium">{t.topic}</div>
         <div className="text-xs text-muted-foreground">{t.source}: {t.reason}</div>
         {(t.outline || t.script) && <ul className="mt-1 list-disc pl-4 text-xs text-muted-foreground">{(t.outline || t.script).map((o: string, n: number) => <li key={n}>{o}</li>)}</ul>}
@@ -1020,7 +1030,7 @@ function Suggestions({ s }: { s: Record<string, any> }) {
   }
   if (Array.isArray(s.prompts) && s.prompts.length && typeof s.prompts[0] !== "string") {
     blocks.push(panel(`Missed AI mentions (${s.prompts.length})`, <div className="space-y-3">{s.prompts.map((p: any, i: number) => (
-      <div key={i} className="border-l-2 border-amber-400 pl-3">
+      <div key={i} className="space-y-1">
         <div className="font-medium">{p.prompt}</div>
         <div className="text-xs text-muted-foreground">{p.providers?.join(", ")}{p.competitors && Object.keys(p.competitors).length ? ` · recommends instead: ${Object.entries(p.competitors).map(([n, r]: any) => `${n} ${fmtPct(r, 0)}`).join(", ")}` : ""}</div>
         {p.outline && <ul className="mt-1 list-disc pl-4 text-xs text-muted-foreground">{p.outline.map((o: string, n: number) => <li key={n}>{o}</li>)}</ul>}
@@ -1036,7 +1046,7 @@ function Suggestions({ s }: { s: Record<string, any> }) {
       <li key={i}><a className="text-primary hover:underline" href={t.url} target="_blank" rel="noreferrer">{t.title} <ExternalLink className="inline h-3 w-3" /></a> <span className="text-muted-foreground">· {t.source} · {String(t.intent).replace(/_/g, " ")}</span></li>))}</ul>, "threads"));
   }
   if (Array.isArray(s.search_phrases) && s.search_phrases.length) {
-    blocks.push(panel("Or search these phrases", <div className="flex flex-wrap gap-1 text-xs">{s.search_phrases.map((p: string, i: number) => <code key={i} className="rounded border bg-white dark:bg-slate-900 px-1.5 py-0.5">{p}</code>)}</div>, "phrases"));
+    blocks.push(panel("Or search these phrases", <div className="flex flex-wrap gap-1 text-xs">{s.search_phrases.map((p: string, i: number) => <code key={i} className="rounded bg-muted px-1.5 py-0.5">{p}</code>)}</div>, "phrases"));
   }
   if (Array.isArray(s.ai_cited_domains) && s.ai_cited_domains.length) {
     blocks.push(panel("Sites AI assistants cite", <ul className="space-y-1 text-xs">{s.ai_cited_domains.map((d: any, i: number) => (
@@ -1050,10 +1060,10 @@ function Suggestions({ s }: { s: Record<string, any> }) {
       <li key={i}><b>{c.area}</b> <span className="text-muted-foreground">({c.stage}) — {c.why}</span></li>))}</ul>, "missing"));
   }
   if (Array.isArray(s.found) && s.found.length) {
-    blocks.push(panel("Addresses found on your site", <div className="flex flex-wrap gap-1 text-xs">{s.found.map((e: string, i: number) => <code key={i} className="rounded border bg-white dark:bg-slate-900 px-1.5 py-0.5">{e}</code>)}</div>, "found"));
+    blocks.push(panel("Addresses found on your site", <div className="flex flex-wrap gap-1 text-xs">{s.found.map((e: string, i: number) => <code key={i} className="rounded bg-muted px-1.5 py-0.5">{e}</code>)}</div>, "found"));
   }
   if (s.suggested) {
-    blocks.push(panel("Suggested instead", <div className="flex flex-wrap gap-1 text-xs">{(Array.isArray(s.suggested) ? s.suggested : [s.suggested]).map((e: string, i: number) => <code key={i} className="rounded border bg-white dark:bg-slate-900 px-1.5 py-0.5">{e}</code>)}</div>, "suggested"));
+    blocks.push(panel("Suggested instead", <div className="flex flex-wrap gap-1 text-xs">{(Array.isArray(s.suggested) ? s.suggested : [s.suggested]).map((e: string, i: number) => <code key={i} className="rounded bg-muted px-1.5 py-0.5">{e}</code>)}</div>, "suggested"));
   }
   if (s.detected) {
     blocks.push(panel("What we checked", <ul className="text-xs space-y-0.5">{Object.entries(s.detected).map(([k, v]: any) => (
@@ -1073,7 +1083,7 @@ function Suggestions({ s }: { s: Record<string, any> }) {
     const objects = typeof s.keywords[0] === "object";
     blocks.push(panel(objects ? "Keywords with no page yet" : "Suggested from your own search data",
       <div className="flex flex-wrap gap-1 text-xs">{s.keywords.map((k: any, i: number) => (
-        <code key={i} className="rounded border bg-white dark:bg-slate-900 px-1.5 py-0.5"
+        <code key={i} className="rounded bg-muted px-1.5 py-0.5"
               data-tooltip={k?.importance != null ? `importance ${k.importance}` : undefined}>
           {typeof k === "string" ? k : String(k?.keyword ?? "")}
         </code>))}</div>, "kw"));

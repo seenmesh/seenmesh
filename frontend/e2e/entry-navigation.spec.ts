@@ -2738,13 +2738,13 @@ test("copy site findings and re-check one plan item from the drawer and full pag
   await recheck.click();
   await expect(drawer.getByText("Check unavailable")).toBeVisible();
   await recheck.click();
-  await expect(panel.getByText("Checking website… 45%")).toBeVisible();
-  await expect(panel.getByRole("button", { name: "Checking…" })).toBeDisabled();
+  await expect(drawer.getByText("Checking website… 45%")).toBeVisible();
+  await expect(drawer.getByRole("group", { name: "Task status" }).getByRole("button", { name: "Checking…" })).toBeDisabled();
   await expect(panel.getByText("1/2 found")).toBeVisible();
   loop.suggestions.audit_job!.status = "failed";
-  await expect(panel.getByText("Website audit failed. Previous findings kept.")).toBeVisible();
+  await expect(drawer.getByText("Website audit failed. Previous findings kept.")).toBeVisible();
   await recheck.click();
-  await expect(panel.getByText("Checking website… 45%")).toBeVisible();
+  await expect(drawer.getByText("Checking website… 45%")).toBeVisible();
   coverage[1] = { ...coverage[1], found: true, examples: ["https://mockreal.com/contact"] };
   loop.suggestions.audit_at = "2026-12-27T10:30:00Z";
   Object.assign(loop.suggestions.audit_job!, { status: "succeeded", progress: 100, applied: true });
@@ -2810,7 +2810,7 @@ test("email signup shows a compact task with optional evidence and a searchable 
   await expect(drawer.getByText(/Next check/)).toBeVisible();
   await expect(drawer.getByRole("button", { name: "Re-check" })).toBeVisible();
   await expect(drawer.getByText(/Before-and-after tracking/)).toHaveCount(0);
-  await drawer.getByText("How to do it (2 steps)").click();
+  await expect(drawer.getByRole("heading", { name: "How to do it (2 steps)" })).toBeVisible();
   await expect(drawer.getByText(task.quick_steps[0])).toBeVisible();
   await expect(drawer.getByText(task.quick_steps[1])).toBeVisible();
   await expect(drawer.getByText(task.why)).toBeHidden();
@@ -2841,11 +2841,11 @@ test("Growth Plan renders Markdown without linking URLs or page names inside com
   await page.goto("/brand/mockreal/plan");
   await page.getByRole("button", { name: item.title, exact: true }).click();
   const drawer = page.getByRole("dialog");
-  await drawer.getByText("How to do it (1 step)").click();
+  await expect(drawer.getByRole("heading", { name: "How to do it (1 step)" })).toBeVisible();
   await expect(drawer.getByRole("link", { name: "SEO Performance" })).toHaveAttribute("href", "/brand/mockreal/seo/audit-and-pages");
   await expect(drawer.locator("code").first()).toHaveText("HSTS");
   await drawer.getByText("Background and evidence").click();
-  const details = drawer.locator("details details").filter({ hasText: "Background and evidence" });
+  const details = drawer.locator("details").filter({ hasText: "Background and evidence" });
   await expect(details.locator("strong")).toHaveText(["missing headers", "All pages"]);
   await expect(details.locator("em")).toHaveText("one");
   const inline = details.locator("code").first();
@@ -2866,4 +2866,44 @@ test("Growth Plan renders Markdown without linking URLs or page names inside com
   await expect(details).not.toContainText("`");
   await page.setViewportSize({ width: 375, height: 812 });
   await expect.poll(() => drawer.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test("task status and Re-check stay together in the flat drawer and full page", async ({ page }) => {
+  await mockApp(page);
+  const base = "**/api/brands/mockreal-id/plan";
+  const task = {
+    id: "headers", code: 310, key: "fix:headers", title: "Add missing security headers", category: "website",
+    section: "fix", cadence: "once", status: "in_progress", impact: 31, result_mode: "manual",
+    summary: "Check which headers are absent before changing your site’s policy.",
+    quick_steps: ["Review response headers on the affected pages.", "Test policy changes before enforcing them.", "Rerun the audit."],
+    steps: ["Check `X-Frame-Options`."], suggestions: {}, evidence: [],
+    history: [{ event: "updated", at: "2026-12-24T12:00:00Z" }],
+  };
+  await page.route(base, route => route.fulfill({ json: {
+    summary: {}, setup: [], routine: [], fix: [task], members: [],
+  } }));
+  await page.route(base + "/items/headers/recheck", route => {
+    task.status = "done";
+    return route.fulfill({ json: { refreshed: true } });
+  });
+  await page.goto("/brand/mockreal/plan?item=headers");
+  const drawer = page.getByRole("dialog");
+  const group = page.getByRole("group", { name: "Task status" });
+  const check = group.getByRole("button", { name: "Re-check" });
+  await expect(group.getByText("In progress")).toBeVisible();
+  await expect(check).toBeVisible();
+  await expect(drawer.getByText(task.quick_steps[0])).toBeVisible();
+  await expect(drawer.getByText("Manual review")).toHaveCount(0);
+  await expect(drawer.locator("details details")).toHaveCount(0);
+  await drawer.getByText("History", { exact: true }).click();
+  await expect(drawer.getByText(/updated/)).toBeVisible();
+  await expect(drawer.getByText("X-Frame-Options")).toBeHidden();
+  await drawer.getByRole("button", { name: "Expand", exact: true }).click();
+  await expect(page.getByRole("heading", { name: task.title })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Re-check" })).toHaveCount(1);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await expect(check).toBeInViewport();
+  await check.click();
+  await expect(group.getByText("Done", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Completion was recorded manually/)).toBeVisible();
 });
