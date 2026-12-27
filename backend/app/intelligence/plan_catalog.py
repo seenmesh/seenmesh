@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import re
 
+from sqlalchemy import case, func
+
 CUSTOM_CODES = {"manual": 900, "ai": 901, "legacy-action": 902}
 OTHER_CODE = 999
 DOMAIN_FIX = r"^fix:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:"
@@ -105,3 +107,10 @@ def plan_code(key: str) -> int:
     if template:
         return template[0]
     return CUSTOM_CODES.get(key.partition(":")[0], OTHER_CODE)
+
+
+def plan_code_expression(key):
+    """SQL equivalent of plan_code for both live tasks and archived activity."""
+    return case({name: value[0] for name, value in TASKS.items()},
+                value=func.regexp_replace(key, DOMAIN_FIX, "fix:"),
+                else_=case(CUSTOM_CODES, value=func.split_part(key, ":", 1), else_=OTHER_CODE))

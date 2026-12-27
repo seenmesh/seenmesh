@@ -327,6 +327,60 @@ test("Only mine combines with task filters and individual fixes export as plan t
   await expect(drawer.getByRole("heading", { name: titles.fix, exact: true })).toBeVisible();
 });
 
+test("activity paginates, filters the full history and reloads the selected page", async ({ page }) => {
+  await mockApp(page, { viewer: true });
+  let revision = 0;
+  const events = Array.from({ length: 32 }, (_, n) => ({
+    id: String(n), event: n === 31 ? "assigned" : "created", plan_item_id: "item-" + n, code: n === 31 ? 203 : 900,
+    title: "Task " + n, task_exists: true, actor: n === 31 ? "Jamie" : "Alex",
+    occurred_at: new Date(Date.UTC(2026, 11, 26, 23, 59 - n)).toISOString(),
+    details: n === 31 ? { from: "Alex", to: "Jamie", due_date: "2026-12-31T00:00:00Z" } : { cadence: "once" },
+  }));
+  await page.route("**/api/brands/mockreal-id/plan/activity?*", async route => {
+    const params = new URL(route.request().url()).searchParams;
+    const offset = Number(params.get("offset"));
+    const size = Number(params.get("limit"));
+    const matches = events.filter(e => (!params.get("event") || e.event === params.get("event"))
+      && (!params.get("code") || String(e.code) === params.get("code"))
+      && (!params.get("item_id") || e.plan_item_id === params.get("item_id")));
+    const rows = matches.slice(offset, offset + size).map(e => e.id === "25" ? { ...e, title: "Revision " + revision } : e);
+    return route.fulfill({ json: { total: matches.length, events: rows } });
+  });
+  await page.goto("/brand/mockreal/plan/activity");
+  const table = page.getByRole("table", { name: "Activity, newest first" });
+  await expect(table.getByRole("columnheader")).toHaveText(["Time", "Code", "Task", "Activity", "Actor", "Details"]);
+  await expect(table.locator("tbody tr")).toHaveCount(25);
+  await expect(page.getByText("1–25 of 32")).toBeVisible();
+  await page.getByRole("button", { name: "Next page" }).click();
+  await expect(table.locator("tbody tr")).toHaveCount(7);
+  await expect(table.getByText("Revision 0")).toBeVisible();
+  revision++;
+  await page.getByRole("button", { name: "Refresh data", exact: true }).click();
+  await expect(table.getByText("Revision 1")).toBeVisible();
+  await expect(page.getByText("26–32 of 32")).toBeVisible();
+  await page.getByRole("button", { name: "Previous page" }).click();
+  await expect(page.getByText("1–25 of 32")).toBeVisible();
+  await page.getByLabel("Per page").selectOption("10");
+  await expect(page.getByText("1–10 of 32")).toBeVisible();
+  await chooseColumnOption(page, "Activity", "Assignment updated");
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table.getByText("Alex → Jamie")).toBeVisible();
+  await table.getByText("Event details").click();
+  await expect(table.getByText("Due date")).toBeVisible();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  const filter = await openColumnFilter(page, "Code");
+  await filter.getByRole("textbox").fill("203");
+  await filter.getByRole("textbox").press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await table.getByRole("link", { name: "Code 203 · Task 31" }).click();
+  await expect(page.getByRole("heading", { name: "Task activity" })).toBeVisible();
+  await expect(table.getByRole("columnheader")).toHaveText(["Time", "Activity", "Actor", "Details"]);
+  await expect(page.getByRole("link", { name: "Task 31" })).toHaveAttribute("href", "/brand/mockreal/plan/item-31");
+  await page.getByRole("button", { name: "Refresh data", exact: true }).click();
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+});
+
 test("activity uses the permanent task code and keeps UUID links after deletion", async ({ page }) => {
   await mockApp(page);
   await page.route("**/api/brands/mockreal-id/plan/activity?*", route => route.fulfill({ json: {

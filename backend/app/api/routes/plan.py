@@ -15,7 +15,7 @@ from app.api.deps import get_editable_brand, Principal, get_principal, get_brand
 from app.core.db import get_db
 from app.intelligence.developer_brief import build_brief, is_developer_item
 from app.intelligence import data as D
-from app.intelligence.plan_catalog import plan_code, task_template
+from app.intelligence.plan_catalog import plan_code, plan_code_expression, task_template
 from app.intelligence.playbook import (JOURNEY_CHECKS, JOURNEY_KEY, JOURNEY_LABELS, JOURNEY_SUMMARY, JOURNEY_TITLE,
                                        complete_actions_for_item, mark_complete, plan_summary, recheck_item, undo_complete)
 from app.intelligence.scorecard import INDEX_LABELS, INDEX_LEVERS
@@ -217,10 +217,30 @@ def create_manual_task(body: ManualTaskIn, brand: Brand = Depends(get_editable_b
 @router.get("/activity")
 def activity(brand: Brand = Depends(get_brand), db: Session = Depends(get_db), *,
              item_id: uuid.UUID | None = None, cursor: uuid.UUID | None = None,
-             limit: int = Query(50, ge=1, le=100)):
+             limit: int = Query(50, ge=1, le=100), offset: Annotated[int, Query(ge=0)] = 0,
+             task: Annotated[str, Query(max_length=300)] = "", actor: Annotated[str, Query(max_length=300)] = "",
+             event: Annotated[str, Query(max_length=60)] = "", code: Annotated[str, Query(max_length=8)] = ""):
     scope = [PlanActivity.brand_id == brand.id]
     if item_id is not None:
         scope.append(PlanActivity.plan_item_id == item_id)
+    if task:
+        scope.append(PlanActivity.title.icontains(task, autoescape=True))
+    if actor:
+        scope.append(PlanActivity.actor.icontains(actor, autoescape=True))
+    if event:
+        scope.append(PlanActivity.event == event)
+    if code:
+        number = code.strip().lower().removeprefix("#")
+        if len(number) == 3 and number.endswith("xx"):
+            number = number[0]
+        if not (1 <= len(number) <= 3 and number.isascii() and number.isdigit()):
+            raise HTTPException(400, "Enter a task code or prefix, such as 203 or 2xx.")
+        multiplier = 10 ** (3 - len(number))
+        start = int(number) * multiplier
+        scope.append(plan_code_expression(PlanActivity.plan_item_key).between(start, start + multiplier - 1))
+    if cursor is not None and offset:
+        raise HTTPException(400, "Choose cursor or offset pagination.")
+    total = db.scalar(select(func.count()).select_from(PlanActivity).where(*scope))
     if cursor is not None:
         anchor = db.scalar(select(PlanActivity.occurred_at).where(*scope, PlanActivity.id == cursor))
         if anchor is None:
@@ -229,13 +249,13 @@ def activity(brand: Brand = Depends(get_brand), db: Session = Depends(get_db), *
     task_exists = select(PlanItem.id).where(PlanItem.id == PlanActivity.plan_item_id,
                                            PlanItem.brand_id == PlanActivity.brand_id).exists()
     stmt = select(PlanActivity, task_exists).where(*scope).order_by(
-        PlanActivity.occurred_at.desc(), PlanActivity.id.desc()).limit(limit + 1)
+        PlanActivity.occurred_at.desc(), PlanActivity.id.desc()).offset(offset).limit(limit + 1)
     rows = db.execute(stmt).all()
     events = [{"id": e.id, "plan_item_id": e.plan_item_id, "plan_item_key": e.plan_item_key,
                "code": plan_code(e.plan_item_key), "seq": e.seq, "title": e.title, "category": e.category, "source": e.source,
                "occurred_at": e.occurred_at, "event": e.event, "actor": e.actor, "details": e.details,
                "task_exists": present} for e, present in rows[:limit]]
-    return {"events": events, "next_cursor": events[-1]["id"] if len(rows) > limit else None}
+    return {"events": events, "total": total, "next_cursor": events[-1]["id"] if len(rows) > limit else None}
 
 
 def _locked_item(db: Session, brand_id: uuid.UUID, item_id: uuid.UUID) -> PlanItem:

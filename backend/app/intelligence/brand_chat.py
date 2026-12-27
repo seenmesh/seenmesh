@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.adapters.base import ProviderError
 from app.intelligence.analyst import ANALYST_PROVIDERS, pick_analyst_connection
-from app.intelligence.plan_catalog import CUSTOM_CODES, DOMAIN_FIX, OTHER_CODE, TASKS, plan_code
+from app.intelligence.plan_catalog import plan_code, plan_code_expression
 from app.intelligence.tools import TOOL_SPECS, ToolRunner
 from app.models.provider import SystemProvider
 from app.models import AnalyticsEvent, Brand, BrandMention, Domain, Keyword, PlanItem
@@ -110,9 +110,7 @@ class ChatReports(ToolRunner):
             raise ValueError("Invalid search")
         phrase = phrase.strip()
         if collection == "plan":
-            code = case({key: value[0] for key, value in TASKS.items()},
-                        value=func.regexp_replace(PlanItem.key, DOMAIN_FIX, "fix:"),
-                        else_=case(CUSTOM_CODES, value=func.split_part(PlanItem.key, ":", 1), else_=OTHER_CODE))
+            code = plan_code_expression(PlanItem.key)
             query = select(code.label("code"), PlanItem.title, PlanItem.why, PlanItem.status, PlanItem.priority,
                            PlanItem.steps).where(PlanItem.brand_id == self.brand.id)
             number = phrase.lstrip("#").lower()

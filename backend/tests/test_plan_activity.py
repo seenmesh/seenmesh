@@ -64,11 +64,22 @@ def test_plan_activity_survives_deletion_and_cursors_are_brand_scoped(activity_c
     first = client.get(base + "/activity", params={"limit": 2}).json()
     second = client.get(base + "/activity", params={"cursor": first["next_cursor"]}).json()
     assert first["events"] + second["events"] == full and second["next_cursor"] is None
+    assert first["total"] == second["total"] == len(full)
+    assert client.get(base + "/activity", params={"offset": 2}).json()["events"] == full[2:]
+    assert client.get(base + "/activity", params={"offset": -1}).status_code == 422
+    assert client.get(base + "/activity", params={"offset": 1, "cursor": first["next_cursor"]}).status_code == 400
     foreign = f"/brands/{other.id}/plan/activity"
     assert client.get(foreign, params={"item_id": task["id"]}).json()["events"] == []
     assert client.get(foreign, params={"cursor": first["next_cursor"]}).status_code == 400
     next_task = client.post(base + "/items", json={"title": "Follow up"}).json()
     assert next_task["seq"] == task["seq"] + 1
+    filters = {"task": "DISTRIBUTOR", "actor": editor.email, "code": "9xx", "event": "assigned"}
+    matched = client.get(base + "/activity", params=filters).json()
+    assert matched["total"] == 1 and matched["events"][0]["plan_item_id"] == task["id"]
+    assert client.get(base + "/activity", params={"code": "#900"}).json()["total"] == len(full) + 1
+    assert client.get(base + "/activity", params={"code": "203"}).json()["total"] == 0
+    assert client.get(base + "/activity", params={"item_id": task["id"]}).json()["total"] == len(full)
+    assert client.get(foreign).json()["total"] == 0
     assert next_task["code"] == task["code"] == 900 and next_task["id"] != task["id"]
 
 
