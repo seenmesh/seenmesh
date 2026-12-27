@@ -2,6 +2,29 @@
 
 Use the [quick start](../README.md#quick-start) for a fresh installation. Run Compose commands from the directory containing `docker-compose.yml`. If you already have data, read [Upgrading an existing deployment](#upgrading-an-existing-deployment) before changing credentials, project names or volumes.
 
+## Deploy with Coolify
+
+For a fresh installation, use a Git-based **Docker Compose** application. Coolify builds Seenmesh from the repository and routes HTTPS to the web service. You need a Coolify server with its proxy running and a hostname pointing to that server.
+
+1. In your Coolify project, add a **Public Repository** application using `https://github.com/seenmesh/seenmesh` and the `main` branch. Choose the **Docker Compose** build pack, base directory `/` and Compose location `/docker-compose.yml`.
+2. Under **General → Build pipeline**, enable **Preserve repository during deployment**. PostgreSQL mounts `scripts/postgres-entrypoint.sh` and the web service mounts `frontend/Caddyfile` from that checkout. Keep the default resource-specific network so the services can resolve `db` and `api`.
+3. Under **Domains**, assign only the **web** service a domain such as `https://seenmesh.example.com:8888`. Replace the hostname with yours. The suffix tells the proxy which container port to use. Visitors open `https://seenmesh.example.com`.
+4. Under **Environment Variables**, set the runtime values below before the first deploy. Run `openssl rand -hex 32` twice locally to generate independent values for the database password and application key. Store both securely for upgrades and recovery.
+
+   | Variable | Value |
+   |---|---|
+   | `DATABASE_URL` | `postgresql+psycopg://seenmesh:<database-password>@db:5432/seenmesh` with the first generated value replacing the entire placeholder |
+   | `APP_SECRET_KEY` | The second generated value |
+   | `PUBLIC_BASE_URL` | Your public HTTPS origin, for example `https://seenmesh.example.com`, without the internal port |
+   | `WEB_PORT` | `127.0.0.1:0` so Docker allocates a loopback-only host port while Coolify routes to container port 8888 |
+   | `BOOTSTRAP_ADMIN_EMAIL` | Your first administrator’s email address |
+   | `BOOTSTRAP_ADMIN_PASSWORD` | A unique password for that administrator |
+
+5. Select **Deploy**. In the logs, confirm that `migrate` exits with code 0 and the other five services become healthy. Open `/api/health` on your public hostname and check for `{"status":"ok"}`. Sign in, remove both bootstrap variables in Coolify, and redeploy the same resource. Your administrator account persists.
+6. To configure integrations, add the relevant keys from the [configuration template](../.env.example) to the resource’s environment and redeploy. Before upgrading, [back up the database and artifacts](BACKUP_RESTORE.md) and save your runtime secrets. Keep the same Coolify resource and its `pgdata` and `artifacts` volumes across deployments.
+
+If the database or web service reports a file mount error, check the repository preservation setting. If the services are healthy but the hostname is unavailable, check DNS and the domain’s target service and port. [Coolify’s Docker Compose guide](https://coolify.io/docs/applications/builds/docker-compose)
+
 ## Verify the deployment
 
 ```bash

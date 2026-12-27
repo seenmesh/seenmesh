@@ -15,6 +15,8 @@
 
 ## Quick start
 
+For a dashboard-based installation on your own server, follow [Deploy with Coolify](docs/SELF_HOSTING.md#deploy-with-coolify). For a terminal installation with Docker Compose, follow the steps below.
+
 You’ll need Git, OpenSSL and Docker with Compose v2. For a fresh installation on Linux or macOS, run the following commands.
 
 ```bash
