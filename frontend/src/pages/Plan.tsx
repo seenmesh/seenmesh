@@ -503,31 +503,37 @@ function ItemDetail({ item, pid, members, schedules, onDeleted, drawer = false }
   const recheck = useTaskRecheck(item, pid, canEdit, () => refreshPlan(qc, pid));
   return (
     <div className="max-w-3xl [container-type:inline-size]">
-      <section aria-label="Task overview" className="mb-4 grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2 gap-y-2">
-        <TaskCode n={item.code} />
-        {!drawer && <h1 className="min-w-0 text-xl font-semibold">{item.title}</h1>}
-        <div className="task-meta flex min-w-0 flex-wrap items-center gap-1 text-xs text-muted-foreground">
-          <Badge variant="muted">{frequencyLabel(item)}</Badge>
-          <Badge variant="muted">{categoryLabel(item)}</Badge>
-          <TaskStatusBadge item={item} action={recheck.button} />
-          <Link to={`/plan/activity?item=${item.id}`} className="inline-flex shrink-0 items-center gap-1 text-primary hover:underline">
-            <History aria-hidden="true" className="h-3.5 w-3.5" /> Task activity
-          </Link>
-          {item.origin === "ai" && <span>Added by the AI analyst</span>}
-          {item.section === "routine" && item.completions?.length > 0 && (
-            <span>{item.completions.length} {item.completions.length === 1 ? "completion" : "completions"}</span>
-          )}
-          {item.website && <span className="[overflow-wrap:anywhere]">{item.website}</span>}
-        </div>
-        {hasImpactEstimate(item) && <div className="task-impact col-start-3 row-start-1 text-right">
-          <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground">impact
-            {item.score_breakdown?.effort_factor != null && <InfoHint hover label="How priority is calculated">
-              Priority {item.priority} = impact {Math.round(item.impact)} × confidence {fmtPct(item.confidence, 0)} × effort factor {item.score_breakdown.effort_factor}
-            </InfoHint>}
+      <section aria-label="Task overview" className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-[1_1_15rem] items-start gap-2">
+          <TaskCode n={item.code} />
+          <div className="min-w-0 space-y-2">
+            {!drawer && <h1 className="text-xl font-semibold [overflow-wrap:anywhere]">{item.title}</h1>}
+            <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+              <Badge variant="muted">{frequencyLabel(item)}</Badge>
+              <Badge variant="muted">{categoryLabel(item)}</Badge>
+              <Link to={`/plan/activity?item=${item.id}`} className="inline-flex shrink-0 items-center gap-1 text-primary hover:underline">
+                <History aria-hidden="true" className="h-3.5 w-3.5" /> Task activity
+              </Link>
+              {item.origin === "ai" && <span>Added by the AI analyst</span>}
+              {item.section === "routine" && item.completions?.length > 0 && (
+                <span>{item.completions.length} {item.completions.length === 1 ? "completion" : "completions"}</span>
+              )}
+              {item.website && <span className="[overflow-wrap:anywhere]">{item.website}</span>}
+            </div>
           </div>
-          <div className="text-2xl font-semibold tabular-nums text-primary">{Math.round(item.impact)}</div>
-        </div>}
-        {recheck.feedback && <div className="col-span-full">{recheck.feedback}</div>}
+        </div>
+        <div className="task-status-impact ml-auto flex items-center gap-3">
+          <TaskStatusBadge item={item} action={recheck.button} />
+          {hasImpactEstimate(item) && <div className="shrink-0 text-right">
+            <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground">impact
+              {item.score_breakdown?.effort_factor != null && <InfoHint hover label="How priority is calculated">
+                Priority {item.priority} = impact {Math.round(item.impact)} × confidence {fmtPct(item.confidence, 0)} × effort factor {item.score_breakdown.effort_factor}
+              </InfoHint>}
+            </div>
+            <div className="text-2xl font-semibold tabular-nums text-primary">{Math.round(item.impact)}</div>
+          </div>}
+        </div>
+        {recheck.feedback && <div className="w-full">{recheck.feedback}</div>}
       </section>
       <ItemWorking item={item} pid={pid} members={members} schedules={schedules} onDeleted={onDeleted} />
     </div>

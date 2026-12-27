@@ -2878,7 +2878,7 @@ test("Growth Plan renders Markdown without linking URLs or page names inside com
   await expect.poll(() => drawer.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 });
 
-test("task status and Re-check stay together in the flat drawer and full page", async ({ page }) => {
+test("task status and Re-check sit immediately left of impact in the drawer and full page", async ({ page }) => {
   await mockApp(page);
   const base = "**/api/brands/mockreal-id/plan";
   const task = {
@@ -2900,22 +2900,38 @@ test("task status and Re-check stay together in the flat drawer and full page", 
   const drawer = page.getByRole("dialog");
   const group = page.getByRole("group", { name: "Task status" });
   const check = group.getByRole("button", { name: "Re-check" });
+  const overview = page.getByRole("region", { name: "Task overview" });
+  const expectStatusBesideImpact = async () => {
+    const status = (await group.boundingBox())!;
+    const score = (await overview.getByText("impact", { exact: true }).locator("..").boundingBox())!;
+    const gap = score.x - status.x - status.width;
+    expect(gap).toBeGreaterThan(0);
+    expect(gap).toBeLessThanOrEqual(16);
+    expect(Math.abs(status.y + status.height / 2 - score.y - score.height / 2)).toBeLessThan(2);
+    expect(await overview.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  };
   await expect(group.getByText("In progress")).toBeVisible();
+  await expectStatusBesideImpact();
   await expect(drawer.getByText("#310", { exact: true })).toHaveCSS("font-size", "12px");
   await expect(check).toBeVisible();
   await expect(drawer.getByText(task.quick_steps[0])).toBeVisible();
   await expect(drawer.getByText("Manual review")).toHaveCount(0);
   await expect(drawer.locator("details details")).toHaveCount(0);
   await expect(drawer.getByText("History", { exact: true })).toHaveCount(0);
-  const activity = page.getByRole("region", { name: "Task overview" }).getByRole("link", { name: "Task activity" });
+  const activity = overview.getByRole("link", { name: "Task activity" });
   await expect(activity).toHaveAttribute("href", "/brand/mockreal/plan/activity?item=headers");
   await expect(drawer.getByText("X-Frame-Options")).toBeHidden();
+  await page.setViewportSize({ width: 320, height: 780 });
+  await expectStatusBesideImpact();
+  await page.setViewportSize({ width: 1280, height: 800 });
   await drawer.getByRole("button", { name: "Expand", exact: true }).click();
   await expect(page.getByRole("heading", { name: task.title })).toBeVisible();
   await expect(page.getByRole("button", { name: "Re-check" })).toHaveCount(1);
   await expect(activity).toBeVisible();
+  await expectStatusBesideImpact();
   await page.setViewportSize({ width: 360, height: 780 });
   await expect(check).toBeInViewport();
+  await expectStatusBesideImpact();
   await check.click();
   await expect(group.getByText("Done", { exact: true })).toBeVisible();
   await expect(page.getByText(/Completion was recorded manually/)).toBeVisible();
