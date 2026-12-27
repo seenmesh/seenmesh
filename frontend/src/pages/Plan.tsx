@@ -9,13 +9,14 @@ import { auditInProgress, completionEvidence, PlanItemResults, useTaskRecheck } 
 import { useBrandAccess } from "@/hooks/useBrandAccess";
 import { creditAmount, remaining, useAccountUsage } from "@/hooks/useAccountUsage";
 import { hostedDashboard } from "@/lib/workspace";
-import { Children, Fragment, useState, type ReactNode } from "react";
+import { Children, Fragment, useId, useState, type ReactNode } from "react";
+import * as Popover from "@radix-ui/react-popover";
 import type { Components } from "react-markdown";
 import { MarkdownText } from "@/components/MarkdownText";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { BrandLink as Link } from "@/components/BrandLink";
-import { CircleAlert, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, ExternalLink, History, Maximize2, Minus, RefreshCw, Target, Undo2 } from "lucide-react";
+import { CircleAlert, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Ellipsis, ExternalLink, History, Maximize2, Minus, RefreshCw, StickyNote, Target, Trash2, Undo2 } from "lucide-react";
 import { api, type ContentDraft, type Job, type Writer } from "@/lib/api";
 import { useBrandId, useBrandPath } from "@/hooks/useBrand";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -502,13 +503,16 @@ function ItemDetail({ item, pid, members, schedules, onDeleted, drawer = false }
   const recheck = useTaskRecheck(item, pid, canEdit, () => refreshPlan(qc, pid));
   return (
     <div className="max-w-3xl [container-type:inline-size]">
-      <section aria-label="Task overview" className="mb-4 grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2">
+      <section aria-label="Task overview" className="mb-4 grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2 gap-y-2">
         <TaskCode n={item.code} />
         {!drawer && <h1 className="min-w-0 text-xl font-semibold">{item.title}</h1>}
-        <div className="task-meta flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <div className="task-meta flex min-w-0 flex-wrap items-center gap-1 text-xs text-muted-foreground">
           <Badge variant="muted">{frequencyLabel(item)}</Badge>
           <Badge variant="muted">{categoryLabel(item)}</Badge>
           <TaskStatusBadge item={item} action={recheck.button} />
+          <Link to={`/plan/activity?item=${item.id}`} className="inline-flex shrink-0 items-center gap-1 text-primary hover:underline">
+            <History aria-hidden="true" className="h-3.5 w-3.5" /> Task activity
+          </Link>
           {item.origin === "ai" && <span>Added by the AI analyst</span>}
           {item.section === "routine" && item.completions?.length > 0 && (
             <span>{item.completions.length} {item.completions.length === 1 ? "completion" : "completions"}</span>
@@ -526,29 +530,52 @@ function ItemDetail({ item, pid, members, schedules, onDeleted, drawer = false }
         {recheck.feedback && <div className="col-span-full">{recheck.feedback}</div>}
       </section>
       <ItemWorking item={item} pid={pid} members={members} schedules={schedules} onDeleted={onDeleted} />
-      <Link to={`/plan/activity?item=${item.id}`} className="mt-4 inline-flex items-center gap-1.5 text-sm text-primary hover:underline">
-        <History aria-hidden="true" className="h-3.5 w-3.5" /> Task activity
-      </Link>
     </div>
   );
 }
 
-/** Everything you do for one item: the explanation, evidence, suggestions and action controls. Rendered on the
- *  item's dedicated page. */
+/** Keep primary actions in reach even in a narrow, resized drawer. */
+function SecondaryTaskActions({ children }: { children: ReactNode }) {
+  const actions = Children.toArray(children);
+  if (!actions.length) return null;
+  return <>
+    <div className="task-secondary items-center gap-1">{actions}</div>
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <Button type="button" variant="ghost" size="icon" className="task-more h-8 w-8 shrink-0" aria-label="More task actions">
+          <Ellipsis aria-hidden="true" className="h-4 w-4" />
+        </Button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content align="end" sideOffset={4} collisionPadding={8} aria-label="More task actions"
+          className="z-50 grid min-w-40 gap-1 rounded-md border bg-card p-1 shadow-md [&>button]:justify-start">
+          {actions.map((action, i) => <Popover.Close key={i} asChild>{action}</Popover.Close>)}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  </>;
+}
+
 function ItemWorking({ item, pid, members, schedules, onDeleted }: ItemDetailProps) {
   const { canEdit } = useBrandAccess();
   const routine = item.section === "routine";
   const qc = useQueryClient();
-  const [note, setNote] = useState("");
-  const [resultDraft, setResultDraft] = useState<string | null>(null);
+  const noteId = useId();
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
   const refresh = () => refreshPlan(qc, pid);
-  const complete = useMutation({ mutationFn: () => api.post<PlanItem>(`/brands/${pid}/plan/items/${item.id}/complete`, { note: note || null }), onSuccess: () => { setNote(""); refresh(); } });
+  const resetNote = () => { setDraft(null); setNoteOpen(false); };
+  const saved = () => { resetNote(); return refresh(); };
+  const complete = useMutation({
+    mutationFn: () => api.post<PlanItem>(`/brands/${pid}/plan/items/${item.id}/complete`, { note: draft?.trim() || null }),
+    onSuccess: saved,
+  });
   const status = useMutation({
-    mutationFn: (st: string) => api.post<PlanItem>(`/brands/${pid}/plan/items/${item.id}/status`, { status: st, note: note.trim() || undefined }),
-    onSuccess: () => { setNote(""); return refresh(); },
+    mutationFn: (st: string) => api.post<PlanItem>(`/brands/${pid}/plan/items/${item.id}/status`, { status: st, note: draft?.trim() || undefined }),
+    onSuccess: saved,
   });
   const assign = useMutation({ mutationFn: (userId: string | null) => api.post<PlanItem>(`/brands/${pid}/plan/items/${item.id}/assign`, { user_id: userId }), onSuccess: refresh });
-  const uncomplete = useMutation({ mutationFn: () => api.post<PlanItem>(`/brands/${pid}/plan/items/${item.id}/uncomplete`, {}), onSuccess: refresh });
+  const uncomplete = useMutation({ mutationFn: () => api.post<PlanItem>(`/brands/${pid}/plan/items/${item.id}/uncomplete`, {}), onSuccess: saved });
   const remove = useMutation({
     mutationFn: () => api.delete(`/brands/${pid}/plan/items/${item.id}`),
     onSuccess: async () => { onDeleted(); await refresh(); },
@@ -556,29 +583,23 @@ function ItemWorking({ item, pid, members, schedules, onDeleted }: ItemDetailPro
   const manualResult = resultMode(item) === "manual" && !routine;
   const saveResult = useMutation({
     mutationFn: (text: string) => api.put<PlanItem>(`/brands/${pid}/plan/items/${item.id}/manual-result`, { note: text }),
-    onSuccess: () => { setResultDraft(null); return refresh(); },
+    onSuccess: saved,
   });
   const writable = ["content", "video", "community", "backlinks", "ai_visibility", "brand"].includes(item.category);
   const done = item.status === "done";
   const sugg = item.suggestions || {};
   const journey = item.key === "business:closed_loop";
+  const editResult = canEdit && done && manualResult;
+  const canAddNote = canEdit && !done && !item.verification_source;
+  const recorded = routine ? item.completions?.at(-1)?.note ?? item.note : item.note;
+  const noteLabel = editResult ? (item.note ? "Edit result" : "Add result") : "Result note";
+  const noteValue = draft ?? (editResult ? item.note ?? "" : "");
   return (
     <div className="space-y-4 text-sm">
       <TaskSummary text={item.summary || item.why} />
       {!journey && sugg.page && !sugg.pages && <div className="!mt-1 text-xs"><PathLink url={String(sugg.page)} showHost /></div>}
       {journey ? <JourneyReview item={item} pid={pid} canEdit={canEdit} />
         : <PlanItemResults item={item} pid={pid} schedules={schedules} />}
-      {journey && done && item.note && <p className="whitespace-pre-wrap break-words"><b>Recorded result</b><br />{item.note}</p>}
-      {canEdit && done && manualResult && (
-        resultDraft === null ? <Button variant="outline" size="sm" onClick={() => setResultDraft(item.note ?? "")}>{item.note ? "Edit result" : "Add result"}</Button> :
-        <form className="space-y-2" onSubmit={e => { e.preventDefault(); if (resultDraft.trim()) saveResult.mutate(resultDraft.trim()); }}>
-          <Textarea aria-label="Result note" value={resultDraft} onChange={e => setResultDraft(e.target.value)} required />
-          <div className="flex gap-2"><Button size="sm" type="submit" disabled={saveResult.isPending || !resultDraft.trim()}>Save result</Button>
-            <Button size="sm" type="button" variant="ghost" disabled={saveResult.isPending} onClick={() => setResultDraft(null)}>Cancel</Button></div>
-          <ErrorBox error={saveResult.error} />
-        </form>
-      )}
-      {item.note && !(manualResult && done) && <p className="whitespace-pre-wrap break-words"><span className="font-medium">Note</span><br />{item.note}</p>}
       {item.section === "manual" && !done && (item.target_urls?.length > 0 || item.target_keywords?.length > 0) && (
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">Targets · {[...item.target_urls, ...item.target_keywords].join(", ")}</p>
       )}
@@ -589,34 +610,55 @@ function ItemWorking({ item, pid, members, schedules, onDeleted }: ItemDetailPro
         <DestinationsPanel pid={pid} />
       </details>}
       {!journey && <Suggestions s={sugg} />}
-      <div className="flex flex-wrap items-center gap-2 border-t pt-4 text-xs">
-        <span className="text-muted-foreground">Assigned to</span>
-        <Select disabled={!canEdit} className="w-56 h-8" value={item.assignee_id ?? ""} onChange={(e) => assign.mutate(e.target.value || null)}>
-          <option value="">nobody yet</option>
-          {members.map((m) => <option key={m.id} value={m.id}>{m.name || m.email}</option>)}
-        </Select>
-        <ErrorBox error={assign.error} />
-      </div>
       {writable && <ContentPanel pid={pid} item={item} />}
-      {canEdit && <div className="flex flex-wrap items-end gap-2 pt-1">
-        {!done && !item.verification_source && <Textarea rows={1} aria-label={manualResult ? "Result note (optional)" : "Task note"} className="min-h-[36px] flex-1 min-w-[min(100%,16rem)]" placeholder={routine ? "What did you do? (link, title…)" : manualResult ? "Result note (optional)" : "Note (optional)"} value={note} onChange={(e) => setNote(e.target.value)} />}
-        {routine ? <Button size="sm" onClick={() => complete.mutate()} disabled={complete.isPending}>Mark done today</Button>
-         : item.verification_source ? null
-         : done ? <Button size="sm" variant="outline" onClick={() => uncomplete.mutate()} disabled={uncomplete.isPending}><Undo2 className="h-3.5 w-3.5" /> Undo</Button>
-                : <Button size="sm" onClick={() => status.mutate("done")} disabled={status.isPending}>Mark done</Button>}
-        {routine && item.completions?.length > 0 && <Button size="sm" variant="outline" onClick={() => uncomplete.mutate()} disabled={uncomplete.isPending} data-tooltip="Remove the most recent entry and restore the previous due date"><Undo2 className="h-3.5 w-3.5" /> Undo last</Button>}
-        {!journey && !routine && item.status === "todo" && <Button size="sm" variant="outline" onClick={() => status.mutate("in_progress")} disabled={status.isPending}>Start task</Button>}
-        {item.status === "skipped" ? <Button size="sm" variant="outline" onClick={() => status.mutate("todo")} disabled={status.isPending}>Reopen</Button>
-          : !done && <Button size="sm" variant="ghost" onClick={() => status.mutate("skipped")} disabled={status.isPending}>{journey ? "Skip" : "Not relevant"}</Button>}
-        {item.section === "manual" && <Button size="sm" variant="ghost" className="text-red-700 dark:text-red-300" disabled={remove.isPending}
-          onClick={() => { if (window.confirm(`Remove “${item.title}” and its recorded results?`)) remove.mutate(); }}>Remove task</Button>}
-        <ErrorBox error={complete.error || status.error || uncomplete.error || remove.error} />
-      </div>}
-      {routine && item.completions?.length > 1 && (
-        <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Earlier completions</summary>
-          {item.completions.slice(0, -1).reverse().map((c, n) => <div key={n}><TimeAgo value={c.at} />{c.note ? ` — ${c.note}` : ""}</div>)}
-        </details>
-      )}
+      <div className="space-y-2 border-t pt-4">
+        <div role="group" aria-label="Task actions" className="task-actions flex items-center gap-1.5">
+          <Select aria-label="Assigned to" disabled={!canEdit || assign.isPending} className="h-8 min-w-0 max-w-44 flex-1 truncate text-xs"
+            value={item.assignee_id ?? ""} onChange={e => assign.mutate(e.target.value || null)}>
+            <option value="">Assigned to</option>
+            {members.map(m => <option key={m.id} value={m.id}>{m.name || m.email}</option>)}
+          </Select>
+          {(canAddNote || editResult || recorded) && (
+            <Button type="button" size="sm" variant="ghost" aria-label={noteLabel} aria-expanded={noteOpen}
+              aria-controls={noteOpen ? noteId : undefined} data-tooltip={noteLabel}
+              className={cn("task-note-button gap-1.5 px-2", (noteOpen || draft?.trim() || recorded) && "bg-muted text-primary")}
+              onClick={() => setNoteOpen(open => !open)}>
+              <StickyNote aria-hidden="true" className="h-4 w-4" /><span>{noteLabel}</span>
+            </Button>
+          )}
+          {canEdit && <>
+            {routine ? <Button size="sm" onClick={() => complete.mutate()} disabled={complete.isPending}>Mark done today</Button>
+             : item.verification_source ? null
+             : done ? <Button size="sm" variant="outline" onClick={() => uncomplete.mutate()} disabled={uncomplete.isPending}><Undo2 className="h-3.5 w-3.5" /> Undo</Button>
+             : <Button size="sm" onClick={() => status.mutate("done")} disabled={status.isPending}>Mark done</Button>}
+            <SecondaryTaskActions>
+              {routine && item.completions?.length > 0 && <Button size="sm" variant="outline" onClick={() => uncomplete.mutate()} disabled={uncomplete.isPending} data-tooltip="Remove the most recent entry and restore the previous due date"><Undo2 className="h-3.5 w-3.5" /> Undo last</Button>}
+              {!journey && !routine && item.status === "todo" && <Button size="sm" variant="outline" onClick={() => status.mutate("in_progress")} disabled={status.isPending}>Start task</Button>}
+              {item.status === "skipped" ? <Button size="sm" variant="outline" onClick={() => status.mutate("todo")} disabled={status.isPending}>Reopen</Button>
+                : !done && <Button size="sm" variant="ghost" onClick={() => status.mutate("skipped")} disabled={status.isPending}>{journey ? "Skip" : "Not relevant"}</Button>}
+              {item.section === "manual" && <Button size="sm" variant="ghost" className="task-remove gap-1.5 px-2 text-red-700 dark:text-red-300"
+                aria-label="Remove task" data-tooltip="Remove task" disabled={remove.isPending}
+                onClick={() => { if (window.confirm(`Remove “${item.title}” and its recorded results?`)) remove.mutate(); }}>
+                <Trash2 aria-hidden="true" className="h-4 w-4" /><span>Remove task</span>
+              </Button>}
+            </SecondaryTaskActions>
+          </>}
+        </div>
+        {noteOpen && <div id={noteId} className="space-y-2">
+          {recorded && !editResult && <p className="whitespace-pre-wrap break-words">
+            {canAddNote && <span className="text-muted-foreground">{routine ? "Last result" : "Saved note"} · </span>}{recorded}
+          </p>}
+          {(canAddNote || editResult) && <Textarea autoFocus rows={2} aria-label={editResult ? "Result note" : "Result note (optional)"}
+            className="min-h-16" placeholder={routine ? "What did you do? (link, title…)" : "Result note (optional)"}
+            value={noteValue} onChange={e => setDraft(e.target.value)} />}
+          {editResult && <div className="flex gap-2">
+            <Button size="sm" disabled={saveResult.isPending || !noteValue.trim()} onClick={() => saveResult.mutate(noteValue.trim())}>Save result</Button>
+            <Button size="sm" variant="ghost" disabled={saveResult.isPending} onClick={resetNote}>Cancel</Button>
+          </div>}
+          <ErrorBox error={saveResult.error} />
+        </div>}
+        <ErrorBox error={assign.error || complete.error || status.error || uncomplete.error || remove.error} />
+      </div>
     </div>
   );
 }
@@ -777,13 +819,6 @@ function TaskDetails({ item }: { item: PlanItem }) {
           )}
           {targets.length > 0 && <p className="text-xs text-muted-foreground">Targets · {targets.join(", ")}</p>}
         </div>
-      </details>
-    )}
-    {item.history?.length > 0 && (
-      <details className="text-xs text-muted-foreground">
-        <summary className="cursor-pointer font-medium">History</summary>
-        <ul className="mt-1 space-y-0.5 text-muted-foreground">{item.history.slice(-8).reverse().map((h, i) => (
-          <li key={i}><TimeAgo value={h.at} /> · {h.event.replace(/_/g, " ")}{h.from != null ? ` ${h.from} → ${h.to}` : ""}{h.actor ? ` · ${h.actor}` : ""}</li>))}</ul>
       </details>
     )}
   </>;

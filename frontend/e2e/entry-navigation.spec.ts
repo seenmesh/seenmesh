@@ -613,7 +613,11 @@ test("plan items show automatic verification and allow a manual result to be rec
   await drawer.getByRole("button", { name: "Add result" }).click();
   await drawer.getByRole("textbox", { name: "Result note", exact: true }).fill("Partner approved the listing");
   await drawer.getByRole("button", { name: "Save result" }).click();
-  await expect(drawer.getByRole("region", { name: "Task results" })).toContainText("Partner approved the listing");
+  const edit = drawer.getByRole("button", { name: "Edit result" });
+  await expect(edit).toHaveAttribute("aria-expanded", "false");
+  await expect(drawer.getByRole("textbox", { name: "Result note" })).toHaveCount(0);
+  await edit.click();
+  await expect(drawer.getByRole("textbox", { name: "Result note" })).toHaveValue("Partner approved the listing");
 });
 
 test("Integrations and System settings have distinct paths and preserve legacy bookmarks and OAuth results", async ({ page }) => {
@@ -2902,15 +2906,67 @@ test("task status and Re-check stay together in the flat drawer and full page", 
   await expect(drawer.getByText(task.quick_steps[0])).toBeVisible();
   await expect(drawer.getByText("Manual review")).toHaveCount(0);
   await expect(drawer.locator("details details")).toHaveCount(0);
-  await drawer.getByText("History", { exact: true }).click();
-  await expect(drawer.getByText(/updated/)).toBeVisible();
+  await expect(drawer.getByText("History", { exact: true })).toHaveCount(0);
+  const activity = page.getByRole("region", { name: "Task overview" }).getByRole("link", { name: "Task activity" });
+  await expect(activity).toHaveAttribute("href", "/brand/mockreal/plan/activity?item=headers");
   await expect(drawer.getByText("X-Frame-Options")).toBeHidden();
   await drawer.getByRole("button", { name: "Expand", exact: true }).click();
   await expect(page.getByRole("heading", { name: task.title })).toBeVisible();
   await expect(page.getByRole("button", { name: "Re-check" })).toHaveCount(1);
+  await expect(activity).toBeVisible();
   await page.setViewportSize({ width: 360, height: 780 });
   await expect(check).toBeInViewport();
   await check.click();
   await expect(group.getByText("Done", { exact: true })).toBeVisible();
   await expect(page.getByText(/Completion was recorded manually/)).toBeVisible();
+});
+
+test("task actions fit one row and keep optional notes collapsed until requested", async ({ page }) => {
+  await mockApp(page);
+  const base = "**/api/brands/mockreal-id/plan";
+  const task = {
+    id: "partner", code: 900, key: "manual:partner", title: "Contact partner", section: "manual",
+    category: "general", cadence: "once", status: "todo", result_mode: "manual", suggestions: {},
+    assignee_id: null, note: null, steps: [], evidence: [], history: [],
+  };
+  await page.route(base, route => route.fulfill({ json: {
+    summary: {}, setup: [], fix: [], business: [], routine: [], members: [person], manual: [task],
+  } }));
+  await page.route(base + "/items/partner/assign", route => {
+    task.assignee_id = route.request().postDataJSON().user_id;
+    return route.fulfill({ json: task });
+  });
+  await page.route(base + "/items/partner/status", route => {
+    Object.assign(task, route.request().postDataJSON());
+    return route.fulfill({ json: task });
+  });
+  await page.goto("/brand/mockreal/plan?item=partner");
+  const bar = page.getByRole("group", { name: "Task actions" });
+  const assignee = bar.getByRole("combobox", { name: "Assigned to" });
+  await expect(assignee.locator("option:checked")).toHaveText("Assigned to");
+  await assignee.selectOption(person.id);
+  await expect(assignee).toHaveValue(person.id);
+  await assignee.selectOption("");
+  await expect(assignee).toHaveValue("");
+  const note = bar.getByRole("button", { name: "Result note" });
+  const field = page.getByRole("textbox", { name: "Result note (optional)" });
+  await expect(field).toHaveCount(0);
+  await note.click();
+  await field.fill("Sent the proposal");
+  await note.click();
+  await expect(field).toHaveCount(0);
+  await note.click();
+  await expect(field).toHaveValue("Sent the proposal");
+  const fits = () => bar.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight <= 34);
+  await expect.poll(fits).toBe(true);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await expect.poll(fits).toBe(true);
+  await bar.getByRole("button", { name: "More task actions" }).click();
+  await expect(page.getByRole("button", { name: "Start task" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove task" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await bar.getByRole("button", { name: "Mark done" }).click();
+  await expect(bar.getByRole("button", { name: "Edit result" })).toHaveAttribute("aria-expanded", "false");
+  await bar.getByRole("button", { name: "Edit result" }).click();
+  await expect(page.getByRole("textbox", { name: "Result note" })).toHaveValue("Sent the proposal");
 });

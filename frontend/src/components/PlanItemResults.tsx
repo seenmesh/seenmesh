@@ -288,17 +288,14 @@ export function PlanItemResults({ item, pid, schedules }: {
         </div>
       </div>}
       {proof && <p className="text-sm [overflow-wrap:anywhere]">{proof.evidence}</p>}
-      {!automatic && !routine && item.status === "done" && item.note && (
-        <p className="whitespace-pre-wrap break-words"><span className="font-medium">Recorded result</span><br />{item.note}</p>
-      )}
-      {!automatic && routine && latestLog && <div>
-        <p className="text-xs text-muted-foreground">Last logged <TimeAgo value={latestLog.at} /></p>
-        {latestLog.note && <p className="whitespace-pre-wrap break-words">{latestLog.note}</p>}
-      </div>}
+      {!automatic && routine && latestLog && <p className="text-xs text-muted-foreground">Last logged <TimeAgo value={latestLog.at} /></p>}
       {action?.owner && ![item.assignee?.email, item.assignee?.name].includes(action.owner) && (
         <p className="text-xs text-muted-foreground">Recorded owner · {action.owner}</p>
       )}
-      {action?.notes && action.notes !== item.note && <p className="whitespace-pre-wrap break-words"><span className="font-medium">Recorded note</span><br />{action.notes}</p>}
+      {action?.notes && action.notes !== item.note && action.notes !== latestLog?.note && <details className="text-xs">
+        <summary className="cursor-pointer text-muted-foreground">Recorded note</summary>
+        <p className="mt-1 whitespace-pre-wrap break-words">{action.notes}</p>
+      </details>}
       {action && hasTargets && <details className="text-xs text-muted-foreground">
         <summary className="cursor-pointer">Measurement targets</summary>
         <ul className="mt-1 list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">
