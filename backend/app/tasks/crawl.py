@@ -6,12 +6,15 @@ from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
 
+from sqlalchemy import select
+
 from app.models import AuditFinding, CrawlRun, Domain, PageSnapshot
 from app.services.ai_crawlers import fetch_and_analyze
 from app.services.page_signals import contact_page_rank, fetch_signals, serves_brotli, serves_image_format
 from app.services.policy import get_policy, reserve
 from app.services.providers import get_adapter, record_usage
 from app.services.render import RENDER_PROVIDER, get_renderer
+from app.services.site_checks import discovery, security_headers
 from app.services.usage import BudgetExceeded
 from app.tasks.context import TaskContext
 from app.tasks.registry import task
@@ -103,12 +106,19 @@ def crawl_domain(ctx: TaskContext) -> dict[str, Any]:
                  units=normalized.total_urls, unit_type="urls", connection_id=conn.id if conn else None)
     ctx.db.commit()
     ctx.progress(88, "Checking key pages for contact, schema and social signals")
-    signal_pages = _collect_signals(ctx, domain, run.id)
+    links: dict[str, set[str]] = {}
+    signal_pages = _collect_signals(ctx, domain, run.id, links)
 
     ctx.progress(95, "Checking which AI crawlers robots.txt allows")
     ai_crawlers = _check_ai_crawlers(ctx, domain, run.id)
     # Reassigned rather than mutated in place: JSONB columns are not change-tracked element by element.
-    run.stats = {**(run.stats or {}), "ai_crawlers": ai_crawlers}
+    security = result.raw.get("tables", {}).get("security", {}).get("rows", [])
+    pages = ctx.db.execute(select(PageSnapshot.url, PageSnapshot.status_code, PageSnapshot.content_type,
+                                   PageSnapshot.robots_index, PageSnapshot.denied_by_robots_txt, PageSnapshot.canonical)
+                           .where(PageSnapshot.crawl_run_id == run.id)).all()
+    run.stats = {**(run.stats or {}), "ai_crawlers": ai_crawlers,
+                 "security_headers": security_headers(security, run.html_pages),
+                 "discovery": discovery(domain.base_url, ai_crawlers, pages, links)}
     ctx.db.commit()
 
     ctx.progress(100, "Done")
@@ -125,7 +135,7 @@ def crawl_domain(ctx: TaskContext) -> dict[str, Any]:
 SIGNAL_PAGE_LIMIT = 8
 
 
-def _collect_signals(ctx: TaskContext, domain: Domain, run_id: uuid.UUID) -> int:
+def _collect_signals(ctx: TaskContext, domain: Domain, run_id: uuid.UUID, links: dict[str, set[str]]) -> int:
     """Fetch the home page plus a few important pages and store their head/contact/social signals."""
     from sqlalchemy import func, select
 
@@ -153,7 +163,10 @@ def _collect_signals(ctx: TaskContext, domain: Domain, run_id: uuid.UUID) -> int
     checked = 0
     rendered = 0
     for p in targets[:SIGNAL_PAGE_LIMIT]:
-        sig = fetch_signals(p.url, renderer if budget > 0 else None)
+        anchors: set[str] = set()
+        sig = fetch_signals(p.url, renderer if budget > 0 else None, links=anchors)
+        if sig.get("checked") and sig.get("fetched_url") == p.url and not sig.get("unrendered"):
+            links[p.url] = anchors
         if sig.get("rendered") or "render_error" in sig:
             budget -= 1
         if sig.get("rendered"):

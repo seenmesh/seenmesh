@@ -27,8 +27,8 @@ from app.models import (AIAnswerObservation, BrandMention, CollectionJob, PageSn
 from app.services.manual_tasks import lock_plan_writes, next_plan_seq
 from app.services.plan_tracking import complete_actions_for_item, linked_actions_for_item, sync_reopened_action_status
 from app.services.plan_activity import record_activity
-from app.services.plan_verification import (direct_contact_page, duplicate_pages, keep_verification_urls, resolve_contact,
-                                            usable_audit, verify_plan_completions)
+from app.services.plan_verification import (apply_site_check, direct_contact_page, duplicate_pages, keep_verification_urls,
+                                            resolve_contact, site_check, usable_audit, verify_plan_completions)
 from app.services.providers import list_connections_for
 
 CADENCE_DAYS = {"daily": 1, "weekly": 7, "monthly": 30}
@@ -834,9 +834,9 @@ def stage_journey_coverage(db: Session, domain, run) -> None:
     domains = D.primary_domains(db, domain.brand_id)
     if domain.id not in {d.id for d in domains}:
         return
-    keys = [f"fix:{domain.id}:contact_channel"]
+    keys = [f"fix:{domain.id}:contact_channel", f"fix:{domain.id}:security_header"]
     if domains[0].id == domain.id:
-        keys.append(JOURNEY_KEY)
+        keys.extend([JOURNEY_KEY, "strategy:discovery"])
     items = {i.key: i for i in db.scalars(select(PlanItem).where(
         PlanItem.brand_id == domain.brand_id, PlanItem.origin == "rule", PlanItem.key.in_(keys),
     ).order_by(PlanItem.id).with_for_update().execution_options(populate_existing=True))}
@@ -846,6 +846,10 @@ def stage_journey_coverage(db: Session, domain, run) -> None:
         resolve_contact(db, domain, run, contact)
     if journey := items.get(JOURNEY_KEY):
         _refresh_coverage(db, journey, run)
+    now = datetime.now(UTC)
+    for item in items.values():
+        if site_check(item):
+            apply_site_check(db, item, run, now)
 
 
 def _refresh_coverage(db: Session, item: PlanItem, run) -> None:
@@ -1083,7 +1087,10 @@ def _refresh_draft(db: Session, item: PlanItem, d: Draft, now: datetime) -> None
     item.title, item.why, item.steps = d.title, d.why, d.steps
     item.suggestions, item.evidence = _preserve_checklist(item, d, suggestions), d.evidence
     item.impact, item.confidence, item.effort = d.impact, d.confidence, d.effort
-    item.priority, item.score_breakdown, item.category, item.last_seen_at = prio, breakdown, d.category, now
+    item.priority, item.score_breakdown, item.category = prio, breakdown, d.category
+    # The discovery proposal is always generated. Regeneration is not evidence of a new defect.
+    if d.key != "strategy:discovery":
+        item.last_seen_at = now
     item.target_urls, item.target_keywords = d.target_urls[:50], d.target_keywords[:50]
     if item.section in ("fix", "setup", "business") and item.status == "done" and item.resolved_at is not None:
         item.resolved_at = None
@@ -1101,6 +1108,11 @@ def recheck_item(db: Session, brand: Brand, item: PlanItem) -> dict:
     now = datetime.now(UTC)
     result = {"refreshed": False, "verified": False, "reopened": False, "audit_at": None}
     if item.origin != "rule":
+        return result
+    if site_check(item):
+        previous = item.status
+        result["verified"] = bool(verify_plan_completions(db, brand.id, [item], now))
+        result["reopened"] = previous == "done" and item.status == "todo"
         return result
     if item.section == "business":
         domain = next(iter(D.primary_domains(db, brand.id)), None)
@@ -1217,7 +1229,8 @@ def sync_plan(db: Session, brand: Brand) -> dict[str, Any]:
             _refresh_draft(db, item, d, now)
             updated += 1
     resolved = verify_plan_completions(db, brand.id, (item for key, item in existing.items()
-                                                      if key not in seen_keys and item.section in ("setup", "fix", "business")), now)
+                                                      if (key not in seen_keys and item.section in ("setup", "fix", "business"))
+                                                      or key == "strategy:discovery"), now)
     db.commit()
     return {"created": created, "updated": updated, "auto_resolved": resolved, "total": len(drafts)}
 

@@ -18,7 +18,8 @@ def measure_outcomes(ctx: TaskContext) -> dict[str, Any]:
     db = ctx.db
     pending = db.scalars(select(PlanItem).where(
         PlanItem.brand_id == ctx.brand_id, PlanItem.cadence == "once", PlanItem.origin == "rule",
-        PlanItem.section.in_(("setup", "fix", "business")), PlanItem.status.in_(("todo", "in_progress", "done")),
+        or_(PlanItem.section.in_(("setup", "fix", "business")), PlanItem.key == "strategy:discovery"),
+        PlanItem.status.in_(("todo", "in_progress", "done")),
         or_(PlanItem.resolved_at.is_(None),
             ~PlanItem.history.contains([{"event": "auto_resolved", "verified": True}])),
     ).order_by(PlanItem.id).with_for_update(skip_locked=True)).all()

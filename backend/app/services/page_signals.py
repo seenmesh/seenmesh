@@ -153,7 +153,7 @@ def looks_unrendered(html: str) -> bool:
     return len(text) < 400
 
 
-def extract_signals(html: str, page_url: str) -> dict[str, Any]:
+def extract_signals(html: str, page_url: str, *, links: set[str] | None = None) -> dict[str, Any]:
     tree = HTMLParser(html)
     head_meta: dict[str, str] = {}
     for n in tree.css("meta"):
@@ -183,10 +183,22 @@ def extract_signals(html: str, page_url: str) -> dict[str, Any]:
 
     chat, tel, mailto, social = None, None, None, []
     emails: list[str] = []
+    base = tree.css_first("base[href]") if links is not None else None
+    try:
+        link_base = urljoin(page_url, base.attributes["href"]) if base else page_url
+    except ValueError:
+        links = None
     for a in tree.css("a[href]"):
         href = (a.attributes.get("href") or "").strip()
         if not href:
             continue
+        if links is not None and len(links) < 2000 and len(href) <= 2000:
+            try:
+                target = urljoin(link_base, href).split("#", 1)[0]
+                if urlsplit(target)[:2] == urlsplit(page_url)[:2]:
+                    links.add(target)
+            except ValueError:
+                continue
         low = href.lower()
         if chat is None and CHAT_PATTERNS.search(low):
             chat = href
@@ -338,7 +350,7 @@ def _iter_ld(payload: Any):
             yield from _iter_ld(item)
 
 
-def fetch_signals(url: str, renderer: Renderer | None = None) -> dict[str, Any]:
+def fetch_signals(url: str, renderer: Renderer | None = None, *, links: set[str] | None = None) -> dict[str, Any]:
     """Fetch one page safely and extract its signals. Returns {'checked': False, 'error': …} on failure.
 
     `renderer` is an optional paid fallback (SerpApi Extract) used only when the page came back as an app shell.
@@ -360,7 +372,7 @@ def fetch_signals(url: str, renderer: Renderer | None = None) -> dict[str, Any]:
             sig = extract_signals(resp.text, resp.final_url)
             sig.update({"fetched_url": resp.final_url, "unrendered": True, "render_error": str(exc)[:200]})
             return sig
-    sig = extract_signals(html, resp.final_url)
+    sig = extract_signals(html, resp.final_url, links=links)
     sig["fetched_url"] = resp.final_url
     if rendered:
         sig["rendered"] = True

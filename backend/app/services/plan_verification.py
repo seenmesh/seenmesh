@@ -15,7 +15,7 @@ from app.models.provider import SystemProvider
 from app.models import (AuditFinding, Brand, CollectionJob, Competitor, Domain, Keyword, PageSnapshot,
                         PlanItem, PromptDefinition, SearchObservation)
 from app.services.page_signals import contact_page_rank, has_direct_contact
-from app.services.plan_tracking import complete_actions_for_item, plan_targets
+from app.services.plan_tracking import complete_actions_for_item, plan_targets, sync_reopened_action_status
 from app.services.plan_activity import record_activity
 
 _SETUP = {"setup:website": "SeenMesh setup", "setup:crawl": "Website audit", "setup:competitors": "SeenMesh setup",
@@ -55,7 +55,19 @@ def _rule(item: PlanItem) -> str:
     return item.key if item.section in ("business", "setup") else item.source
 
 
+def site_check(item: PlanItem) -> str | None:
+    if item.origin != "rule" or item.cadence != "once":
+        return None
+    if item.section == "strategy" and item.key == "strategy:discovery":
+        return "discovery"
+    if item.section == "fix" and item.source == "crawl:security_header":
+        return "security_headers"
+    return None
+
+
 def verification_source(item: PlanItem) -> str | None:
+    if site_check(item):
+        return "Website audit"
     if item.section not in ("fix", "business", "setup") or item.origin != "rule" or item.cadence != "once":
         return None
     rule = _rule(item)
@@ -288,6 +300,40 @@ class _Evidence:
         return None
 
 
+def apply_site_check(db: Session, item: PlanItem, run, now: datetime) -> bool:
+    """Caller locks the row and supplies the latest successful or currently committing primary-domain audit."""
+    check = site_check(item)
+    if (not check or item.status not in ("todo", "in_progress", "done") or not run.html_pages
+            or run.brand_id != item.brand_id or not run.finished_at or run.finished_at <= item.last_seen_at):
+        return False
+    if check == "security_headers" and item.key != f"fix:{run.domain_id}:security_header":
+        return False
+    result = (run.stats or {}).get(check) or {}
+    if item.resolved_at:
+        if result.get("status") == "failed" and run.finished_at > item.resolved_at:
+            item.resolved_at = None
+            item.last_seen_at = run.finished_at
+            if not item.last_done_at:
+                item.status = "todo"
+                record_activity(db, item, "reopened", "system", at=now,
+                                details={"from": "done", "to": "todo", "reason": "The website check failed again."})
+                sync_reopened_action_status(db, item)
+        return False
+    count = result.get("pages")
+    if result.get("status") != "passed" or not count or count > run.html_pages:
+        return False
+    if any(str(status).startswith("-") and total for status, total in (run.count_by_status or {}).items()):
+        return False
+    if check == "security_headers":
+        if count != run.html_pages:
+            return False
+        summary = f"Security header checks passed on all {count} audited HTML pages."
+    else:
+        summary = f"Robots.txt references a valid sitemap covering {count} indexable pages reachable from the homepage."
+    _record_completion(db, item, "Website audit", (summary, run.finished_at, run.id), now)
+    return True
+
+
 def verify_plan_completions(db: Session, brand_id: UUID, items, now: datetime | None = None) -> int:
     """Call with the candidate plan rows locked. Only positive observations can resolve work."""
     now = now or datetime.now(UTC)
@@ -295,6 +341,18 @@ def verify_plan_completions(db: Session, brand_id: UUID, items, now: datetime | 
     resolved = 0
     for item in items:
         if item.status not in ("todo", "in_progress", "done"):
+            continue
+        if check := site_check(item):
+            if check == "discovery":
+                run = evidence.crawl
+            else:
+                domain = next((d for d in D.primary_domains(db, brand_id)
+                               if item.key == f"fix:{d.id}:security_header"), None)
+                run = D.latest_crawl_run(db, domain.id) if domain else None
+                if not usable_audit(db, run):
+                    continue
+            if run:
+                resolved += int(apply_site_check(db, item, run, now))
             continue
         if item.resolved_at is not None and any(e.get("event") == "auto_resolved" and e.get("verified")
                                                 for e in item.history or []):
