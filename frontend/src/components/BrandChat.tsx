@@ -10,7 +10,7 @@ import { creditAmount, useAccountUsage } from "@/hooks/useAccountUsage";
 import { hostedDashboard } from "@/lib/workspace";
 import { Button } from "@/components/ui/button";
 import { PanelResizeHandle, type PanelWidth } from "@/components/ui/panel-resize";
-import { ChatReply } from "@/components/ChatReply";
+import { MarkdownText } from "@/components/MarkdownText";
 import { capturePageContext, type PageContext } from "@/lib/chat-page-context";
 
 interface Answer { conversation_id: string; answer: string; sources: { label: string; path: string }[] }
@@ -229,13 +229,13 @@ export function BrandChat({ brand, trigger, pageContent, size, compact }: {
       </div>}
       {exchanges.map((e, i) => <article key={i} className="mb-5 space-y-3">
         {questionBubble(e.question)}
-        <ChatReply text={e.answer ?? "No reply saved."} />
+        <MarkdownText text={e.answer ?? "No reply saved."} />
         <div aria-label="Reports consulted" className="flex flex-wrap gap-2">
           {e.sources.map(s => <Link key={s.label} to={brandPath(brand.slug, s.path)} onClick={() => compact && close()}
             className="rounded border px-2 py-1 text-xs text-primary hover:underline">{s.label}</Link>)}
         </div>
       </article>)}
-      {pending && <div className="space-y-3">{questionBubble(pending)}{partial ? <ChatReply text={partial} />
+      {pending && <div className="space-y-3">{questionBubble(pending)}{partial ? <MarkdownText text={partial} />
         : <p role="status" className="text-muted-foreground">{report ? `Checking ${report}…` : "Checking brand reports…"}</p>}</div>}
       <div ref={end} />
     </div>

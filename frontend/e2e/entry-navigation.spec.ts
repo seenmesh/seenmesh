@@ -2821,3 +2821,41 @@ test("email signup shows a compact task with optional evidence and a searchable 
   await expect(page.getByText("#207", { exact: true })).toBeVisible();
   await expect(page.getByText(task.why)).toBeHidden();
 });
+
+test("Growth Plan renders Markdown without linking URLs or page names inside commands", async ({ page }) => {
+  await mockApp(page);
+  const command = "curl -sI https://your-domain.com | grep -iE 'content-security|strict-transport|x-frame|x-content-type|referrer-policy|permissions-policy'";
+  const item = {
+    id: "headers", key: "fix:headers", title: "Review security headers", category: "website",
+    section: "fix", cadence: "once", status: "todo", summary: "Check the response headers.",
+    why: "Review **missing headers** first.", quick_steps: ["Open SEO Performance and check `HSTS`."],
+    steps: ["Check `" + command + "`. See [the guide](https://example.org/guide).",
+      "Under Settings use `Settings` or visit https://example.org/test.",
+      "Add <link rel=\"icon\">.\n\n```nginx\nadd_header X-Frame-Options SAMEORIGIN;\n```"],
+    suggestions: { success_criteria: ["**All pages** pass."], measurement: "Review `X-Frame-Options`." },
+    evidence: [{ summary: "Found *one* issue. ![remote](https://example.org/image) [unsafe](data:text/plain,example)" }],
+  };
+  await page.route("**/api/brands/mockreal-id/plan", route => route.fulfill({ json: {
+    summary: {}, setup: [], business: [], routine: [], members: [], fix: [item],
+  } }));
+  await page.goto("/brand/mockreal/plan");
+  await page.getByRole("button", { name: item.title, exact: true }).click();
+  const drawer = page.getByRole("dialog");
+  await drawer.getByText("How to do it (1 step)").click();
+  await expect(drawer.getByRole("link", { name: "SEO Performance" })).toHaveAttribute("href", "/brand/mockreal/seo/audit-and-pages");
+  await expect(drawer.locator("code").first()).toHaveText("HSTS");
+  await drawer.getByText("Background and evidence").click();
+  const details = drawer.locator("details details").filter({ hasText: "Background and evidence" });
+  await expect(details.locator("strong")).toHaveText(["missing headers", "All pages"]);
+  await expect(details.locator("em")).toHaveText("one");
+  await expect(details.locator("code").first()).toHaveText(command);
+  await expect(details.locator("pre code")).toHaveText("add_header X-Frame-Options SAMEORIGIN;");
+  await expect(details.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/brand/mockreal/settings");
+  await expect(details.getByRole("link", { name: "the guide" })).toHaveAttribute("href", "https://example.org/guide");
+  await expect(details.getByRole("link", { name: "https://example.org/test" })).toHaveAttribute("target", "_blank");
+  await expect(details).toContainText('<link rel="icon">');
+  await expect(details.locator("code a, a code, img, link, a[href^='data:']")).toHaveCount(0);
+  await expect(details).not.toContainText("`");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect.poll(() => drawer.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+});

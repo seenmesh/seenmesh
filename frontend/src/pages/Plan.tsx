@@ -9,7 +9,9 @@ import { auditInProgress, completionEvidence, PlanItemResults, useTaskRecheck } 
 import { useBrandAccess } from "@/hooks/useBrandAccess";
 import { creditAmount, remaining, useAccountUsage } from "@/hooks/useAccountUsage";
 import { hostedDashboard } from "@/lib/workspace";
-import { Fragment, useState } from "react";
+import { Children, Fragment, useState, type ReactNode } from "react";
+import type { Components } from "react-markdown";
+import { MarkdownText } from "@/components/MarkdownText";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { BrandLink as Link } from "@/components/BrandLink";
@@ -191,14 +193,14 @@ const BARE_LINKS: Record<string, string> = {
 };
 const URL_RE = new RegExp(`(https?://[^\\s)]+|${Object.keys(BARE_LINKS).join("|").replace(/\./g, "\\.")})`, "g");
 
-/** Renders a step with its in-app destinations and any URLs as real links. */
-function StepText({ text }: { text: string }) {
+// Markdown handles URLs and code first. Only add navigation to ordinary prose.
+function stepLinks(text: string, step: string) {
   const nodes: React.ReactNode[] = [];
   let key = 0;
 
   const pushWithAppLinks = (chunk: string) => {
     // Older saved plans reference the former page name.
-    const oldResultsPage = /website analytics|import.*csv/i.test(text) ? "Overview" : "Growth Plan";
+    const oldResultsPage = /website analytics|import.*csv/i.test(step) ? "Overview" : "Growth Plan";
     chunk = chunk.replace(/Integrations → Connected accounts|Account settings → Website data sources/g, "Integrations → Website data sources")
       .replace(/\bConfigurations\b/g, "Providers").replace(/\bActions & Results\b/g, oldResultsPage)
       .replace(/^(Results)\b|\bResults(?=\s*(?:→|->))/g, oldResultsPage)
@@ -212,7 +214,7 @@ function StepText({ text }: { text: string }) {
       for (const m of chunk.matchAll(re)) {
         const at = (m.index ?? 0) + (m[1]?.length ?? 0);
         const isDestination = Boolean(m[3]?.trim()) || (m[1] ?? "").length > 0 || at === 0;
-        if (isDestination) hits.push({ start: at, end: at + m[2].length, label: m[2], to: page.route(text) });
+        if (isDestination) hits.push({ start: at, end: at + m[2].length, label: m[2], to: page.route(step) });
       }
     }
     hits.sort((a, b) => a.start - b.start);
@@ -236,6 +238,25 @@ function StepText({ text }: { text: string }) {
   }
   if (last < text.length) pushWithAppLinks(text.slice(last));
   return <>{nodes}</>;
+}
+
+const taskComponents: Components = {
+  a: ({ href, children, title }) => href
+    ? <a href={href} title={title} target="_blank" rel="noreferrer" className="hover:underline">{children}</a>
+    : <>{children}</>,
+  // Evidence can come from crawled pages. Never fetch embedded images.
+  img: ({ alt }) => <>{alt}</>,
+};
+
+function TaskText({ text, step = false }: { text: string; step?: boolean }) {
+  const linkProse = (children: ReactNode) => Children.map(children, child =>
+    typeof child === "string" ? stepLinks(child, text) : child);
+  const components: Components = step ? {
+    ...taskComponents,
+    p: ({ children }) => <p>{linkProse(children)}</p>,
+    li: ({ children, className }) => <li className={className}>{linkProse(children)}</li>,
+  } : taskComponents;
+  return <MarkdownText text={text} components={components} showHtmlExamples />;
 }
 
 export function PlanPage() {
@@ -709,20 +730,20 @@ function TaskDetails({ item }: { item: PlanItem }) {
       </summary>
       <div className="mt-3 space-y-3 [overflow-wrap:anywhere]">
         {steps.length > 0 && <ol className="list-decimal pl-5 space-y-2">{steps.map((st, n) =>
-          <li key={n}><StepText text={st} /></li>)}</ol>}
+          <li key={n}><TaskText text={st} step /></li>)}</ol>}
         {(explanation || originalSteps?.length > 0 || ev.length > 0 || criteria?.length > 0 || measurement ||
           targets.length > 0 || item.affects?.length > 0 || item.history?.length > 0 || item.original_title) && (
           <details open={!steps.length} className="text-xs">
             <summary className="cursor-pointer text-muted-foreground">Background and evidence</summary>
             <div className="mt-2 space-y-3">
               {item.original_title && <p className="font-medium">{item.original_title}</p>}
-              {explanation && <p className="whitespace-pre-line text-muted-foreground">{explanation}</p>}
+              {explanation && <div className="text-muted-foreground"><TaskText text={explanation} /></div>}
               {originalSteps?.length > 0 && <ol className="list-decimal space-y-1 pl-5">
-                {originalSteps.map((step, i) => <li key={i}><StepText text={step} /></li>)}
+                {originalSteps.map((step, i) => <li key={i}><TaskText text={step} step /></li>)}
               </ol>}
               {Array.isArray(criteria) && criteria.length > 0 && <div><b>Done when</b>
-                <ul className="list-disc pl-5">{criteria.map((v: string, i: number) => <li key={i}>{v}</li>)}</ul></div>}
-              {measurement && <p><b>How to measure</b><br />{measurement}</p>}
+                <ul className="list-disc pl-5">{criteria.map((v: string, i: number) => <li key={i}><TaskText text={v} /></li>)}</ul></div>}
+              {measurement && <div><b>How to measure</b><TaskText text={measurement} /></div>}
               {item.affects?.length > 0 && <p className="flex items-center gap-1 text-xs text-muted-foreground">
                 <Target className="h-3 w-3" /> Related indices · {item.affects.map(a => a.label).join(", ")}</p>}
               {ev.length > 0 && (
@@ -734,7 +755,7 @@ function TaskDetails({ item }: { item: PlanItem }) {
                         <Badge variant={e.measurement_type === "first_party" ? "success" : "muted"}>{String(e.measurement_type || "observed").replace("_", " ")}</Badge>
                         <span className="text-muted-foreground">{e.table} · {(e.record_ids || []).length} record(s)</span>
                       </div>
-                      <div className="mt-1 break-words">{e.summary}</div>
+                      {e.summary && <div className="mt-1"><TaskText text={e.summary} /></div>}
                     </li>))}</ul>
                 </div>
               )}
