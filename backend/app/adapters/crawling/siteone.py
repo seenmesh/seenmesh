@@ -144,7 +144,9 @@ class SiteOneCrawlerAdapter(ProviderAdapter):
     def _run(self, request: dict[str, Any], url: str, cfg: dict[str, Any], workdir: str) -> CollectResult:
         settings = get_settings()
         json_path = os.path.join(workdir, "output.json")
-        cmd = [self._bin(), f"--url={url}", "--output=json", f"--output-json-file={json_path}",
+        # Audits must observe current pages and headers, even on same-day re-checks.
+        # SiteOne otherwise reuses the worker's HTTP responses for 24 hours.
+        cmd = [self._bin(), f"--url={url}", "--no-cache", "--output=json", f"--output-json-file={json_path}",
                "--output-html-report=", "--output-text-file=", "--hide-progress-bar",
                f"--max-visited-urls={int(cfg['max_urls'])}", f"--workers={int(cfg['workers'])}",
                f"--max-reqs-per-sec={int(cfg['max_reqs_per_sec'])}", f"--timeout={int(cfg['timeout'])}",

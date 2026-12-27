@@ -33,7 +33,7 @@ def test_protected_email_is_not_a_broken_link_or_redirect(url):
         }
 
 
-def test_collect_excludes_cloudflare_email_endpoint(monkeypatch):
+def test_collect_fetches_fresh_pages_and_excludes_cloudflare_email_endpoint(monkeypatch):
     from app.adapters.crawling import siteone
 
     monkeypatch.setattr(siteone, "resolve_public_ip", lambda host: None)
@@ -52,6 +52,7 @@ def test_collect_excludes_cloudflare_email_endpoint(monkeypatch):
 
     monkeypatch.setattr(siteone.subprocess, "Popen", Process)
     SiteOneCrawlerAdapter().collect({"url": "https://example.com/"})
+    assert "--no-cache" in commands[0]
     rule = next(arg.split("=", 1)[1] for arg in commands[0] if arg.startswith("--ignore-regex="))
     assert rule.startswith("~") and rule.endswith("~")
     import re
