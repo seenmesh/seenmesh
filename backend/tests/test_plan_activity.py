@@ -83,6 +83,26 @@ def test_plan_activity_survives_deletion_and_cursors_are_brand_scoped(activity_c
     assert next_task["code"] == task["code"] == 900 and next_task["id"] != task["id"]
 
 
+def test_technical_seo_codes_follow_task_keys_in_plans_and_archived_activity(activity_client):
+    brand_client, brand, _, _ = activity_client
+    base = f"/brands/{brand.id}/plan"
+    with session_scope() as db:
+        task = PlanItem(brand_id=brand.id, key=f"fix:{uuid4()}:structured_data", section="fix",
+                        category="content", title="Structured data", why="", source="signal:jsonld")
+        db.add(task)
+        db.flush()
+        plan.record_activity(db, task, "created", None)
+    row = brand_client.get(base).json()["fix"][0]
+    assert (row["id"], row["code"], row["previous_code"]) == (str(task.id), 324, 609)
+    with session_scope() as db:
+        db.delete(db.get(PlanItem, task.id))
+    for code in ("#609", "324", "3xx"):
+        events = brand_client.get(base + "/activity", params={"code": code}).json()["events"]
+        assert len(events) == 1 and events[0]["code"] == 324 and not events[0]["task_exists"]
+        assert events[0]["plan_item_id"] == str(task.id)
+    assert brand_client.get(base + "/activity", params={"code": "6xx"}).json()["total"] == 0
+
+
 def test_routine_undo_and_legacy_completion_keep_original_targets(activity_client):
     client, brand, _, editor = activity_client
     with session_scope() as db:

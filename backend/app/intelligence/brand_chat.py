@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.adapters.base import ProviderError
 from app.intelligence.analyst import ANALYST_PROVIDERS, pick_analyst_connection
-from app.intelligence.plan_catalog import plan_code, plan_code_expression
+from app.intelligence.plan_catalog import CODE_ALIASES, plan_code, plan_code_expression
 from app.intelligence.tools import TOOL_SPECS, ToolRunner
 from app.models.provider import SystemProvider
 from app.models import AnalyticsEvent, Brand, BrandMention, Domain, Keyword, PlanItem
@@ -118,7 +118,8 @@ class ChatReports(ToolRunner):
                 start = int(number[0]) * 100
                 query = query.where(code.between(start, start + 99))
             elif number.isascii() and number.isdigit() and len(number) <= 9:
-                query = query.where(code == int(number))
+                requested = int(number)
+                query = query.where(code == CODE_ALIASES.get(requested, requested))
             else:
                 query = query.where(or_(PlanItem.title.icontains(phrase, autoescape=True),
                                         PlanItem.why.icontains(phrase, autoescape=True)))

@@ -441,6 +441,35 @@ async function exportPlanColumns(page: Page, count: number, columns: string[]) {
   return csv.trim().split(/\r?\n/);
 }
 
+test("technical SEO tasks use Website codes and remain searchable by the previous code", async ({ page }) => {
+  await mockApp(page);
+  const task = { section: "strategy", category: "content", status: "todo", cadence: "once", impact: 30 };
+  await page.route("**/api/brands/mockreal-id/plan", route => route.fulfill({ json: {
+    setup: [], fix: [], routine: [], summary: {}, members: [], strategy: [
+      { ...task, id: "discovery", title: "Help crawlers find your content", code: 327, previous_code: 620 },
+      { ...task, id: "hub", title: "Build a topic hub", code: 619 },
+    ],
+  } }));
+  await page.goto("/brand/mockreal/plan");
+  const rows = page.getByRole("table").locator("tbody tr");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("Website");
+  await expect(rows.last().getByText("Content", { exact: true })).toBeVisible();
+  for (const column of ["Code", "Task"]) {
+    const filter = await openColumnFilter(page, column);
+    const search = filter.getByRole("textbox");
+    for (const [query, expected] of [["#620", "#327"], ["327", "#327"], ["6xx", "#619"], ["3xx", "#327"]]) {
+      await search.fill(query);
+      await search.press("Enter");
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first()).toContainText(expected);
+    }
+    await filter.getByRole("button", { name: "Clear filter" }).click();
+    await page.keyboard.press("Escape");
+    await expect(rows).toHaveCount(2);
+  }
+});
+
 test("plan rows, filters and CSV use one frequency and one category per task", async ({ page }) => {
   await mockApp(page, { viewer: true });
   const cases = [
@@ -450,7 +479,7 @@ test("plan rows, filters and CSV use one frequency and one category per task", a
     ["fix", "website", "weekly", "Every week", "Website", 309],
     ["routine", "backlinks", "daily", "Every day", "Backlinks & listings", 400],
     ["routine", "brand", "monthly", "Every month", "Social & community", 504],
-    ["strategy", "content", "once", "One-time", "Content & SEO", 619],
+    ["strategy", "content", "once", "One-time", "Content", 619],
     ["fix", "ai_visibility", "once", "One-time", "AI visibility", 703],
     ["routine", "competitors", "weekly", "Every week", "Analytics & growth", 806],
     ["manual", "video", "once", "One-time", "Custom", 900],
@@ -497,7 +526,7 @@ test("plan rows, filters and CSV use one frequency and one category per task", a
   await chooseColumnOption(page, "Frequency", "One-time");
   await expect(id).toHaveAttribute("aria-sort", "ascending");
   await expect(rows).toHaveCount(5);
-  for (const [i, label] of [[0, "1xx · Setup"], [1, "2xx · Business"], [5, "6xx · Content & SEO"], [6, "7xx · AI visibility"]] as const) {
+  for (const [i, label] of [[0, "1xx · Setup"], [1, "2xx · Business"], [5, "6xx · Content"], [6, "7xx · AI visibility"]] as const) {
     await chooseColumnOption(page, "Category", label);
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText(tasks[i].title);

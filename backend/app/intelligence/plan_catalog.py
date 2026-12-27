@@ -20,6 +20,7 @@ class TaskTemplate(NamedTuple):
     title: str
     summary: str
     steps: tuple[str, ...] = ()
+    previous_code: int | None = None
 
 
 # Explicit assignments keep codes stable across releases, installations and title edits.
@@ -115,6 +116,42 @@ TASKS = {
     "business:favicon": TaskTemplate(315, "Add a favicon",
         "Use a recognizable brand icon for tabs and search results.",
         ("Link the icon in your page template.", "Check it in a new browser tab.")),
+    "fix:missing_title": TaskTemplate(316, "Add missing page titles",
+        "Give each page a unique title that describes its topic.",
+        ("Lead with the main search phrase.", "Check the published title in the page source."), previous_code=601),
+    "fix:missing_meta_description": TaskTemplate(317, "Add missing meta descriptions",
+        "Give readers a reason to click each search result.",
+        ("Summarize each page in one or two sentences.", "Check that each description is unique."), previous_code=602),
+    "fix:title_too_long": TaskTemplate(318, "Shorten page titles",
+        "Keep the main topic within 60 characters.",
+        ("Move the key phrase to the start.", "Remove repeated words or unnecessary branding."), previous_code=603),
+    "fix:meta_description_too_long": TaskTemplate(319, "Shorten meta descriptions",
+        "Keep the benefit and next step within 155 characters.",
+        ("Cut filler and repeated phrases.", "Check the final length on each page."), previous_code=604),
+    "fix:missing_h1": TaskTemplate(320, "Add missing H1 headings",
+        "Show the main topic at the top of each page.",
+        ("Write a clear heading for each affected page.", "Mark it as the page’s H1."), previous_code=605),
+    "fix:heading_structure": TaskTemplate(321, "Fix heading order",
+        "Use headings that reflect the page structure.",
+        ("Start with H1, then use H2 for sections.", "Use H3 for subsections without skipping levels."), previous_code=606),
+    "fix:duplicate_title": TaskTemplate(322, "Fix duplicate page titles",
+        "Highlight what makes each page different.",
+        ("Compare pages that share a title.", "Write a unique title for each one."), previous_code=607),
+    "fix:duplicate_description": TaskTemplate(323, "Fix duplicate meta descriptions",
+        "Describe the specific value of each page.",
+        ("Compare pages with identical descriptions.", "Rewrite each description for its own audience."), previous_code=608),
+    "fix:structured_data": TaskTemplate(324, "Add structured data",
+        "Describe your business or product in JSON-LD.",
+        ("Add the relevant markup to the page template.", "Validate the published page for errors."), previous_code=609),
+    "business:logo_schema": TaskTemplate(325, "Add your logo to structured data",
+        "Include a public image URL in your Organization markup.",
+        ("Use a stable URL for your logo.", "Add the logo field and validate the markup."), previous_code=610),
+    "fix:hreflang": TaskTemplate(326, "Link translated pages with hreflang",
+        "Help search engines show the right language version.",
+        ("Add alternate links for each language, including the current one.", "Check that translated pages link back."), previous_code=611),
+    "strategy:discovery": TaskTemplate(327, "Help crawlers find your content",
+        "Include important pages in your sitemap and internal links.",
+        ("Check the sitemap for missing or outdated URLs.", "Link to each page from related content."), previous_code=620),
     # 4xx · Backlinks & listings
     "routine:backlinks": TaskTemplate(400, "Earn two relevant backlinks",
         "Offer publishers a useful resource they can cite.",
@@ -144,40 +181,7 @@ TASKS = {
     "routine:video": TaskTemplate(505, "Record a short video",
         "Show one useful result in 60–90 seconds.",
         ("Demonstrate how to solve one customer problem.", "End with a next step and publish the video.")),
-    # 6xx · Content & SEO
-    "fix:missing_title": TaskTemplate(601, "Add missing page titles",
-        "Give each page a unique title that describes its topic.",
-        ("Lead with the main search phrase.", "Check the published title in the page source.")),
-    "fix:missing_meta_description": TaskTemplate(602, "Add missing meta descriptions",
-        "Give readers a reason to click each search result.",
-        ("Summarize each page in one or two sentences.", "Check that each description is unique.")),
-    "fix:title_too_long": TaskTemplate(603, "Shorten page titles",
-        "Keep the main topic within 60 characters.",
-        ("Move the key phrase to the start.", "Remove repeated words or unnecessary branding.")),
-    "fix:meta_description_too_long": TaskTemplate(604, "Shorten meta descriptions",
-        "Keep the benefit and next step within 155 characters.",
-        ("Cut filler and repeated phrases.", "Check the final length on each page.")),
-    "fix:missing_h1": TaskTemplate(605, "Add missing H1 headings",
-        "Show the main topic at the top of each page.",
-        ("Write a clear heading for each affected page.", "Mark it as the page’s H1.")),
-    "fix:heading_structure": TaskTemplate(606, "Fix heading order",
-        "Use headings that reflect the page structure.",
-        ("Start with H1, then use H2 for sections.", "Use H3 for subsections without skipping levels.")),
-    "fix:duplicate_title": TaskTemplate(607, "Fix duplicate page titles",
-        "Highlight what makes each page different.",
-        ("Compare pages that share a title.", "Write a unique title for each one.")),
-    "fix:duplicate_description": TaskTemplate(608, "Fix duplicate meta descriptions",
-        "Describe the specific value of each page.",
-        ("Compare pages with identical descriptions.", "Rewrite each description for its own audience.")),
-    "fix:structured_data": TaskTemplate(609, "Add structured data",
-        "Describe your business or product in JSON-LD.",
-        ("Add the relevant markup to the page template.", "Validate the published page for errors.")),
-    "business:logo_schema": TaskTemplate(610, "Add your logo to structured data",
-        "Include a public image URL in your Organization markup.",
-        ("Use a stable URL for your logo.", "Add the logo field and validate the markup.")),
-    "fix:hreflang": TaskTemplate(611, "Link translated pages with hreflang",
-        "Help search engines show the right language version.",
-        ("Add alternate links for each language, including the current one.", "Check that translated pages link back.")),
+    # 6xx · Content
     "fix:indexing_gap": TaskTemplate(612, "Check pages with no search clicks",
         "Find out if important pages are indexed.",
         ("Inspect the URLs in Google Search Console.", "Remove unintended blocks and link to missing pages.")),
@@ -202,9 +206,6 @@ TASKS = {
     "strategy:content_hub": TaskTemplate(619, "Build a topic hub",
         "Connect answers to related customer questions in one place.",
         ("Group your articles by topic and identify gaps.", "Publish missing answers and link them from the hub.")),
-    "strategy:discovery": TaskTemplate(620, "Help crawlers find your content",
-        "Include important pages in your sitemap and internal links.",
-        ("Check the sitemap for missing or outdated URLs.", "Link to each page from related content.")),
     "routine:article": TaskTemplate(621, "Publish a helpful article",
         "Answer one customer question with a concrete example.",
         ("Choose a topic and lead with the answer.", "Add an example and link to the next step.")),
@@ -247,6 +248,10 @@ TASKS = {
         "Choose a platform that reaches your audience and set a test budget.",
         ("Compare platforms by audience and goal.", "Record your choice or skip this optional task.")),
 }
+
+
+# Retired codes remain exact search aliases. Category prefixes only use current codes.
+CODE_ALIASES = {task.previous_code: task.code for task in TASKS.values() if task.previous_code is not None}
 
 
 def task_template(key: str) -> TaskTemplate | None:

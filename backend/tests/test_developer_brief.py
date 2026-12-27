@@ -37,7 +37,7 @@ def test_task_lists_every_affected_page_and_a_done_condition():
                                                                        {"url": "https://x.com/b|c", "detail": "Missing <title>", "length": 0}]})
     md = render_task(i, 1)
     assert md.startswith("### 1. Add page titles to 3 page(s)")
-    assert "Seenmesh task code 601" in md
+    assert "Seenmesh task code 316" in md
     assert "1. Write a unique title" in md
     assert "| https://x.com/a | Missing <title> |" in md
     assert "https://x.com/b\\|c" in md                          # pipes cannot break the table

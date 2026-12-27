@@ -59,12 +59,14 @@ Use the **Code** column or search by title, code or category prefix. Both **#203
 | 300–399 | Website |
 | 400–499 | Backlinks & listings |
 | 500–599 | Social & community |
-| 600–699 | Content & SEO |
+| 600–699 | Content |
 | 700–799 | AI visibility |
 | 800–899 | Analytics & growth |
 | 900–999 | Custom |
 
-Choose a category by the action you need to take. Connecting analytics is **103** (Setup), while diagnosing missing conversion events is **803** (Analytics & growth). Fixing a broken link is **309** (Website), while writing a missing page title is **601** (Content & SEO). Claiming a directory listing is **401** (Backlinks & listings), while responding to a mention is **503** (Social & community).
+Choose a category by the action you need to take. Connecting analytics is **103** (Setup), while diagnosing missing conversion events is **803** (Analytics & growth). Adding missing page titles is **316** (Website), while writing a helpful article is **621** (Content). Claiming a directory listing is **401** (Backlinks & listings), while responding to a mention is **503** (Social & community).
+
+Website includes technical SEO. Tasks previously numbered **601–611** now use **316–326**, and **620** is now **327**. You can still search for an exact previous code in the plan, activity history, and brand chat. Category filters use the current codes.
 
 Custom tasks share a code by type. **900** is manual, **901** is a one-off AI recommendation, **902** is an imported action and **999** is other. Deleting a task leaves its code in activity history.
 

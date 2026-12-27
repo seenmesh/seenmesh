@@ -15,7 +15,7 @@ from app.api.deps import get_editable_brand, Principal, get_principal, get_brand
 from app.core.db import get_db
 from app.intelligence.developer_brief import build_brief, is_developer_item
 from app.intelligence import data as D
-from app.intelligence.plan_catalog import plan_code, plan_code_expression, task_template
+from app.intelligence.plan_catalog import CODE_ALIASES, plan_code, plan_code_expression, task_template
 from app.intelligence.playbook import (JOURNEY_CHECKS, JOURNEY_KEY, JOURNEY_LABELS, JOURNEY_SUMMARY, JOURNEY_TITLE,
                                        complete_actions_for_item, mark_complete, plan_summary, recheck_item, undo_complete)
 from app.intelligence.scorecard import INDEX_LABELS, INDEX_LEVERS
@@ -130,6 +130,7 @@ def _out(i: PlanItem, people: dict[uuid.UUID, dict] | None = None, tracked_metri
         "result_mode": "auto" if verifies or measures or tracked_metrics else "manual", "verification_source": verifies,
         "target_urls": i.target_urls, "target_keywords": i.target_keywords, "history": i.history, "affects": _affects(i.category),
         "code": plan_code(i.key), "summary": template.summary if template else None,
+        "previous_code": template.previous_code if template else None,
         "quick_steps": template.steps if template else None,
         "original_title": i.title if template and i.title != title and i.key != JOURNEY_KEY else None,
         "developer": is_developer_item(i), "id": str(i.id), "seq": i.seq, "key": i.key, "section": i.section, "cadence": i.cadence, "category": i.category, "title": title, "why": why,
@@ -245,6 +246,8 @@ def activity(brand: Brand = Depends(get_brand), db: Session = Depends(get_db), *
             raise HTTPException(400, "Enter a task code or prefix, such as 203 or 2xx.")
         multiplier = 10 ** (3 - len(number))
         start = int(number) * multiplier
+        if multiplier == 1:
+            start = CODE_ALIASES.get(start, start)
         scope.append(plan_code_expression(PlanActivity.plan_item_key).between(start, start + multiplier - 1))
     if cursor is not None and offset:
         raise HTTPException(400, "Choose cursor or offset pagination.")

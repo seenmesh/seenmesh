@@ -36,7 +36,7 @@ import { fmtDateTime } from "@/lib/time";
 import { TimeAgo } from "@/components/ui/time";
 
 export interface PlanItem {
-  id: string; code: number | null; summary?: string | null; website?: string; key: string; section: "setup" | "business" | "strategy" | "fix" | "routine" | "manual"; cadence: keyof typeof FREQUENCY_LABEL; category: string; title: string; why: string;
+  id: string; code: number | null; previous_code?: number | null; summary?: string | null; website?: string; key: string; section: "setup" | "business" | "strategy" | "fix" | "routine" | "manual"; cadence: keyof typeof FREQUENCY_LABEL; category: string; title: string; why: string;
   quick_steps?: string[] | null; original_title?: string | null;
   steps: string[]; suggestions: Record<string, any>; evidence: any[]; impact: number; effort: number; priority: number;
   status: string; completions: { at: string; note: string | null }[]; next_due_at: string | null; last_done_at: string | null;
@@ -85,7 +85,7 @@ function refreshPlan(qc: QueryClient, pid: string) {
 
 const CATEGORY_LABEL: Record<string, string> = {
   1: "Setup", 2: "Business", 3: "Website", 4: "Backlinks & listings", 5: "Social & community",
-  6: "Content & SEO", 7: "AI visibility", 8: "Analytics & growth", 9: "Custom",
+  6: "Content", 7: "AI visibility", 8: "Analytics & growth", 9: "Custom",
 };
 const FREQUENCY_LABEL = { once: "One-time", daily: "Every day", weekly: "Every week", monthly: "Every month" };
 const frequencyKey = (item: PlanItem) => FREQUENCY_LABEL[item.cadence] ? item.cadence : "once";
@@ -96,11 +96,17 @@ function categoryKey(item: PlanItem) {
 function categoryLabel(item: PlanItem) {
   return CATEGORY_LABEL[categoryKey(item)] ?? "—";
 }
+function matchesCode(item: PlanItem, query: string, partial = false) {
+  const code = query.trim().toLowerCase().replace(/^#/, "");
+  if (item.previous_code != null && code === String(item.previous_code)) return true;
+  if (item.code == null) return false;
+  if (code === categoryKey(item) + "xx") return true;
+  return partial ? String(item.code).includes(code) : code === String(item.code);
+}
 function matchesTask(item: PlanItem, query: string) {
   const search = query.trim().toLowerCase();
   if (!search || [item.title, item.original_title].some(t => t?.toLowerCase().includes(search))) return true;
-  const code = search.replace(/^#/, "");
-  return code === String(item.code) || code === categoryKey(item) + "xx";
+  return matchesCode(item, search);
 }
 const TASK_STATUS: Record<string, { label: string; variant: "muted" | "info" | "success" }> = {
   todo: { label: "To do", variant: "muted" },
@@ -328,11 +334,12 @@ export function PlanPage() {
     if (mineOnly && (!me?.id || i.assignee_id !== me.id)) return false;
     if (statusF === "open" && !isOpen(i)) return false;
     if (statusF === "done" && !isDone(i)) return false;
+    if (extraFilters.values.code && !matchesCode(i, extraFilters.values.code, true)) return false;
     if (!matchesTask(i, q)) return false;
     return true;
   };
   const filtered = extraFilters.apply(all.filter(passes), {
-    code: i => i.code == null ? "" : `#${i.code}`, impact: i => hasImpactEstimate(i) ? Math.round(i.impact) : "—",
+    impact: i => hasImpactEstimate(i) ? Math.round(i.impact) : "—",
   });
   const rows = sort.apply(filtered, (a, b) => (a.code ?? Number.MAX_SAFE_INTEGER) - (b.code ?? Number.MAX_SAFE_INTEGER));
   const openCount = all.filter(isOpen).length;
