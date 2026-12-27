@@ -161,9 +161,9 @@ RELATED_CATEGORIES = {
 INDEX_LEVERS = {key: set.union(*components.values()) for key, components in RELATED_CATEGORIES.items()}
 
 READINESS_CHECKS = {
-    "business:journey_gaps": "journey", "business:gaps": "journey",
+    "business:loop": "journey",
     "business:email_capture": "capture", "business:capture": "capture",
-    "signal:contact": "contact", "signal:whatsapp": "contact",
+    "signal:contact": "contact",
     "signal:analytics": "tracking", "analytics:no_conversion_event": "tracking",
 }
 
@@ -219,7 +219,7 @@ def _facts(db: Session, brand: Brand) -> dict[str, Any]:
         select(func.count()).select_from(CollectionJob)
         .where(CollectionJob.brand_id == brand.id, CollectionJob.task_type == "monitor_brand_mentions",
                CollectionJob.status == "succeeded")))
-    f["plan"] = db.scalars(select(PlanItem).where(PlanItem.brand_id == brand.id)).all()
+    f["plan"] = db.scalars(select(PlanItem).where(PlanItem.brand_id == brand.id, PlanItem.status != "merged")).all()
     f["signals"] = _signals(db, f["run"]) if f["run"] else {}
     f["backlinks"] = _backlinks(db, domain.id) if domain else None
     f["keyword_gap"] = _keyword_gap(db, brand.id)
@@ -486,7 +486,9 @@ def monetization(brand: Brand, f: dict[str, Any], econ: dict[str, Any]) -> Index
     plan = f.get("plan") or []
     # Only meaningful once a crawl has produced the business/fix checks; an empty plan means "unknown", not "perfect".
     if plan and f.get("run") and any(p.section in ("business", "fix") for p in plan):
-        blockers = [p for p in plan if p.source in READINESS_CHECKS and p.status in ("todo", "in_progress")]
+        blockers = [p for p in plan if p.source in READINESS_CHECKS and p.status in ("todo", "in_progress")
+                    and (p.source != "business:loop" or any(row.get("found") is False
+                         for row in (p.suggestions or {}).get("coverage", [])))]
         groups: dict[str, list[str]] = {}
         for blocker in blockers:
             groups.setdefault(READINESS_CHECKS[blocker.source], []).append(str(blocker.id))

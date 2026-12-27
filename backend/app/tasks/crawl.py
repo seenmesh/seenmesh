@@ -8,7 +8,7 @@ from typing import Any
 
 from app.models import AuditFinding, CrawlRun, Domain, PageSnapshot
 from app.services.ai_crawlers import fetch_and_analyze
-from app.services.page_signals import fetch_signals, serves_brotli, serves_image_format
+from app.services.page_signals import contact_page_rank, fetch_signals, serves_brotli, serves_image_format
 from app.services.policy import get_policy, reserve
 from app.services.providers import get_adapter, record_usage
 from app.services.render import RENDER_PROVIDER, get_renderer
@@ -140,12 +140,12 @@ def _collect_signals(ctx: TaskContext, domain: Domain, run_id: uuid.UUID) -> int
     wanted = {p.rstrip("/") for p in top_pages}
     extra = ctx.db.scalars(select(PageSnapshot).where(PageSnapshot.crawl_run_id == run_id, PageSnapshot.content_type == "html",
                                                       PageSnapshot.status_code == 200)).all()
-    for p in extra:
+    for p in sorted(extra, key=lambda page: contact_page_rank(page.path)):
         if len(targets) >= SIGNAL_PAGE_LIMIT:
             break
         if p.path == "/" or any(t.id == p.id for t in targets):
             continue
-        if p.url.rstrip("/") in wanted or any(k in p.path.lower() for k in ("pricing", "contact", "about", "plans")):
+        if p.url.rstrip("/") in wanted or contact_page_rank(p.path) < 3 or any(k in p.path.lower() for k in ("pricing", "contact", "about", "plans")):
             targets.append(p)
     # Client-rendered pages arrive as empty shells, so the signals below would all read as missing. If an Extract
     # connection exists, those pages (and only those) are re-fetched through it, up to its own page ceiling.

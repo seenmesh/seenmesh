@@ -112,7 +112,7 @@ class ChatReports(ToolRunner):
         if collection == "plan":
             code = plan_code_expression(PlanItem.key)
             query = select(code.label("code"), PlanItem.title, PlanItem.why, PlanItem.status, PlanItem.priority,
-                           PlanItem.steps).where(PlanItem.brand_id == self.brand.id)
+                           PlanItem.steps).where(PlanItem.brand_id == self.brand.id, PlanItem.status != "merged")
             number = phrase.lstrip("#").lower()
             if len(number) == 3 and number[0] in "123456789" and number[1:] == "xx":
                 start = int(number[0]) * 100

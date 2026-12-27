@@ -184,7 +184,11 @@ def get_plan(brand: Brand = Depends(get_brand), assignee_id: uuid.UUID | None = 
     domain = next(iter(domains), None)
     hosts = {str(d.id): d.hostname for d in domains}
     audit = _website_audit(db, brand.id, domain.id) if domain else None
+    merged_items = {}
     for item, tracked in db.execute(stmt):
+        if item.status == "merged":
+            merged_items[str(item.id)] = item.suggestions["merged_into_id"]
+            continue
         if item.section in sections:
             row = _out(item, people, tracked_metrics=tracked)
             if len(hosts) > 1 and item.key.startswith("fix:"):
@@ -202,7 +206,7 @@ def get_plan(brand: Brand = Depends(get_brand), assignee_id: uuid.UUID | None = 
             sections[item.section].append(row)
     cadence_order = {"daily": 0, "weekly": 1, "monthly": 2}
     sections["routine"].sort(key=lambda i: (cadence_order.get(i["cadence"], 9), -i["priority"]))
-    return {"summary": plan_summary(db, brand.id), "members": list(people.values()),
+    return {"merged_items": merged_items, "summary": plan_summary(db, brand.id), "members": list(people.values()),
             "result_schedules": _result_schedules(db, brand.id), **sections}
 
 
@@ -262,6 +266,8 @@ def _locked_item(db: Session, brand_id: uuid.UUID, item_id: uuid.UUID) -> PlanIt
     item = db.scalar(select(PlanItem).where(PlanItem.brand_id == brand_id, PlanItem.id == item_id).with_for_update())
     if item is None:
         raise HTTPException(404, "Plan item not found")
+    if item.status == "merged":
+        raise HTTPException(409, "This task was merged. Refresh the plan.")
     return item
 
 

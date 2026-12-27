@@ -2695,7 +2695,7 @@ test("copy site findings and re-check one plan item from the drawer and full pag
   });
   const other = { ...loop, id: "call", key: "manual:call", title: "Call a customer", section: "manual", suggestions: {} };
   await page.route(base, route => route.fulfill({ json: {
-    summary: {}, setup: [], routine: [], fix: [], members: [], business: [loop], manual: [other],
+    summary: {}, setup: [], routine: [], fix: [], members: [], business: [loop], manual: [other], merged_items: { gaps: "loop" },
   } }));
   const requests: string[] = [];
   await page.route(base + "/items/*/recheck", async route => {
@@ -2709,11 +2709,12 @@ test("copy site findings and re-check one plan item from the drawer and full pag
     }
     return route.fulfill({ json: { refreshed: false } });
   });
-  await page.goto("/brand/mockreal/plan?item=loop");
+  await page.goto("/brand/mockreal/plan?item=gaps");
   const drawer = page.getByRole("dialog");
   const panel = drawer.getByRole("region", { name: "Website coverage" });
   await expect(drawer.getByText("203", { exact: true })).toBeVisible();
   await expect(panel.getByText("1/2 found")).toBeVisible();
+  await expect(panel.getByText(/Publish missing pages/)).toBeVisible();
   await expect(panel.getByText(/Last audit/)).toBeVisible();
   await expect(panel.locator("tbody tr").first()).toContainText("Contact");
   await expect(drawer.getByRole("heading", { name: "Results" })).toHaveCount(0);

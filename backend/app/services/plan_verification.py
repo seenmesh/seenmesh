@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import UTC, datetime
 from functools import cached_property
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from sqlalchemy import func, or_, select
@@ -13,6 +14,7 @@ from app.intelligence import data as D
 from app.models.provider import SystemProvider
 from app.models import (AuditFinding, Brand, CollectionJob, Competitor, Domain, Keyword, PageSnapshot,
                         PlanItem, PromptDefinition, SearchObservation)
+from app.services.page_signals import contact_page_rank, has_direct_contact
 from app.services.plan_tracking import complete_actions_for_item, plan_targets
 from app.services.plan_activity import record_activity
 
@@ -35,8 +37,6 @@ _PAGE_CHECKS = {
 }
 # signal flags come only from successful HTTP and HTML checks.
 _SIGNALS = {
-    "signal:contact": lambda s: s.get("chat_link") or s.get("tel") or s.get("mailto"),
-    "signal:whatsapp": lambda s: s.get("chat_link"),
     "signal:jsonld": lambda s: s.get("has_organization_schema"),
     "signal:og": lambda s: s.get("og_title") and s.get("og_image"),
     "signal:social": lambda s: s.get("social_links"),
@@ -69,7 +69,7 @@ def verification_source(item: PlanItem) -> str | None:
         pages = (item.suggestions or {}).get("pages") or []
         return "Lighthouse" if pages and all(p.get("url") and p.get("strategy") for p in pages) else None
     if rule in _PAGE_CHECKS or rule in _SIGNALS or rule in (
-        "business:email_domain", "business:email_missing", "robots:unreadable", "crawl:site_ssl_protocol_unsafe",
+        "signal:contact", "business:email_domain", "business:email_missing", "robots:unreadable", "crawl:site_ssl_protocol_unsafe",
     ):
         return "Website audit"
     if rule == "robots:ai_crawlers" and not (item.suggestions or {}).get("blocked_paths"):
@@ -134,6 +134,27 @@ def usable_audit(db: Session, run) -> bool:
         return True
     job = db.get(CollectionJob, run.job_id)
     return bool(job and job.status == "succeeded")
+
+
+def direct_contact_page(db: Session, domain: Domain, run) -> PageSnapshot | None:
+    """Use the same checked, first-party pages for both generation and verification."""
+    if run.domain_id != domain.id or run.brand_id != domain.brand_id:
+        return None
+    pages = db.scalars(select(PageSnapshot).where(
+        PageSnapshot.crawl_run_id == run.id, PageSnapshot.content_type == "html", PageSnapshot.status_code == 200,
+        PageSnapshot.signals["checked"].astext == "true",
+    ))
+    host = domain.hostname.lower().removeprefix("www.")
+    return min((p for p in pages if contact_page_rank(p.path) < 3
+                and (urlsplit(p.url).hostname or "").removeprefix("www.") == host
+                and has_direct_contact(p.signals)), key=lambda p: (contact_page_rank(p.path), p.url), default=None)
+
+
+def _contact_observation(db: Session, domain: Domain, run):
+    page = direct_contact_page(db, domain, run)
+    if page:
+        return f"The audit found a direct contact method on {page.url}.", run.finished_at, run.id
+    return None
 
 
 class _Evidence:
@@ -218,6 +239,13 @@ class _Evidence:
                     return None
             last = max((observations[key] for key in targets), key=lambda sample: sample.observed_at)
             return f"Fresh Lighthouse performance scores reached 50 or higher on all {len(targets)} affected page and device combinations.", last.observed_at, last.id
+        if rule == "signal:contact":
+            domain = next((d for d in D.primary_domains(self.db, self.brand_id)
+                           if item.key == f"fix:{d.id}:contact_channel"), None)
+            run = D.latest_crawl_run(self.db, domain.id) if domain else None
+            if usable_audit(self.db, run) and run.finished_at > item.last_seen_at:
+                return _contact_observation(self.db, domain, run)
+            return None
         run = self.crawl
         if not run or run.finished_at <= item.last_seen_at:
             return None
@@ -275,18 +303,34 @@ def verify_plan_completions(db: Session, brand_id: UUID, items, now: datetime | 
         observation = evidence.check(item) if source else None
         if observation is None:
             continue
-        summary, observed_at, record_id = observation
-        previous_status = item.status
-        item.status, item.resolved_at = "done", now
-        event = {"at": now.isoformat(), "event": "auto_resolved", "verified": True, "source": source, "evidence": summary,
-                 "observed_at": observed_at.isoformat()}
-        if record_id:
-            event["record_id"] = str(record_id)
-        item.history = [*(item.history or []), event][-50:]
-        record_activity(db, item, "auto_resolved", "system", at=now, details={
-            "from": previous_status, "to": "done", "verified": True, "source": source, "evidence": summary,
-            "observed_at": observed_at.isoformat(), "record_id": str(record_id) if record_id else None,
-        })
-        complete_actions_for_item(db, item, now)
+        _record_completion(db, item, source, observation, now)
         resolved += 1
     return resolved
+
+
+def resolve_contact(db: Session, domain: Domain, run, item: PlanItem, *, backfill: bool = False) -> None:
+    """Caller locks the row and supplies the latest successful or currently committing audit."""
+    if (item.brand_id != domain.brand_id or item.key != f"fix:{domain.id}:contact_channel"
+            or item.status not in ("todo", "in_progress") or item.source != "signal:contact"
+            or not verification_source(item) or not run.finished_at
+            or (not backfill and run.finished_at <= item.last_seen_at)):
+        return
+    observation = _contact_observation(db, domain, run)
+    if observation:
+        _record_completion(db, item, "Website audit", observation, datetime.now(UTC))
+
+
+def _record_completion(db: Session, item: PlanItem, source: str, observation, now: datetime) -> None:
+    summary, observed_at, record_id = observation
+    previous_status = item.status
+    item.status, item.resolved_at = "done", now
+    event = {"at": now.isoformat(), "event": "auto_resolved", "verified": True, "source": source, "evidence": summary,
+             "observed_at": observed_at.isoformat()}
+    if record_id:
+        event["record_id"] = str(record_id)
+    item.history = [*(item.history or []), event][-50:]
+    record_activity(db, item, "auto_resolved", "system", at=now, details={
+        "from": previous_status, "to": "done", "verified": True, "source": source, "evidence": summary,
+        "observed_at": observed_at.isoformat(), "record_id": str(record_id) if record_id else None,
+    })
+    complete_actions_for_item(db, item, now)

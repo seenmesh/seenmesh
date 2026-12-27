@@ -26,7 +26,7 @@ from app.models import AuditFinding, PlanItem, Brand
 DEVELOPER_SOURCES: frozenset[str] = frozenset(
     {f"crawl:{code}" for code in (*FIX_RULES, *SITE_RULES)}
     | {
-        "signal:contact", "signal:whatsapp", "signal:jsonld", "signal:og", "signal:social", "signal:analytics",
+        "signal:contact", "signal:jsonld", "signal:og", "signal:social", "signal:analytics",
         "lighthouse", "robots:unreadable", "robots:ai_crawlers",
         "gsc:hreflang", "gsc:staging", "gsc:crawl_gap",
         "business:favicon", "business:logo", "business:capture",
@@ -154,6 +154,8 @@ def _done_when(item: PlanItem) -> str:
         return "robots.txt is served as text/plain with HTTP 200 and no longer disallows the crawlers listed above; the next audit confirms it."
     if item.source == "lighthouse":
         return "Lighthouse performance is 50 or above on every page listed; the next SeenMesh performance run confirms it."
+    if item.source == "signal:contact":
+        return "The next audit finds an email address, phone link or chat link on the homepage or a key page such as Contact."
     if item.source.startswith("signal:") or item.source.startswith("business:"):
         return "The home page HTML returned by the server contains the element described above; the next audit detects it and closes this task automatically."
     return "Deploy, then re-run the site audit in SeenMesh; the task is verified from the new crawl."

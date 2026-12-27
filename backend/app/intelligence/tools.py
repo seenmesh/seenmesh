@@ -172,7 +172,7 @@ class ToolRunner:
                              "prices_added": o.diff_summary.get("prices_added"), "added": o.diff_summary.get("added", [])[:10]} for o in obs]}
 
     def tool_get_plan(self) -> dict[str, Any]:
-        items = self.db.scalars(select(PlanItem).where(PlanItem.brand_id == self.brand.id)
+        items = self.db.scalars(select(PlanItem).where(PlanItem.brand_id == self.brand.id, PlanItem.status != "merged")
                                 .order_by((PlanItem.section == "strategy").desc(), PlanItem.priority.desc()).limit(150)).all()
         return {"items": [{"id": str(i.id), "key": i.key, "section": i.section, "category": i.category, "title": i.title,
                            "status": i.status, "priority": i.priority, "origin": i.origin,

@@ -56,7 +56,7 @@ interface ResultSchedule {
 }
 export interface ResultSchedules { verification: ResultSchedule; measurement: ResultSchedule }
 
-interface Plan { result_schedules?: ResultSchedules; summary: { open_fixes: number; setup_open: number; business_open: number; fix_open: number; routines_due: number; routines_total: number; done_total: number; last_generated_at: string | null; total: number }; setup: PlanItem[]; business: PlanItem[]; strategy?: PlanItem[]; fix: PlanItem[]; routine: PlanItem[]; manual?: PlanItem[]; members: { id: string; email: string; name: string | null }[] }
+interface Plan { merged_items?: Record<string, string>; result_schedules?: ResultSchedules; summary: { open_fixes: number; setup_open: number; business_open: number; fix_open: number; routines_due: number; routines_total: number; done_total: number; last_generated_at: string | null; total: number }; setup: PlanItem[]; business: PlanItem[]; strategy?: PlanItem[]; fix: PlanItem[]; routine: PlanItem[]; manual?: PlanItem[]; members: { id: string; email: string; name: string | null }[] }
 
 function allPlanItems(plan: Plan) {
   return [...plan.setup, ...(plan.business ?? []), ...(plan.strategy ?? []), ...plan.fix, ...plan.routine, ...(plan.manual ?? [])];
@@ -287,7 +287,7 @@ export function PlanPage() {
   const s = data.summary;
   const all = allPlanItems(data);
   const empty = all.length === 0;
-  const selectedItem = all.find(i => i.id === selectedId);
+  const selectedItem = all.find(i => i.id === (data?.merged_items?.[selectedId ?? ""] ?? selectedId));
   const isOpen = (i: PlanItem) => i.section === "routine" ? i.status !== "skipped" : (i.status === "todo" || i.status === "in_progress");
   const isDone = (i: PlanItem) => i.section === "routine" ? (i.completions?.length ?? 0) > 0 : i.status === "done";
   const categories = Array.from(new Set(all.map(categoryKey).filter(Boolean))).sort();
@@ -454,7 +454,7 @@ export function PlanItemPage() {
   if (isLoading) return <Loading />;
   if (error) return <ErrorBox error={error} />;
   const all = data ? allPlanItems(data) : [];
-  const item = all.find(i => i.id === itemId);
+  const item = all.find(i => i.id === (data?.merged_items?.[itemId ?? ""] ?? itemId));
   const back = <Link to="/plan" className="mb-4 inline-flex items-center gap-1 text-sm text-primary hover:underline"><ChevronLeft className="h-4 w-4" /> Back to plan</Link>;
   if (!item) return <div>{back}<EmptyState title="Task not found">It may have been completed or rebuilt. <Link className="text-primary underline" to="/plan">Open the plan</Link>.</EmptyState></div>;
   return (
@@ -911,6 +911,9 @@ function JourneyReview({ item, pid, canEdit, onRechecked }: {
         </p>}
       </div>
       <div className="px-3 [&>p]:pb-2">{recheck.feedback}</div>
+      {rows.some(row => !row.found) && <p className="px-3 pb-2 text-xs text-muted-foreground">
+        Publish missing pages and link them from your footer.
+      </p>}
       {rows.length ? <table className="w-full table-fixed text-left text-sm">
         <thead className="sr-only"><tr><th>Page</th><th>Status</th></tr></thead>
         <tbody>{rows.map(row => (

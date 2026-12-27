@@ -118,6 +118,7 @@ function ActivityTable({ brandId, item }: { brandId: string; item: string | null
 }
 
 const eventLabels: Record<string, string> = {
+  merged: "Task merged",
   created: "Task created", completed: "Completion recorded", reopened: "Task reopened",
   completion_undone: "Completion undone", auto_resolved: "Completion verified",
   legacy_resolution: "Resolution recorded", status_changed: "Status changed",

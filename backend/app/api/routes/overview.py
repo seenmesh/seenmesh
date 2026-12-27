@@ -51,7 +51,7 @@ def overview(brand: Brand = Depends(get_brand), db: Session = Depends(get_db)):
     opps = db.scalars(select(PlanItem).where(PlanItem.brand_id == brand.id, PlanItem.section != "routine",
                                              PlanItem.status.in_(("todo", "in_progress")))
                       .order_by(desc(PlanItem.priority)).limit(7)).all()
-    opp_counts = dict(db.execute(select(PlanItem.status, func.count()).where(PlanItem.brand_id == brand.id).group_by(PlanItem.status)).all())
+    opp_counts = dict(db.execute(select(PlanItem.status, func.count()).where(PlanItem.brand_id == brand.id, PlanItem.status != "merged").group_by(PlanItem.status)).all())
     actions = db.scalars(select(ActionRecord).where(ActionRecord.brand_id == brand.id).order_by(desc(ActionRecord.updated_at)).limit(5)).all()
     action_counts = dict(db.execute(select(ActionRecord.status, func.count()).where(ActionRecord.brand_id == brand.id).group_by(ActionRecord.status)).all())
     outcomes = db.execute(

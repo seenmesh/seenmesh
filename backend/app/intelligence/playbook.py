@@ -25,9 +25,10 @@ from app.intelligence.scoring import EFFORT_FACTOR, clamp, expected_ctr, priorit
 from app.models import (AIAnswerObservation, BrandMention, CollectionJob, PageSnapshot, PlanItem, Brand,
                         PromptDefinition, SearchObservation)
 from app.services.manual_tasks import lock_plan_writes, next_plan_seq
-from app.services.plan_tracking import complete_actions_for_item, sync_reopened_action_status
+from app.services.plan_tracking import complete_actions_for_item, linked_actions_for_item, sync_reopened_action_status
 from app.services.plan_activity import record_activity
-from app.services.plan_verification import duplicate_pages, keep_verification_urls, usable_audit, verify_plan_completions
+from app.services.plan_verification import (direct_contact_page, duplicate_pages, keep_verification_urls, resolve_contact,
+                                            usable_audit, verify_plan_completions)
 from app.services.providers import list_connections_for
 
 CADENCE_DAYS = {"daily": 1, "weekly": 7, "monthly": 30}
@@ -170,6 +171,14 @@ SITE_RULES = {
 }
 
 
+def _contact_draft(domain_id, url: str) -> Draft:
+    return Draft(f"fix:{domain_id}:contact_channel", "fix", "conversion", "Offer a direct way to contact you",
+                 "Customers need a way to reach you before buying or when they need help.",
+                 ["Publish an email address, phone link or chat link on your homepage or Contact page.",
+                  "Test the contact method and run a website audit."],
+                 impact=70, effort=1, suggestions={"page": url}, source="signal:contact")
+
+
 def fix_items(db: Session, brand: Brand) -> list[Draft]:
     out = []
     comps = [c.name for c in D.competitors(db, brand.id)]
@@ -177,7 +186,8 @@ def fix_items(db: Session, brand: Brand) -> list[Draft]:
         run = D.latest_crawl_run(db, domain.id)
         if not run:
             continue
-        home = db.scalar(select(PageSnapshot).where(PageSnapshot.crawl_run_id == run.id, PageSnapshot.path == "/"))
+        home = db.scalar(select(PageSnapshot).where(PageSnapshot.crawl_run_id == run.id, PageSnapshot.path == "/",
+                                                   PageSnapshot.status_code == 200, PageSnapshot.content_type == "html"))
         sig = (home.signals or {}) if home else {}
         findings = D.crawl_findings(db, run.id, ("critical", "warning", "info"))
         by_code: dict[str, list] = defaultdict(list)
@@ -209,16 +219,8 @@ def fix_items(db: Session, brand: Brand) -> list[Draft]:
                              source=f"crawl:{code}"))
         # Conversion & brand signals on the home page
         if home and sig.get("checked"):
-            if not (sig.get("chat_link") or sig.get("tel") or sig.get("mailto")):
-                out.append(Draft(f"fix:{domain.id}:contact_channel", "fix", "conversion", "Add a direct contact channel (WhatsApp click-to-chat, phone or email)",
-                                 "Visitors with a question buy when they can ask it in one tap; the home page has no contact link.",
-                                 ["Add a floating WhatsApp button linking to https://wa.me/<number>?text=<prefilled question>", "Show phone/email in the footer",
-                                  "Re-run the audit to verify"], impact=70, effort=1, suggestions={"page": home.url}, source="signal:contact"))
-            elif not sig.get("chat_link"):
-                out.append(Draft(f"fix:{domain.id}:whatsapp", "fix", "conversion", "Add WhatsApp click-to-chat",
-                                 "Chat converts better than forms for many markets; the page shows phone/email but no chat link.",
-                                 ["Add a wa.me link/button on the home page and pricing page with a prefilled message"], impact=45, effort=1,
-                                 suggestions={"page": home.url}, source="signal:whatsapp"))
+            if usable_audit(db, run) and not direct_contact_page(db, domain, run):
+                out.append(_contact_draft(domain.id, home.url))
             if not sig.get("has_organization_schema"):
                 out.append(Draft(f"fix:{domain.id}:structured_data", "fix", "website", "Add Organization / Product structured data (JSON-LD)",
                                  "Structured data helps Google and AI assistants understand what the brand is, which improves rich results and AI mentions.",
@@ -829,14 +831,24 @@ def stage_journey_coverage(db: Session, domain, run) -> None:
     """Save evidence in the job completion transaction, preserving concurrent manual edits."""
     if not run.html_pages or not run.finished_at or run.domain_id != domain.id or run.brand_id != domain.brand_id:
         return
-    primary = next(iter(D.primary_domains(db, domain.brand_id)), None)
-    if not primary or primary.id != domain.id:
+    domains = D.primary_domains(db, domain.brand_id)
+    if domain.id not in {d.id for d in domains}:
         return
-    item = db.scalar(select(PlanItem).where(
-        PlanItem.brand_id == domain.brand_id, PlanItem.key == JOURNEY_KEY,
-    ).with_for_update().execution_options(populate_existing=True))
-    if not item or D.latest_crawl_run(db, domain.id) != run:
+    keys = [f"fix:{domain.id}:contact_channel"]
+    if domains[0].id == domain.id:
+        keys.append(JOURNEY_KEY)
+    items = {i.key: i for i in db.scalars(select(PlanItem).where(
+        PlanItem.brand_id == domain.brand_id, PlanItem.origin == "rule", PlanItem.key.in_(keys),
+    ).order_by(PlanItem.id).with_for_update().execution_options(populate_existing=True))}
+    if not items or D.latest_crawl_run(db, domain.id) != run:
         return
+    if contact := items.get(keys[0]):
+        resolve_contact(db, domain, run, contact)
+    if journey := items.get(JOURNEY_KEY):
+        _refresh_coverage(db, journey, run)
+
+
+def _refresh_coverage(db: Session, item: PlanItem, run) -> None:
     pages = db.execute(select(PageSnapshot.path, PageSnapshot.title, PageSnapshot.url).where(
         PageSnapshot.crawl_run_id == run.id, PageSnapshot.content_type == "html", PageSnapshot.status_code == 200,
     )).all()
@@ -848,20 +860,9 @@ def _business_findings(db: Session, brand: Brand, domain, run) -> list[Draft]:
     out: list[Draft] = []
     pages = D.html_pages(db, run.id)
     evidence = _journey_evidence(pages, run)
-    coverage = evidence["coverage"]
-    missing = [c for c in coverage if not c["found"]]
     out.append(Draft(JOURNEY_KEY, "business", "business", JOURNEY_TITLE, JOURNEY_SUMMARY, [],
                      impact=95, effort=3, suggestions=evidence,
                      source="business:loop"))
-
-    if missing:
-        out.append(Draft("business:journey_gaps", "business", "business", f"Add {len(missing)} missing page(s) buyers look for",
-                         "These pages are what hesitant buyers (and AI assistants describing you) look for before trusting a brand.",
-                         ["Create the missing pages below — short and honest beats long and vague",
-                          "Link them from the footer so they are easy to find and easy to crawl"],
-                         impact=min(90, 30 + 12 * len(missing)), effort=3,
-                         suggestions={"missing": missing, "present": [c for c in coverage if c["found"]]},
-                         source="business:gaps"))
 
     # Signals from the fetched key pages (home first)
     home = db.scalar(select(PageSnapshot).where(PageSnapshot.crawl_run_id == run.id, PageSnapshot.path == "/"))
@@ -1124,10 +1125,70 @@ def recheck_item(db: Session, brand: Brand, item: PlanItem) -> dict:
     return result
 
 
+def _merge_rule(db: Session, old: PlanItem, target: PlanItem | None, draft: Draft) -> PlanItem:
+    """Retain old UUIDs, activity and manual work. Promote a lone legacy row in place."""
+    record_activity(db, old, "merged", "system", details={
+        "from": old.status, "target_key": draft.key, "target_id": str(target.id if target else old.id),
+    })
+    if target:
+        old.suggestions = {**old.suggestions, "merged_into_id": str(target.id), "previous_status": old.status}
+        old.status = "merged"
+        return target
+    for action in linked_actions_for_item(db, old):
+        action.plan_item_key = draft.key
+    old.key, old.source = draft.key, draft.source
+    old.title, old.why, old.steps = draft.title, draft.why, draft.steps
+    old.score_breakdown = {**old.score_breakdown, "source": draft.source}
+    old.suggestions = {**old.suggestions, **draft.suggestions}
+    return old
+
+
+def consolidate_plan_items(db: Session, brand: Brand) -> None:
+    """Upgrade generated tasks once, without rebuilding the plan or running providers."""
+    lock_plan_writes(db, brand.id)
+    items = {i.key: i for i in db.scalars(select(PlanItem).where(
+        PlanItem.brand_id == brand.id, PlanItem.origin == "rule", PlanItem.status != "merged",
+        (PlanItem.key.in_((JOURNEY_KEY, "business:journey_gaps")) |
+         PlanItem.source.in_(("signal:contact", "signal:whatsapp"))),
+    ).order_by(PlanItem.id).with_for_update())}
+    gaps = items.get("business:journey_gaps")
+    if gaps:
+        coverage = [*gaps.suggestions.get("missing", []), *gaps.suggestions.get("present", [])]
+        draft = Draft(JOURNEY_KEY, "business", "business", JOURNEY_TITLE, JOURNEY_SUMMARY, [],
+                      suggestions={"coverage": coverage}, source="business:loop")
+        journey = _merge_rule(db, gaps, items.get(JOURNEY_KEY), draft)
+
+    changed = {}
+    for item in list(items.values()):
+        if item.source not in ("signal:contact", "signal:whatsapp"):
+            continue
+        parts = item.key.split(":")
+        if len(parts) != 3 or parts[0] != "fix" or parts[2] not in ("contact_channel", "whatsapp"):
+            continue
+        draft = _contact_draft(parts[1], item.suggestions.get("page", ""))
+        if parts[2] == "whatsapp":
+            item = _merge_rule(db, item, items.get(draft.key), draft)
+        elif (item.title, item.why, item.steps) == (draft.title, draft.why, draft.steps):
+            continue
+        item.title, item.why, item.steps = draft.title, draft.why, draft.steps
+        changed[draft.key] = item
+
+    if (gaps or changed) and brand.deleted_at is None:
+        for index, domain in enumerate(D.primary_domains(db, brand.id)):
+            run = D.latest_crawl_run(db, domain.id)
+            if not usable_audit(db, run):
+                continue
+            if gaps and index == 0:
+                _refresh_coverage(db, journey, run)
+            if contact := changed.get(f"fix:{domain.id}:contact_channel"):
+                resolve_contact(db, domain, run, contact, backfill=True)
+    db.flush()
+
+
 def sync_plan(db: Session, brand: Brand) -> dict[str, Any]:
     drafts = build_drafts(db, brand)
     now = datetime.now(UTC)
-    lock_plan_writes(db, brand.id)
+    consolidate_plan_items(db, brand)
     next_seq = next_plan_seq(db, brand.id)
     existing = {p.key: p for p in db.scalars(select(PlanItem).where(PlanItem.brand_id == brand.id).with_for_update()).all()}
     created = updated = resolved = 0
@@ -1223,7 +1284,7 @@ def undo_complete(item: PlanItem) -> bool:
 
 
 def plan_summary(db: Session, brand_id: uuid.UUID) -> dict[str, Any]:
-    items = db.scalars(select(PlanItem).where(PlanItem.brand_id == brand_id)).all()
+    items = db.scalars(select(PlanItem).where(PlanItem.brand_id == brand_id, PlanItem.status != "merged")).all()
     now = datetime.now(UTC)
     open_fix = [i for i in items if i.section in ("fix", "setup", "business") and i.status in ("todo", "in_progress")]
     due = [i for i in items if i.section == "routine" and i.status != "skipped" and (i.next_due_at is None or i.next_due_at <= now)]

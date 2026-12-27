@@ -26,7 +26,10 @@ SOCIAL_DOMAINS = ("linkedin.com", "x.com", "twitter.com", "youtube.com", "facebo
 FREE_EMAIL_DOMAINS = ("gmail.com", "googlemail.com", "yahoo.com", "hotmail.com", "outlook.com", "live.com", "aol.com",
                       "icloud.com", "qq.com", "163.com", "126.com", "mail.ru", "yandex.ru", "proton.me", "protonmail.com",
                       "gmx.com", "zoho.com", "yeah.net", "foxmail.com")
-CHAT_PATTERNS = re.compile(r"(wa\.me|api\.whatsapp\.com|web\.whatsapp\.com|t\.me|m\.me|messenger\.com)", re.I)
+CHAT_PATTERNS = re.compile(
+    r"^(?:(?:https?:)?//(?:www\.)?(?:wa\.me|api\.whatsapp\.com|web\.whatsapp\.com|t\.me|telegram\.me|m\.me|messenger\.com)/[^\s?#]+"
+    r"|whatsapp://send\?phone=\+?\d|sms:\+?\d)", re.I,
+)
 
 # Analytics / product-analytics tags we can recognise in page HTML.
 ANALYTICS_PATTERNS = {
@@ -41,6 +44,28 @@ EMAIL_CAPTURE_HINTS = re.compile(r"(newsletter|subscribe|sign ?up for|join .{0,2
 
 # Emails printed as visible text rather than wrapped in a mailto: link.
 EMAIL_RE = re.compile(r"[a-z0-9][a-z0-9._%+-]*@[a-z0-9.-]+\.[a-z]{2,24}", re.I)
+
+
+def contact_page_rank(path: str) -> int:
+    """Prefer the homepage and contact pages within the existing signal fetch budget."""
+    slug = (path or "/").lower().strip("/").split("/")[-1].split(".")[0]
+    if not slug:
+        return 0
+    if slug in ("contact", "contact-us", "contactus", "get-in-touch", "contact-sales", "support", "help"):
+        return 1
+    if slug in ("about", "about-us", "pricing", "plans"):
+        return 2
+    return 3
+
+
+def has_direct_contact(signals: dict) -> bool:
+    if not signals.get("checked"):
+        return False
+    mail = (signals.get("mailto") or "").split("?")[0].partition(":")[2]
+    return bool(EMAIL_RE.fullmatch(mail) or any(EMAIL_RE.fullmatch(addr) for addr in signals.get("emails") or [])
+                or re.match(r"^tel:\+?[\s(-]*\d", signals.get("tel") or "", re.I)
+                or CHAT_PATTERNS.match(signals.get("chat_link") or ""))
+
 # File extensions that otherwise look like a TLD, so retina asset names (logo@2x.png) are not mistaken for addresses.
 _ASSET_EXTS = frozenset(("png", "jpg", "jpeg", "gif", "svg", "webp", "avif", "ico", "css", "js", "mjs",
                          "json", "map", "html", "htm", "woff", "woff2", "ttf", "eot", "pdf", "mp4", "webm"))

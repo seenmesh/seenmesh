@@ -72,7 +72,9 @@ Custom tasks share a code by type. **900** is manual, **901** is a one-off AI re
 
 In **Check your customer journey end to end**, select **Re-check** under **Website coverage** to audit the primary website. Cloud charges normal crawl credits. If an audit is already queued or running, Seenmesh follows it without starting another. You can close the task while it runs. A successful audit updates the findings and timestamp. If the audit fails, is cancelled or finds no usable pages, the previous findings stay visible.
 
-Missing pages appear first. The copy icon copies findings, example URLs and reasons for missing pages. The five manual checks stay checked across audits and plan refreshes. Select **Mark done** when you finish your review.
+Missing pages appear first in **203**. Publish any that apply to your business and link them from the footer. **204** is retired. The copy icon copies findings, example URLs and reasons for missing pages. The five manual checks stay checked across audits and plan refreshes. Select **Mark done** when you finish your review.
+
+**205** checks for a direct way to contact you on the homepage or a key page such as Contact, Support, About or Pricing. An email address, phone link or supported chat link is enough. A successful audit can close this task automatically. WhatsApp is optional. The old chat task **206** is retired. Older activity keeps its original code and links to the current task.
 
 For other tasks, **Re-check** in **Results** checks completion criteria and tracked measurements using existing data. It does not start a crawl or call a paid provider. To collect new site data first, run **Website crawl & SEO audit** in **Run jobs**. Manual tasks still need your confirmation.
 

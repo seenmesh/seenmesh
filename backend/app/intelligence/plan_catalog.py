@@ -29,8 +29,9 @@ TASKS = {
     "business:email_domain": (201, "Replace the public email address with one on your own domain."),
     "business:email_missing": (202, "Add a working email address to your contact page or footer."),
     "business:closed_loop": (203, "Make sure customers can discover, buy, use and get support for your product."),
+    # Retired codes 204 and 206 stay reserved for historical activity and links.
     "business:journey_gaps": (204, "Publish the missing pages and link them from your footer."),
-    "fix:contact_channel": (205, "Add a working phone, email or chat link where visitors need help."),
+    "fix:contact_channel": (205, "Publish an email address, phone link or chat link where customers can reach you."),
     "fix:whatsapp": (206, "Add a chat link and test it on a phone."),
     "business:email_capture": (207, "Offer visitors a useful reason to sign up for emails."),
     # 3xx · Website

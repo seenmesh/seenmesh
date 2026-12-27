@@ -16,10 +16,12 @@ from app.services.archived_outcomes import archive_plan_outcomes
 
 
 def test_readiness_counts_distinct_checks_and_records_actual_blockers():
-    sources = ["business:capture", "business:email_capture", "business:gaps", "signal:contact",
+    sources = ["business:capture", "business:email_capture", "business:loop", "signal:contact",
                "signal:whatsapp", "analytics:no_conversion_event", "signal:analytics"]
     items = [SimpleNamespace(id=uuid4(), source=s, title=s, status="in_progress", section="fix")
              for s in sources]
+
+    items[2].suggestions = {"coverage": [{"found": False}]}
 
     def readiness():
         index = monetization(None, {"run": True, "plan": items}, {})
@@ -27,11 +29,11 @@ def test_readiness_counts_distinct_checks_and_records_actual_blockers():
 
     assert readiness().score == 0
     items[3].status = "done"
-    assert readiness().score == 0
-    assert readiness().blocker_ids["contact"] == [str(items[4].id)]
+    assert readiness().score == 25
+    assert "contact" not in readiness().blocker_ids
     items[4].status = "done"
     assert readiness().score == 25
-    items[2].status = "done"
+    items[2].suggestions["coverage"][0]["found"] = True
     assert readiness().score == 50
 
 
