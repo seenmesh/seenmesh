@@ -50,7 +50,7 @@ Set a personal time zone under **Profile** or use the device default. This chang
 
 ## Find a Growth Plan task by code
 
-Use the **Code** column or search by title, code or category prefix. Search for **3xx** to list website tasks. **203** always means **Check your customer journey end to end**. A built-in task keeps its code across brands, even when it only applies to some of them. A fix affecting several websites can appear once per website with the same code. Each task has its own link, status and activity.
+Use the **Code** column or search by title, code or category prefix. Both **#203** and **203** find the same task. Search for **3xx** to list website tasks. **#203** always means **Check your customer journey end to end**. A built-in task keeps its code across brands, even when it only applies to some of them. A fix affecting several websites can appear once per website with the same code. Each task has its own link, status and activity.
 
 | Range | Category |
 | --- | --- |
@@ -66,7 +66,9 @@ Use the **Code** column or search by title, code or category prefix. Search for 
 
 Choose a category by the action you need to take. Connecting analytics is **103** (Setup), while diagnosing missing conversion events is **803** (Analytics & growth). Fixing a broken link is **309** (Website), while writing a missing page title is **601** (Content & SEO). Claiming a directory listing is **401** (Backlinks & listings), while responding to a mention is **503** (Social & community).
 
-Custom tasks share a code by type. **900** is manual, **901** is a one-off AI recommendation, **902** is an imported action and **999** is other. Deleting a task leaves its code in activity history. Open **How to do it** for the full instructions and supporting evidence.
+Custom tasks share a code by type. **900** is manual, **901** is a one-off AI recommendation, **902** is an imported action and **999** is other. Deleting a task leaves its code in activity history.
+
+Open **How to do it** for the short steps. Expand **Background and evidence** for the original instructions, supporting data and history.
 
 ## Re-check a Growth Plan task
 

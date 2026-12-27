@@ -34,6 +34,7 @@ import { TimeAgo } from "@/components/ui/time";
 
 export interface PlanItem {
   id: string; code: number | null; summary?: string | null; website?: string; key: string; section: "setup" | "business" | "strategy" | "fix" | "routine" | "manual"; cadence: keyof typeof FREQUENCY_LABEL; category: string; title: string; why: string;
+  quick_steps?: string[] | null; original_title?: string | null;
   steps: string[]; suggestions: Record<string, any>; evidence: any[]; impact: number; effort: number; priority: number;
   status: string; completions: { at: string; note: string | null }[]; next_due_at: string | null; last_done_at: string | null;
   resolved_at: string | null; source: string; note: string | null; due: boolean;
@@ -94,7 +95,7 @@ function categoryLabel(item: PlanItem) {
 }
 function matchesTask(item: PlanItem, query: string) {
   const search = query.trim().toLowerCase();
-  if (!search || item.title.toLowerCase().includes(search)) return true;
+  if (!search || [item.title, item.original_title].some(t => t?.toLowerCase().includes(search))) return true;
   const code = search.replace(/^#/, "");
   return code === String(item.code) || code === categoryKey(item) + "xx";
 }
@@ -159,7 +160,7 @@ function CodeFixesRedirect() {
 
 /** The code identifies the task type. Links and row selection use the UUID. */
 function TaskCode({ n }: { n: number | null }) {
-  return <span title={n != null ? `Task code ${n}` : undefined} className="flex h-7 min-w-[1.75rem] shrink-0 items-center justify-center rounded-md bg-muted px-1 text-sm font-semibold tabular-nums text-muted-foreground">{n ?? "—"}</span>;
+  return <span title={n != null ? `Task code #${n}` : undefined} className="flex h-7 min-w-[1.75rem] shrink-0 items-center justify-center rounded-md bg-muted px-1.5 text-sm font-semibold tabular-nums text-muted-foreground">{n != null ? `#${n}` : "—"}</span>;
 }
 
 
@@ -303,7 +304,7 @@ export function PlanPage() {
     return true;
   };
   const filtered = extraFilters.apply(all.filter(passes), {
-    code: i => i.code, impact: i => hasImpactEstimate(i) ? Math.round(i.impact) : "—",
+    code: i => i.code == null ? "" : `#${i.code}`, impact: i => hasImpactEstimate(i) ? Math.round(i.impact) : "—",
   });
   const rows = sort.apply(filtered, (a, b) => (a.code ?? Number.MAX_SAFE_INTEGER) - (b.code ?? Number.MAX_SAFE_INTEGER));
   const openCount = all.filter(isOpen).length;
@@ -535,7 +536,7 @@ function ItemWorking({ item, pid, members, schedules, onDeleted }: ItemDetailPro
   return (
     <div className="space-y-4 text-sm">
       <TaskSummary text={item.summary || item.why} />
-      {item.key === "strategy:paid_traffic" && <PaidTrafficPlatforms />}
+      {!journey && sugg.page && !sugg.pages && <div className="!mt-1 text-xs"><PathLink url={String(sugg.page)} showHost /></div>}
       {journey ? <JourneyReview item={item} pid={pid} canEdit={canEdit} onRechecked={refresh} />
         : <PlanItemResults item={item} pid={pid} canEdit={canEdit} schedules={schedules} onRechecked={refresh} />}
       {journey && done && item.note && <p className="whitespace-pre-wrap break-words"><b>Recorded result</b><br />{item.note}</p>}
@@ -553,7 +554,11 @@ function ItemWorking({ item, pid, members, schedules, onDeleted }: ItemDetailPro
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">Targets · {[...item.target_urls, ...item.target_keywords].join(", ")}</p>
       )}
       {!journey && <TaskDetails item={item} />}
-      {item.source === "business:listings" && <DestinationsPanel pid={pid} />}
+      {item.key === "strategy:paid_traffic" && <PaidTrafficPlatforms />}
+      {item.source === "business:listings" && <details className="rounded-md border px-3 py-2">
+        <summary className="cursor-pointer font-medium">Where to submit</summary>
+        <DestinationsPanel pid={pid} />
+      </details>}
       {!journey && <Suggestions s={sugg} />}
       <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
         <span className="text-muted-foreground">Assigned to</span>
@@ -611,12 +616,9 @@ function DestinationsPanel({ pid }: { pid: string }) {
   const destinations = [...places, ...subreddits];
   const link = (d: Destination) => d.submission_url || d.website_url || undefined;
   return (
-    <div className="rounded-md border bg-slate-50 p-3 dark:bg-slate-800/60">
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Where to submit {data?.filtered ? "" : "(matched to your audience)"}</div>
-      </div>
+    <div className="mt-3">
       {isLoading ? <Loading /> : !data?.available ? (
-        <p className="text-xs text-muted-foreground">The submission list has not been synced yet. It refreshes automatically; check back shortly.</p>
+        <p className="text-xs text-muted-foreground">The submission list is waiting for its first sync.</p>
       ) : (
         <RowSelection rows={destinations} rowKey={d => d.slug}>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -683,8 +685,8 @@ function DestinationsPanel({ pid }: { pid: string }) {
 function TaskSummary({ text }: { text?: string }) {
   const [expanded, setExpanded] = useState(false);
   if (!text) return null;
-  const long = text.length > 180 || text.split("\n").length > 3;
-  const preview = text.split("\n", 3).join("\n").slice(0, 180).replace(/\s+\S*$/, "");
+  const long = text.length > 125 || text.split("\n").length > 2;
+  const preview = text.split("\n", 2).join("\n").slice(0, 125).replace(/\s+\S*$/, "");
   return <p className="whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">
     {long && !expanded ? preview + "…" : text}
     {long && <button type="button" className="ml-2 text-primary hover:underline" aria-expanded={expanded}
@@ -695,7 +697,8 @@ function TaskSummary({ text }: { text?: string }) {
 function TaskDetails({ item }: { item: PlanItem }) {
   const ev = item.evidence || [];
   const explanation = item.summary && item.why !== item.summary ? item.why : null;
-  const steps = item.steps || [];
+  const steps = item.quick_steps ?? item.steps ?? [];
+  const originalSteps = item.quick_steps?.length ? item.steps : [];
   const { success_criteria: criteria, measurement } = item.suggestions || {};
   const targets = item.section === "manual" && item.status !== "done" ? [] : [...(item.target_urls ?? []), ...(item.target_keywords ?? [])];
   if (!steps.length && !explanation && !ev.length && !criteria?.length && !measurement && !targets.length && !item.affects?.length && !item.history?.length) return null;
@@ -705,32 +708,44 @@ function TaskDetails({ item }: { item: PlanItem }) {
         {steps.length ? `How to do it (${steps.length} ${steps.length === 1 ? "step" : "steps"})` : "Task details"}
       </summary>
       <div className="mt-3 space-y-3 [overflow-wrap:anywhere]">
-        {explanation && <p className="whitespace-pre-line text-muted-foreground">{explanation}</p>}
         {steps.length > 0 && <ol className="list-decimal pl-5 space-y-2">{steps.map((st, n) =>
           <li key={n}><StepText text={st} /></li>)}</ol>}
-        {Array.isArray(criteria) && criteria.length > 0 && <div><b>Done when</b>
-          <ul className="list-disc pl-5">{criteria.map((v: string, i: number) => <li key={i}>{v}</li>)}</ul></div>}
-        {measurement && <p><b>How to measure</b><br />{measurement}</p>}
-        {item.affects?.length > 0 && <p className="flex items-center gap-1 text-xs text-muted-foreground">
-          <Target className="h-3 w-3" /> Related indices · {item.affects.map(a => a.label).join(", ")}</p>}
-        {ev.length > 0 && (
-          <div>
-            <div className="font-medium mb-1">Evidence ({ev.length})</div>
-            <ul className="space-y-1">{ev.map((e: any, i: number) => (
-              <li key={i} className="rounded border bg-white dark:bg-slate-900 p-2">
-                <div className="flex gap-2 items-center">
-                  <Badge variant={e.measurement_type === "first_party" ? "success" : "muted"}>{String(e.measurement_type || "observed").replace("_", " ")}</Badge>
-                  <span className="text-muted-foreground">{e.table} · {(e.record_ids || []).length} record(s)</span>
+        {(explanation || originalSteps?.length > 0 || ev.length > 0 || criteria?.length > 0 || measurement ||
+          targets.length > 0 || item.affects?.length > 0 || item.history?.length > 0 || item.original_title) && (
+          <details open={!steps.length} className="text-xs">
+            <summary className="cursor-pointer text-muted-foreground">Background and evidence</summary>
+            <div className="mt-2 space-y-3">
+              {item.original_title && <p className="font-medium">{item.original_title}</p>}
+              {explanation && <p className="whitespace-pre-line text-muted-foreground">{explanation}</p>}
+              {originalSteps?.length > 0 && <ol className="list-decimal space-y-1 pl-5">
+                {originalSteps.map((step, i) => <li key={i}><StepText text={step} /></li>)}
+              </ol>}
+              {Array.isArray(criteria) && criteria.length > 0 && <div><b>Done when</b>
+                <ul className="list-disc pl-5">{criteria.map((v: string, i: number) => <li key={i}>{v}</li>)}</ul></div>}
+              {measurement && <p><b>How to measure</b><br />{measurement}</p>}
+              {item.affects?.length > 0 && <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                <Target className="h-3 w-3" /> Related indices · {item.affects.map(a => a.label).join(", ")}</p>}
+              {ev.length > 0 && (
+                <div>
+                  <div className="font-medium mb-1">Evidence ({ev.length})</div>
+                  <ul className="space-y-1">{ev.map((e: any, i: number) => (
+                    <li key={i} className="rounded border bg-white dark:bg-slate-900 p-2">
+                      <div className="flex gap-2 items-center">
+                        <Badge variant={e.measurement_type === "first_party" ? "success" : "muted"}>{String(e.measurement_type || "observed").replace("_", " ")}</Badge>
+                        <span className="text-muted-foreground">{e.table} · {(e.record_ids || []).length} record(s)</span>
+                      </div>
+                      <div className="mt-1 break-words">{e.summary}</div>
+                    </li>))}</ul>
                 </div>
-                <div className="mt-1 break-words">{e.summary}</div>
-              </li>))}</ul>
-          </div>
-        )}
-        {targets.length > 0 && <p className="text-xs text-muted-foreground">Targets · {targets.join(", ")}</p>}
-        {item.history?.length > 0 && (
-          <details><summary className="cursor-pointer text-muted-foreground">History</summary>
-            <ul className="mt-1 space-y-0.5 text-muted-foreground">{item.history.slice(-8).reverse().map((h, i) => (
-              <li key={i}><TimeAgo value={h.at} /> · {h.event.replace(/_/g, " ")}{h.from != null ? ` ${h.from} → ${h.to}` : ""}{h.actor ? ` · ${h.actor}` : ""}</li>))}</ul>
+              )}
+              {targets.length > 0 && <p className="text-xs text-muted-foreground">Targets · {targets.join(", ")}</p>}
+              {item.history?.length > 0 && (
+                <details><summary className="cursor-pointer text-muted-foreground">History</summary>
+                  <ul className="mt-1 space-y-0.5 text-muted-foreground">{item.history.slice(-8).reverse().map((h, i) => (
+                    <li key={i}><TimeAgo value={h.at} /> · {h.event.replace(/_/g, " ")}{h.from != null ? ` ${h.from} → ${h.to}` : ""}{h.actor ? ` · ${h.actor}` : ""}</li>))}</ul>
+                </details>
+              )}
+            </div>
           </details>
         )}
       </div>
@@ -947,13 +962,13 @@ function Suggestions({ s }: { s: Record<string, any> }) {
   const sort = useNumericSort<SearchSuggestion>({ impressions: q => q.impressions, position: q => q.position });
   const blocks: JSX.Element[] = [];
   const panel = (title: string, body: JSX.Element, key: string) => (
-    <details key={key} open={blocks.length === 0} className="rounded-md border px-3 py-2">
+    <details key={key} className="rounded-md border px-3 py-2">
       <summary className="cursor-pointer font-medium">{title}</summary>
       <div className="mt-2 max-h-56 overflow-auto [overflow-wrap:anywhere]">{body}</div>
     </details>
   );
   if (Array.isArray(s.topics) && s.topics.length) {
-    blocks.push(panel("Pick a topic", <div className="space-y-3">{s.topics.map((t: any, i: number) => (
+    blocks.push(panel(`Topics (${s.topics.length})`, <div className="space-y-3">{s.topics.map((t: any, i: number) => (
       <div key={i} className="border-l-2 border-primary/40 pl-3">
         <div className="font-medium">{t.topic}</div>
         <div className="text-xs text-muted-foreground">{t.source}: {t.reason}</div>
@@ -965,7 +980,7 @@ function Suggestions({ s }: { s: Record<string, any> }) {
     const queries = sort.apply(filters.apply(s.queries, {
       query: q => q.query, page: q => q.page, impressions: q => q.impressions, position: q => q.position, title: q => q.title_placeholder ?? "—",
     }));
-    blocks.push(panel("Searches to act on", <RowSelection rows={queries} rowKey={q => JSON.stringify([q.query, q.page])}>
+    blocks.push(panel(`Searches (${s.queries.length})`, <RowSelection rows={queries} rowKey={q => JSON.stringify([q.query, q.page])}>
       <CsvExportButton filename="plan-searches.csv" rows={queries} columns={[
         { key: "query", label: "Search", value: q => q.query }, { key: "page", label: "Page", value: q => q.page },
         { key: "impressions", label: "Impressions", value: q => q.impressions }, { key: "position", label: "Position", value: q => q.position },
@@ -982,8 +997,8 @@ function Suggestions({ s }: { s: Record<string, any> }) {
       <tbody>{!queries.length && <tr><td colSpan={6} className="py-2 text-center text-muted-foreground">No matching searches.</td></tr>}
         {queries.map((q, i) => <tr key={i} className="border-t"><td><SelectRow row={q} label={q.query} /></td><td className="py-1 pr-2">{q.query}</td><td className="max-w-[14rem] truncate"><a className="text-primary hover:underline" href={q.page} target="_blank" rel="noreferrer">{q.page?.replace(/^https?:\/\/[^/]+/, "")}</a></td><td className="text-right tabular-nums">{q.impressions}</td><td className="text-right tabular-nums">{q.position}</td><td className="pl-3 text-muted-foreground">{q.title_placeholder ?? "—"}</td></tr>)}</tbody></table></div></RowSelection>, "queries"));
   }
-  if (Array.isArray(s.prompts) && s.prompts.length) {
-    blocks.push(panel("Questions where AI never mentions you", <div className="space-y-3">{s.prompts.map((p: any, i: number) => (
+  if (Array.isArray(s.prompts) && s.prompts.length && typeof s.prompts[0] !== "string") {
+    blocks.push(panel(`Missed AI mentions (${s.prompts.length})`, <div className="space-y-3">{s.prompts.map((p: any, i: number) => (
       <div key={i} className="border-l-2 border-amber-400 pl-3">
         <div className="font-medium">{p.prompt}</div>
         <div className="text-xs text-muted-foreground">{p.providers?.join(", ")}{p.competitors && Object.keys(p.competitors).length ? ` · recommends instead: ${Object.entries(p.competitors).map(([n, r]: any) => `${n} ${fmtPct(r, 0)}`).join(", ")}` : ""}</div>
@@ -1043,7 +1058,6 @@ function Suggestions({ s }: { s: Record<string, any> }) {
         </code>))}</div>, "kw"));
   }
   if (Array.isArray(s.prompts) && typeof s.prompts[0] === "string") blocks.push(panel("Prompts to add", <ul className="list-disc pl-4 text-xs">{s.prompts.map((p: string, i: number) => <li key={i}>{p}</li>)}</ul>, "pr"));
-  if (s.page && !s.pages) blocks.push(panel("Page", <div className="text-xs"><PathLink url={String(s.page)} showHost /></div>, "page"));
   if (s.new_in_last_24h != null) blocks.push(panel("New mentions", <p className="text-xs">{s.new_in_last_24h} new in the last 24 hours — <Link className="text-primary hover:underline" to="/brand">open Brand Monitoring</Link></p>, "nm"));
   if (s.note) blocks.push(panel("Note", <p className="text-xs text-muted-foreground">{s.note}</p>, "note"));
   if (s.watched_pages_hint) blocks.push(panel("Tip", <p className="text-xs text-muted-foreground">{s.watched_pages_hint}</p>, "hint"));

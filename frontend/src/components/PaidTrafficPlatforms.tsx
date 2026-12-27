@@ -60,7 +60,7 @@ export function PaidTrafficPlatforms() {
   })).filter(group => group.platforms.length);
 
   return (
-    <details open className="rounded-md border p-3">
+    <details className="rounded-md border p-3">
       <summary className="cursor-pointer font-semibold text-primary">{platformCount} ad platforms</summary>
       <section aria-label="Ad platforms" className="mt-3">
         <div className="relative">

@@ -82,7 +82,7 @@ function ActivityTable({ brandId, item }: { brandId: string; item: string | null
       <TableRefreshButton refreshing={activity.isFetching} disabled={!brandId} onRefresh={() => activity.refetch()} />
     </>} />
     {item && events[0] && <p className="mb-4 text-sm">
-      {events[0].code != null && `Code ${events[0].code} · `}
+      {events[0].code != null && `#${events[0].code} · `}
       {events[0].task_exists
         ? <Link to={`/plan/${item}`} className="font-medium text-primary hover:underline">{events[0].title}</Link>
         : <span>{events[0].title} · Deleted task</span>}
@@ -92,7 +92,7 @@ function ActivityTable({ brandId, item }: { brandId: string; item: string | null
       <THead><TR>
         <TH aria-sort="descending">Time</TH>
         {!item && <>
-          <TH className="whitespace-nowrap">Code{textFilter("code", "Code", "Code or prefix, e.g. 203 or 2xx")}</TH>
+          <TH className="whitespace-nowrap">Code{textFilter("code", "Code", "Code or prefix, e.g. #203 or 2xx")}</TH>
           <TH>Task{textFilter("task", "Task", "Search tasks…")}</TH>
         </>}
         <TH className="whitespace-nowrap">Activity<HeaderFilter column="Activity" active={!!filters.event} onClear={() => setFilter("event", "")}>
@@ -144,10 +144,10 @@ function ActivityRow({ event, showTask }: { event: PlanEvent; showTask: boolean 
       <time dateTime={event.occurred_at}>{fmtDateTime(event.occurred_at)}</time>
     </TD>
     {showTask && <>
-      <TD><Badge variant="muted" className="tabular-nums">{event.code ?? "—"}</Badge></TD>
+      <TD><Badge variant="muted" className="tabular-nums">{event.code != null ? `#${event.code}` : "—"}</Badge></TD>
       <TD className="min-w-48 max-w-sm [overflow-wrap:anywhere]">
         <Link to={`/plan/activity?item=${event.plan_item_id}`} className="font-medium text-primary hover:underline"
-          aria-label={event.code != null ? `Code ${event.code} · ${event.title}` : event.title}>{event.title}</Link>
+          aria-label={event.code != null ? `#${event.code} · ${event.title}` : event.title}>{event.title}</Link>
         {!event.task_exists && <span className="ml-1 text-xs text-muted-foreground">Deleted task</span>}
       </TD>
     </>}

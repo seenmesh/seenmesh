@@ -4,7 +4,6 @@ import { RefreshCw } from "lucide-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, type Outcome } from "@/lib/api";
 import type { PlanItem, ResultSchedules } from "@/pages/Plan";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CsvExportButton } from "@/components/ui/csv-export";
 import { ErrorBox } from "@/components/ui/misc";
@@ -150,11 +149,11 @@ function MeasurementTable({ measurements }: { measurements: Measurement[] }) {
 }
 
 function ScheduleLine({ schedule, label }: { schedule: ResultSchedules["verification"]; label: string }) {
-  if (schedule.status === "missing") return <p>No {label} schedule is configured for this brand.</p>;
-  if (schedule.status === "disabled") return <p>The {label} schedule is disabled.</p>;
-  if (!schedule.next_run_at) return <p>The {label} schedule is enabled.</p>;
+  if (schedule.status === "missing") return <p>No {label} schedule</p>;
+  if (schedule.status === "disabled") return <p>Disabled · {label} schedule</p>;
+  if (!schedule.next_run_at) return <p>Enabled · {label} schedule</p>;
   const due = parseUtc(schedule.next_run_at);
-  return <p>{due && due.getTime() <= Date.now() ? `Scheduled ${label} check due` : `Next ${label} check`} · <time dateTime={schedule.next_run_at}>{fmtDateTime(schedule.next_run_at)}</time></p>;
+  return <p>{due && due.getTime() <= Date.now() ? `Due · ${label}` : `Next ${label}`} · <time dateTime={schedule.next_run_at}>{fmtDateTime(schedule.next_run_at)}</time></p>;
 }
 
 interface RecheckResult {
@@ -273,19 +272,28 @@ export function PlanItemResults({ item, pid, canEdit, schedules, onRechecked }: 
   const measurementSchedule = measuring || (awaitingEnrollment && completed) || (startsOnCompletion && !verificationSchedule) ? schedules?.measurement : undefined;
   const sharedSchedule = verificationSchedule && measurementSchedule && verificationSchedule.task_type === measurementSchedule.task_type &&
     verificationSchedule.status === measurementSchedule.status && verificationSchedule.next_run_at === measurementSchedule.next_run_at;
+  const waiting = source && !proof && item.status !== "skipped";
+  const heading = proof ? "Verified" : waiting ? "Awaiting verification" : measuring || item.status === "done"
+    ? "Results" : automatic ? "Automatic tracking" : "Manual review";
   return (
     <section aria-label="Task results" className="space-y-2 rounded-md border px-3 py-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2"><h2 className="font-semibold">Results</h2><Badge variant={automatic ? "info" : "muted"}>{automatic ? "Auto" : "Manual"}</Badge></div>
+        <div className="min-w-0 flex-1 space-y-1">
+          <h2 className="text-sm font-medium">
+            {heading}
+            {(proof || waiting) && <span className="font-normal text-muted-foreground"> · {proof?.source || source || "Seenmesh"}</span>}
+          </h2>
+          <div className="text-xs text-muted-foreground">
+            {proof && <TimeAgo value={proof.observed_at || proof.at} />}
+            {!proof && item.status === "done" && completed && <p>Completed <TimeAgo value={completed} /></p>}
+            {verificationSchedule && <ScheduleLine schedule={verificationSchedule} label={sharedSchedule ? "check and measurement" : "check"} />}
+            {measurementSchedule && !sharedSchedule && <ScheduleLine schedule={measurementSchedule} label="measurement" />}
+          </div>
+        </div>
         {recheck.button}
       </div>
       {recheck.feedback}
-      {proof ? <div>
-        <p className="font-medium">Verified by {proof.source || source || "SeenMesh"}</p>
-        <p className="text-sm">{proof.evidence}</p>
-        <p className="text-xs text-muted-foreground">Observed <TimeAgo value={proof.observed_at || proof.at} /></p>
-      </div> : item.status === "done" && <p className="text-xs text-muted-foreground">Completion recorded{completed && <> · <TimeAgo value={completed} /></>}</p>}
-      {source && !proof && item.status !== "skipped" && <p>Awaiting verification · <span className="font-medium">{source}</span></p>}
+      {proof && <p className="text-sm [overflow-wrap:anywhere]">{proof.evidence}</p>}
       {!automatic && !routine && item.status === "done" && item.note && (
         <p className="whitespace-pre-wrap break-words"><span className="font-medium">Recorded result</span><br />{item.note}</p>
       )}
@@ -293,9 +301,6 @@ export function PlanItemResults({ item, pid, canEdit, schedules, onRechecked }: 
         <p className="text-xs text-muted-foreground">Last logged <TimeAgo value={latestLog.at} /></p>
         {latestLog.note && <p className="whitespace-pre-wrap break-words">{latestLog.note}</p>}
       </div>}
-      {!automatic && !routine && item.status === "done" && !item.note &&
-        <p className="text-xs text-muted-foreground">No result recorded yet.</p>}
-      {item.status === "skipped" && !action && <p className="text-sm text-muted-foreground">This task was skipped.</p>}
       {action?.owner && ![item.assignee?.email, item.assignee?.name].includes(action.owner) && (
         <p className="text-xs text-muted-foreground">Recorded owner · {action.owner}</p>
       )}
@@ -314,17 +319,10 @@ export function PlanItemResults({ item, pid, canEdit, schedules, onRechecked }: 
         {firstComparison.getTime() > Date.now() && <p className="mt-1 text-xs text-muted-foreground">Earliest comparison · {firstComparison.toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" })}.</p>}
       </div>}
       {awaitingEnrollment && <p className="text-sm text-muted-foreground">{completed
-        ? "This task is ready for its first scheduled measurement."
-        : "A recorded completion date is needed to compare before and after."}</p>}
+        ? "Awaiting first measurement."
+        : "Record a completion date to compare results."}</p>}
       {current.length > 0 && <MeasurementTable measurements={current} />}
-      {!active && startsOnCompletion && (
-        <p className="text-xs text-muted-foreground">Before-and-after tracking starts on completion.</p>
-      )}
-      {action && automatic && !active && !startsOnCompletion && <p className="text-sm text-muted-foreground">Measurement is paused.</p>}
-      {(verificationSchedule || measurementSchedule) && <div className="space-y-1 text-xs text-muted-foreground">
-        {verificationSchedule && <ScheduleLine schedule={verificationSchedule} label={sharedSchedule ? "verification and measurement" : "verification"} />}
-        {measurementSchedule && !sharedSchedule && <ScheduleLine schedule={measurementSchedule} label="measurement" />}
-      </div>}
+      {action && automatic && !active && !startsOnCompletion && <p className="text-sm text-muted-foreground">Measurement paused.</p>}
       {previous.length > 0 && <details><summary className="cursor-pointer text-xs font-medium">Previous measurements</summary><MeasurementTable measurements={previous} /></details>}
       {pending && <p className="text-xs text-muted-foreground">Loading results…</p>}
       <ErrorBox error={dataError} />

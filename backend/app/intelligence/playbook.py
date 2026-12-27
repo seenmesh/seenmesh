@@ -755,8 +755,8 @@ JOURNEY_PAGES: dict[str, dict[str, Any]] = {
 }
 
 JOURNEY_KEY = "business:closed_loop"
-JOURNEY_TITLE = "Check your customer journey end to end"
-JOURNEY_SUMMARY = TASKS[JOURNEY_KEY][1]
+JOURNEY_TITLE = TASKS[JOURNEY_KEY].title
+JOURNEY_SUMMARY = TASKS[JOURNEY_KEY].summary
 JOURNEY_CHECKS = {
     "offer": "Customers understand the offer and price.",
     "purchase": "Customers can buy or book successfully.",

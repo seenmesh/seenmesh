@@ -183,6 +183,8 @@ test("paid traffic platforms are one optional plan task with searchable external
   const drawer = page.getByRole("dialog", { name: title });
   await expect(drawer.getByRole("button", { name: "Not relevant" })).toBeVisible();
   await expect(drawer.getByRole("combobox")).toBeEnabled();
+  await expect(drawer.getByRole("region", { name: "Ad platforms" })).toBeHidden();
+  await drawer.getByText("24 ad platforms", { exact: true }).click();
   const links = drawer.getByRole("region", { name: "Ad platforms" }).getByRole("link");
   await expect(links).toHaveCount(24);
   await expect(links.locator("svg.lucide-external-link")).toHaveCount(24);
@@ -218,6 +220,7 @@ test("paid traffic platforms are one optional plan task with searchable external
   await trigger.click();
   await drawer.getByRole("button", { name: "Expand" }).click();
   await expect(page).toHaveURL(/\/plan\/ads$/);
+  await page.getByText("24 ad platforms", { exact: true }).click();
   await expect(page.getByRole("region", { name: "Ad platforms" }).getByRole("link")).toHaveCount(24);
 });
 
@@ -258,7 +261,7 @@ test("Only mine combines with task filters and individual fixes export as plan t
   await titleSearch.fill("#309");
   await titleSearch.press("Enter");
   await expect(rows).toHaveCount(1);
-  await expect(rows.first()).toContainText("309");
+  await expect(rows.first()).toContainText("#309");
   await titleSearch.fill("broken links");
   await titleSearch.press("Enter");
   await expect(rows).toHaveText([new RegExp(titles.fix)]);
@@ -270,7 +273,7 @@ test("Only mine combines with task filters and individual fixes export as plan t
   await openFix.press("Enter");
   const drawer = page.getByRole("dialog");
   await expect(drawer.getByRole("heading", { name: titles.fix, exact: true })).toBeVisible();
-  await expect(drawer.getByText("309", { exact: true })).toBeVisible();
+  await expect(drawer.getByText("#309", { exact: true })).toBeVisible();
   await expect(drawer.getByText("Update broken links to point to working pages.")).toBeVisible();
   await expect(drawer.getByText("Long explanation of broken links.")).toBeHidden();
   await expect(drawer.getByText("Replace the broken link.")).toBeHidden();
@@ -373,7 +376,7 @@ test("activity paginates, filters the full history and reloads the selected page
   await filter.getByRole("textbox").press("Enter");
   await page.keyboard.press("Escape");
   await expect(table.locator("tbody tr")).toHaveCount(1);
-  await table.getByRole("link", { name: "Code 203 · Task 31" }).click();
+  await table.getByRole("link", { name: "#203 · Task 31" }).click();
   await expect(page.getByRole("heading", { name: "Task activity" })).toBeVisible();
   await expect(table.getByRole("columnheader")).toHaveText(["Time", "Activity", "Actor", "Details"]);
   await expect(page.getByRole("link", { name: "Task 31" })).toHaveAttribute("href", "/brand/mockreal/plan/item-31");
@@ -388,10 +391,10 @@ test("activity uses the permanent task code and keeps UUID links after deletion"
       task_exists: false, actor: "Owner", occurred_at: "2026-12-12T12:34:56Z", details: {} }], next_cursor: null,
   } }));
   await page.goto("/brand/mockreal/plan/activity");
-  const link = page.getByRole("link", { name: "Code 900 · Custom follow-up" });
+  const link = page.getByRole("link", { name: "#900 · Custom follow-up" });
   await expect(link).toHaveAttribute("href", "/brand/mockreal/plan/activity?item=deleted-uuid");
   await link.click();
-  await expect(page.getByText(/Code 900 · Custom follow-up · Deleted task/)).toBeVisible();
+  await expect(page.getByText(/#900 · Custom follow-up · Deleted task/)).toBeVisible();
 });
 
 test("submission catalogue search and the Place column filter can be combined", async ({ page }) => {
@@ -409,6 +412,8 @@ test("submission catalogue search and the Place column filter can be combined", 
       audiences: ["Editors", "Writers"], reddit: { count: 0, subreddits: [] } } });
   });
   await page.goto("/brand/mockreal/plan/listings");
+  await expect(page.getByPlaceholder("Search places…")).toBeHidden();
+  await page.getByText("Where to submit", { exact: true }).click();
   const rows = page.getByRole("table").locator("tbody tr");
   await expect(rows).toHaveText([/Publication Index/]);
   const search = page.getByPlaceholder("Search places…");
@@ -600,7 +605,7 @@ test("plan items show automatic verification and allow a manual result to be rec
 
   await chooseColumnOption(page, "Result mode", "Manual");
   await page.getByRole("button", { name: manual.title }).click();
-  await expect(drawer.getByText("900", { exact: true })).toBeVisible();
+  await expect(drawer.getByText("#900", { exact: true })).toBeVisible();
   await expect(drawer).not.toContainText("Keep the closing note.");
   await drawer.getByRole("button", { name: "Show more", exact: true }).click();
   await expect(drawer).toContainText("Keep the closing note.");
@@ -2712,7 +2717,7 @@ test("copy site findings and re-check one plan item from the drawer and full pag
   await page.goto("/brand/mockreal/plan?item=gaps");
   const drawer = page.getByRole("dialog");
   const panel = drawer.getByRole("region", { name: "Website coverage" });
-  await expect(drawer.getByText("203", { exact: true })).toBeVisible();
+  await expect(drawer.getByText("#203", { exact: true })).toBeVisible();
   await expect(panel.getByText("1/2 found")).toBeVisible();
   await expect(panel.getByText(/Publish missing pages/)).toBeVisible();
   await expect(panel.getByText(/Last audit/)).toBeVisible();
@@ -2773,4 +2778,46 @@ test("a viewer can copy site findings but cannot re-check or change the task", a
   await expect(page.getByRole("button", { name: "Copy site findings" })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "Pricing is clear." })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Re-check", exact: true })).toHaveCount(0);
+});
+
+test("email signup shows a compact task with optional evidence and a searchable #207 code", async ({ page }) => {
+  await mockApp(page);
+  const task = {
+    id: "signup", code: 207, key: "business:email_capture", title: "Add an email signup form",
+    category: "conversion", section: "business", cadence: "once", status: "todo", impact: 60,
+    summary: "Offer a guide, checklist or newsletter in return for an email address.",
+    original_title: "Add a way to capture emails from visitors who are not ready to buy",
+    why: "An email list lets you follow up later.", steps: ["Full signup instructions."],
+    quick_steps: ["Add an email field and signup button to your homepage.", "Sign up to test the welcome email."],
+    suggestions: { page: "https://seenmesh.com/" }, result_mode: "auto", verification_source: "Website audit",
+    auto_measurable: true, target_urls: [], target_keywords: [], evidence: [],
+  };
+  await page.route("**/api/brands/mockreal-id/plan", route => route.fulfill({ json: {
+    summary: {}, setup: [], fix: [], routine: [], members: [], business: [task],
+    result_schedules: { verification: { status: "enabled", task_type: "build_growth_plan", next_run_at: "2030-01-01T09:00:00Z" } },
+  } }));
+  await page.goto("/brand/mockreal/plan");
+  const filter = await openColumnFilter(page, "Code");
+  await filter.getByRole("textbox").fill("#207");
+  await filter.getByRole("textbox").press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("table").getByText("#207", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: task.title, exact: true }).click();
+  const drawer = page.getByRole("dialog");
+  await expect(drawer.getByText("#207", { exact: true })).toBeVisible();
+  await expect(drawer.getByText(task.summary)).toBeVisible();
+  await expect(drawer.getByRole("link", { name: task.suggestions.page })).toBeVisible();
+  await expect(drawer.getByText(/Next check/)).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Re-check" })).toBeVisible();
+  await expect(drawer.getByText(/Before-and-after tracking/)).toHaveCount(0);
+  await drawer.getByText("How to do it (2 steps)").click();
+  await expect(drawer.getByText(task.quick_steps[0])).toBeVisible();
+  await expect(drawer.getByText(task.quick_steps[1])).toBeVisible();
+  await expect(drawer.getByText(task.why)).toBeHidden();
+  await expect(drawer.getByText(task.steps[0])).toBeHidden();
+  await drawer.getByText("Background and evidence").click();
+  await expect(drawer.getByText(task.steps[0])).toBeVisible();
+  await drawer.getByRole("button", { name: "Expand", exact: true }).click();
+  await expect(page.getByText("#207", { exact: true })).toBeVisible();
+  await expect(page.getByText(task.why)).toBeHidden();
 });

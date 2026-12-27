@@ -111,8 +111,10 @@ def _out(i: PlanItem, people: dict[uuid.UUID, dict] | None = None, tracked_metri
     assignee = (people or {}).get(i.assignee_id) if i.assignee_id else None
     verifies = verification_source(i)
     measures = auto_measurable(i)
-    template = task_template(i.key)
+    template = task_template(i.key) if i.origin == "rule" else None
     title, why, steps, suggestions = i.title, i.why, i.steps, i.suggestions or {}
+    if template:
+        title = template.title
     if i.key == JOURNEY_KEY:
         # Older plans stored the long instructions and eight questions in the generated payload.
         title, why, steps = JOURNEY_TITLE, JOURNEY_SUMMARY, []
@@ -127,7 +129,9 @@ def _out(i: PlanItem, people: dict[uuid.UUID, dict] | None = None, tracked_metri
         "confidence": i.confidence, "score_breakdown": i.score_breakdown, "origin": i.origin, "auto_measurable": measures,
         "result_mode": "auto" if verifies or measures or tracked_metrics else "manual", "verification_source": verifies,
         "target_urls": i.target_urls, "target_keywords": i.target_keywords, "history": i.history, "affects": _affects(i.category),
-        "code": plan_code(i.key), "summary": template[1] if template and i.origin != "ai" else None,
+        "code": plan_code(i.key), "summary": template.summary if template else None,
+        "quick_steps": template.steps if template else None,
+        "original_title": i.title if template and i.title != title and i.key != JOURNEY_KEY else None,
         "developer": is_developer_item(i), "id": str(i.id), "seq": i.seq, "key": i.key, "section": i.section, "cadence": i.cadence, "category": i.category, "title": title, "why": why,
         "steps": steps, "suggestions": suggestions, "evidence": i.evidence, "impact": i.impact, "effort": i.effort, "priority": i.priority,
             "status": i.status, "completions": i.completions, "next_due_at": i.next_due_at, "last_done_at": i.last_done_at, "resolved_at": i.resolved_at,
