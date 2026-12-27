@@ -2884,6 +2884,7 @@ test("task status and Re-check sit immediately left of impact in the drawer and 
   const task = {
     id: "headers", code: 310, key: "fix:headers", title: "Add missing security headers", category: "website",
     section: "fix", cadence: "once", status: "in_progress", impact: 31, result_mode: "manual",
+    priority: 22, confidence: 0.8, score_breakdown: { effort_factor: 0.9 },
     summary: "Check which headers are absent before changing your site’s policy.",
     quick_steps: ["Review response headers on the affected pages.", "Test policy changes before enforcing them.", "Rerun the audit."],
     steps: ["Check `X-Frame-Options`."], suggestions: {}, evidence: [],
@@ -2901,9 +2902,10 @@ test("task status and Re-check sit immediately left of impact in the drawer and 
   const group = page.getByRole("group", { name: "Task status" });
   const check = group.getByRole("button", { name: "Re-check" });
   const overview = page.getByRole("region", { name: "Task overview" });
+  const impact = overview.getByRole("button", { name: "Impact score 31 out of 100" });
   const expectStatusBesideImpact = async () => {
     const status = (await group.boundingBox())!;
-    const score = (await overview.getByText("impact", { exact: true }).locator("..").boundingBox())!;
+    const score = (await impact.boundingBox())!;
     const gap = score.x - status.x - status.width;
     expect(gap).toBeGreaterThan(0);
     expect(gap).toBeLessThanOrEqual(16);
@@ -2912,6 +2914,15 @@ test("task status and Re-check sit immediately left of impact in the drawer and 
   };
   await expect(group.getByText("In progress")).toBeVisible();
   await expectStatusBesideImpact();
+  await expect(impact).toHaveText("31");
+  await expect(impact.locator("svg")).toHaveCount(0);
+  await expect(overview.getByText("impact", { exact: true })).toHaveCount(0);
+  await impact.hover();
+  const hint = page.getByRole("tooltip").filter({ hasText: "Impact score" });
+  await expect(hint).toContainText("Impact score · 31/100");
+  await expect(hint).toContainText("Priority 22");
+  await group.hover();
+  await expect(hint).toHaveCount(0);
   await expect(drawer.getByText("#310", { exact: true })).toHaveCSS("font-size", "12px");
   await expect(check).toBeVisible();
   await expect(drawer.getByText(task.quick_steps[0])).toBeVisible();
@@ -2929,6 +2940,12 @@ test("task status and Re-check sit immediately left of impact in the drawer and 
   await expect(page.getByRole("button", { name: "Re-check" })).toHaveCount(1);
   await expect(activity).toBeVisible();
   await expectStatusBesideImpact();
+  await check.focus();
+  await page.keyboard.press("Tab");
+  await expect(impact).toBeFocused();
+  await expect(hint).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(hint).toHaveCount(0);
   await page.setViewportSize({ width: 360, height: 780 });
   await expect(check).toBeInViewport();
   await expectStatusBesideImpact();

@@ -524,14 +524,14 @@ function ItemDetail({ item, pid, members, schedules, onDeleted, drawer = false }
         </div>
         <div className="task-status-impact ml-auto flex items-center gap-3">
           <TaskStatusBadge item={item} action={recheck.button} />
-          {hasImpactEstimate(item) && <div className="shrink-0 text-right">
-            <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground">impact
-              {item.score_breakdown?.effort_factor != null && <InfoHint hover label="How priority is calculated">
-                Priority {item.priority} = impact {Math.round(item.impact)} × confidence {fmtPct(item.confidence, 0)} × effort factor {item.score_breakdown.effort_factor}
-              </InfoHint>}
-            </div>
-            <div className="text-2xl font-semibold tabular-nums text-primary">{Math.round(item.impact)}</div>
-          </div>}
+          {hasImpactEstimate(item) && <InfoHint hover label={`Impact score ${Math.round(item.impact)} out of 100`}
+            icon={Math.round(item.impact)} tone="cursor-help rounded text-2xl font-semibold tabular-nums text-primary focus-visible:ring-2 focus-visible:ring-ring">
+            <span className="mb-1 block font-semibold text-foreground">Impact score · {Math.round(item.impact)}/100</span>
+            Higher scores mean a greater expected benefit for your business.
+            {item.score_breakdown?.effort_factor != null && <span className="mt-2 block">
+              Priority {item.priority} = impact {Math.round(item.impact)} × confidence {fmtPct(item.confidence, 0)} × effort factor {item.score_breakdown.effort_factor}
+            </span>}
+          </InfoHint>}
         </div>
         {recheck.feedback && <div className="w-full">{recheck.feedback}</div>}
       </section>

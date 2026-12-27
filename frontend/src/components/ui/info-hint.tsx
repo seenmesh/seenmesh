@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * A small info (ⓘ) icon that reveals an explanation when clicked. Closes on outside click or Escape.
- * `hover` additionally opens it on pointer-over (click still toggles, so touch devices keep working);
+ * `hover` additionally opens it on pointer-over or keyboard focus (click still toggles, so touch devices keep working);
  * `icon` and `tone` let a caller swap in a status glyph, e.g. a pass/fail marker on a test result.
  *
  * The panel is rendered into document.body with fixed positioning: hints live inside tables, and `Table`
@@ -57,7 +57,9 @@ export function InfoHint({ children, label = "More information", className, widt
     <span ref={ref} className={cn("relative inline-flex align-middle", className)}
       onPointerEnter={hover ? (event) => { if (event.pointerType === "mouse") setOpen(true); } : undefined}
       onPointerLeave={hover ? (event) => { if (event.pointerType === "mouse") setOpen(false); } : undefined}>
-      <button type="button" aria-label={label} aria-expanded={open} aria-describedby={open ? tooltipId : undefined} onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen((o) => !o); }}
+      <button type="button" aria-label={label} aria-expanded={open} aria-describedby={open ? tooltipId : undefined}
+        onFocus={hover ? event => { if (event.currentTarget.matches(":focus-visible")) setOpen(true); } : undefined}
+        onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen((o) => !o); }}
         className={cn(tone ?? "text-muted-foreground hover:text-foreground focus-visible:text-foreground", "focus-visible:outline-none", open && !tone && "text-foreground")}>
         {icon ?? <Info className="h-3.5 w-3.5" />}
       </button>
