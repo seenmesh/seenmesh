@@ -55,7 +55,9 @@ def page(request, template, *, environment=templates, **context):
         action = turnstile.AUTH_ACTION if context.get("google_link") else turnstile.VERIFY_ACTION
         context["turnstile"] = turnstile.public_config(action)
     entry_key = "src/login.tsx" if template == "auth.html" else "index.html"
+    nonce = secrets.token_urlsafe(24)
     html = environment.get_template(template).render(
+        script_nonce=nonce,
         **context,
         csrf=csrf(token),
         google_enabled=settings.google_login_enabled,
@@ -63,6 +65,13 @@ def page(request, template, *, environment=templates, **context):
         assets=build_assets(entry_key, MANIFEST),
     )
     response = HTMLResponse(html)
+    # Only the trusted bootstrap scripts may run inline. Pages are private and never cached.
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; "
+        "img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; "
+        f"script-src 'self' 'nonce-{nonce}' https://challenges.cloudflare.com https://static.cloudflareinsights.com; "
+        "frame-src 'self' https://challenges.cloudflare.com"
+    )
     if not browser_token(request):
         cookie(response, BROWSER, token, BROWSER_SESSION_SECONDS)
     return response

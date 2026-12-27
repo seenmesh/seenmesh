@@ -38,6 +38,8 @@ docker compose up -d --build
 
 Open **[localhost:8888](http://localhost:8888)** and sign in. After your first successful sign-in, remove the two `BOOTSTRAP_ADMIN_*` entries from `.env` and run `docker compose up -d` again. Keep the database password and `APP_SECRET_KEY` safe for upgrades and restores.
 
+For public access, use a dedicated HTTPS hostname behind a TLS reverse proxy. Caddy sends one year of HSTS with `includeSubDomains`. Check that all hosts below that hostname support HTTPS before going live.
+
 ## Run your first visibility check
 
 1. Add a provider key such as `OPENAI_API_KEY`, `GEMINI_API_KEY` or `PERPLEXITY_API_KEY` to `.env` and run `docker compose up -d`. Provider requests may incur charges.

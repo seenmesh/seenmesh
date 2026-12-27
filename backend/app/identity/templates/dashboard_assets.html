@@ -1,13 +1,12 @@
 {% if assets %}
-  {% for path in assets.styles %}<link rel="stylesheet" crossorigin href="/{{ path }}" data-dashboard-style="pending"
-    onload="this.dataset.dashboardStyle = 'loaded'" onerror="this.dataset.dashboardStyle = 'failed'">
+  {% for path in assets.styles %}<link rel="stylesheet" crossorigin href="/{{ path }}" data-dashboard-style="pending">
   {% endfor %}
   {% for path in assets.modules %}<link rel="modulepreload" crossorigin href="/{{ path }}">
   {% endfor %}
 {% else %}
   <link rel="preload" href="/assets/manifest.json" as="fetch" crossorigin>
 {% endif %}
-<script type="module">
+<script type="module" nonce="{{ script_nonce }}">
   try {
     {% if assets %}
     for (const link of document.querySelectorAll('link[data-dashboard-style]')) {

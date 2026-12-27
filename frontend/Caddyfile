@@ -4,9 +4,29 @@
 	auto_https off
 }
 
+(security_headers) {
+	header ?X-Content-Type-Options nosniff
+	header ?Referrer-Policy strict-origin-when-cross-origin
+	header ?X-Frame-Options DENY
+	header ?Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	header ?Permissions-Policy "geolocation=(), camera=(), microphone=()"
+	header -Server
+	# Cloudflare uses this per-response nonce for its injected challenge script.
+	header ?Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'nonce-{http.request.uuid}' https://challenges.cloudflare.com https://static.cloudflareinsights.com; frame-src 'self' https://challenges.cloudflare.com; frame-ancestors 'none'"
+}
+
 :8888 {
 	encode zstd gzip
 	root * /srv
+	import security_headers
+	# Only FastAPI's Swagger page needs its pinned inline bootstrap and CDN assets.
+	header /api/docs Cache-Control no-store
+	header /api/docs Content-Security-Policy "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; img-src 'self' data: https://fastapi.tiangolo.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/; script-src 'nonce-{http.request.uuid}' 'sha256-eV3QMumkWxytVHa/LDvu+mnW+PcSAEI4SfFu0iIlbDc=' https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/"
+	handle_errors {
+		import security_headers
+		header Cache-Control no-store
+		respond "{err.status_code} {err.status_text}" {err.status_code}
+	}
 
 	# Cloud and core can share Google's registered URI. The cloud validates its
 	# own session-bound state and redeems the code using its PKCE verifier.
@@ -53,16 +73,9 @@
 		route {
 			try_files {path} /index.html
 			@index path / /index.html
-			header @index Cache-Control "no-cache"
+			header @index Cache-Control "no-store"
 			file_server
 		}
-	}
-
-	header {
-		X-Content-Type-Options nosniff
-		X-Frame-Options DENY
-		Referrer-Policy strict-origin-when-cross-origin
-		-Server
 	}
 
 	log {

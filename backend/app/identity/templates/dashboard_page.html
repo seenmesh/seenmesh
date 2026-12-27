@@ -11,7 +11,15 @@
     .dashboard-js #dashboard-start { display: grid; min-height: 100vh; place-content: center; font: 14px system-ui, sans-serif; }
     .dashboard-js body > #cloud-page { display: none; }
   </style>
-  <script>
+  <script nonce="{{ script_nonce }}">
+    // Capture stylesheet results before the deferred module starts, including cache hits.
+    for (const event of ['load', 'error']) {
+      document.addEventListener(event, ({target}) => {
+        if (target instanceof HTMLLinkElement && target.dataset.dashboardStyle === 'pending') {
+          target.dataset.dashboardStyle = event === 'load' ? 'loaded' : 'failed';
+        }
+      }, true);
+    }
     (() => {
       // Match the core app store's per-account theme on the first paint.
       const key = {{ ('seenmesh-app/dashboard/accounts/' ~ account.id if account is defined else 'seenmesh-app') | tojson }};
