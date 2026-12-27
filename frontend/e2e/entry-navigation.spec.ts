@@ -2848,7 +2848,15 @@ test("Growth Plan renders Markdown without linking URLs or page names inside com
   const details = drawer.locator("details details").filter({ hasText: "Background and evidence" });
   await expect(details.locator("strong")).toHaveText(["missing headers", "All pages"]);
   await expect(details.locator("em")).toHaveText("one");
-  await expect(details.locator("code").first()).toHaveText(command);
+  const inline = details.locator("code").first();
+  await expect(inline).toHaveText(command);
+  await expect(inline).toHaveCSS("box-decoration-break", "clone");
+  await expect(inline).toHaveCSS("border-top-style", "solid");
+  await expect(inline).toHaveCSS("border-top-width", "1px");
+  await expect(details.locator("pre code")).toHaveCSS("border-top-width", "0px");
+  const light = await inline.evaluate(el => getComputedStyle(el).backgroundColor);
+  await page.evaluate(() => document.documentElement.classList.add("dark"));
+  await expect(inline).not.toHaveCSS("background-color", light);
   await expect(details.locator("pre code")).toHaveText("add_header X-Frame-Options SAMEORIGIN;");
   await expect(details.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/brand/mockreal/settings");
   await expect(details.getByRole("link", { name: "the guide" })).toHaveAttribute("href", "https://example.org/guide");

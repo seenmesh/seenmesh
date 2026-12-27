@@ -74,7 +74,14 @@ html:has(.app-shell) { overflow: clip; overscroll-behavior: none; }
 .markdown-text a { @apply text-primary; }
 .markdown-text blockquote { @apply border-l-2 pl-3 text-muted-foreground; }
 .markdown-text pre { @apply overflow-x-auto rounded-md bg-muted p-3 text-xs; }
-.markdown-text :not(pre) > code { @apply rounded bg-muted px-1 py-0.5 text-xs; }
+.markdown-text :not(pre) > code {
+  @apply box-decoration-clone rounded border border-violet-200 bg-violet-50 px-1 py-px font-mono text-xs font-medium text-violet-900;
+  white-space: break-spaces;
+  line-height: inherit;
+}
+.dark .markdown-text :not(pre) > code {
+  @apply border-violet-400/30 bg-violet-400/10 text-violet-200;
+}
 .markdown-text table { @apply w-full border-collapse text-left; }
 .markdown-text :is(th, td) { @apply border px-2 py-1 align-top; }
 .markdown-text th { @apply bg-muted font-semibold; }
