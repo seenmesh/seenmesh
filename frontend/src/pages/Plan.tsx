@@ -168,7 +168,7 @@ function CodeFixesRedirect() {
 
 /** The code identifies the task type. Links and row selection use the UUID. */
 function TaskCode({ n }: { n: number | null }) {
-  return <span title={n != null ? `Task code #${n}` : undefined} className="flex h-7 min-w-[1.75rem] shrink-0 items-center justify-center rounded-md bg-muted px-1.5 text-sm font-semibold tabular-nums text-muted-foreground">{n != null ? `#${n}` : "—"}</span>;
+  return <span title={n != null ? `Task code #${n}` : undefined} className="flex h-7 min-w-[1.75rem] shrink-0 items-center justify-center rounded-md bg-muted px-1.5 text-xs font-medium tabular-nums text-muted-foreground">{n != null ? `#${n}` : "—"}</span>;
 }
 
 

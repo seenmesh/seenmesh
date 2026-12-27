@@ -2850,6 +2850,12 @@ test("Growth Plan renders Markdown without linking URLs or page names inside com
   await expect(details.locator("em")).toHaveText("one");
   const inline = details.locator("code").first();
   await expect(inline).toHaveText(command);
+  for (const code of [drawer.locator("code").first(), inline]) {
+    const ratio = await code.evaluate(el =>
+      parseFloat(getComputedStyle(el).fontSize) / parseFloat(getComputedStyle(el.parentElement!).fontSize));
+    expect(ratio).toBeLessThan(1);
+    expect(ratio).toBeGreaterThan(0.8);
+  }
   await expect(inline).toHaveCSS("box-decoration-break", "clone");
   await expect(inline).toHaveCSS("border-top-style", "solid");
   await expect(inline).toHaveCSS("border-top-width", "1px");
@@ -2891,6 +2897,7 @@ test("task status and Re-check stay together in the flat drawer and full page", 
   const group = page.getByRole("group", { name: "Task status" });
   const check = group.getByRole("button", { name: "Re-check" });
   await expect(group.getByText("In progress")).toBeVisible();
+  await expect(drawer.getByText("#310", { exact: true })).toHaveCSS("font-size", "12px");
   await expect(check).toBeVisible();
   await expect(drawer.getByText(task.quick_steps[0])).toBeVisible();
   await expect(drawer.getByText("Manual review")).toHaveCount(0);

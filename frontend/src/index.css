@@ -83,7 +83,8 @@ html:has(.app-shell) { overflow: clip; overscroll-behavior: none; }
 .markdown-text blockquote { @apply border-l-2 pl-3 text-muted-foreground; }
 .markdown-text pre { @apply overflow-x-auto rounded-md bg-muted p-3 text-xs; }
 .markdown-text :not(pre) > code {
-  @apply box-decoration-clone rounded border border-violet-200 bg-violet-50 px-1 py-px font-mono text-xs font-medium text-violet-900;
+  @apply box-decoration-clone rounded border border-violet-200 bg-violet-50 px-1 py-px font-mono font-normal text-violet-900;
+  font-size: min(0.92em, 0.75rem);
   white-space: break-spaces;
   line-height: inherit;
 }
