@@ -30,6 +30,11 @@ For example, five active prompts sampled once on three sources produce 15 checks
 
 Review individual responses in **Answers** and cited pages in **Influencing sources**. **Visibility** shows four-week trends. Compare similar prompts, locales and sources over time. See the [measurement methodology](METHODOLOGY.md) for details.
 
+- **Influencing sources** gives every cited site a type: your site, competitors, news and media, blogs and guides, reviews and directories, community, reference or other sites. Select a type to filter the table. Types come from site lists and URL patterns, so add a rival under **Competitors** to move it out of the other groups.
+- **Searches AI ran before answering**, on the same page, lists the web searches an assistant made for your prompts in the latest run. Pages that rank for those searches are the ones it reads and cites. Use **Track keyword** to add one to your keywords. Only OpenAI web search and Gemini Google Search report their searches. Google AI Overview, AI Mode, the Gemini app and Copilot do not.
+- **Brand perception** shows how answers describe you and each competitor: the sentiment, what each company is credited for and the objections raised. Select **Analyse answers** to have the writing model read the latest run. It uses one model call for every four answers and reads each answer once. You can also schedule it from **Run jobs**.
+- **Prompts** marks each prompt as branded or non-branded and estimates demand from 1 to 5. Demand uses the monthly searches of the closest keyword among your tracked and ranked keywords. It is search demand, not a count of AI conversations, and a prompt with no close keyword has no score. **Visibility** reports the mention rate for branded and non-branded prompts separately.
+
 ## Run and schedule jobs
 
 Open **Run jobs**. Checkboxes select jobs to run now. Clicking a frequency edits the schedule independently. Owners and administrators can set schedules for a brand or individual website.

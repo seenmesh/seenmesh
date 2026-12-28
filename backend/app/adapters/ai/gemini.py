@@ -10,7 +10,7 @@ import httpx
 from app.adapters.key_rotation import key_rotation
 
 from app.adapters.ai.streaming import sse_data
-from app.adapters.ai.common import AIAnswer, ChatTurn, Citation, ToolCall, dedupe_citations, domain_of, visibility_search
+from app.adapters.ai.common import AIAnswer, ChatTurn, Citation, ToolCall, dedupe_citations, domain_of, search_queries_of, visibility_search
 from app.adapters.base import Capabilities, CollectResult, ConfigField, CredentialField, HealthResult, ProviderAdapter, ProviderError, UsageEstimate
 
 BASE = "https://generativelanguage.googleapis.com/v1beta"
@@ -92,7 +92,8 @@ class GeminiAdapter(ProviderAdapter):
         return AIAnswer(text=text.strip(), model=result.meta["model"], model_version=raw.get("modelVersion"),
                         grounded=grounded, grounding_type="web_search" if grounded else "none",
                         citations=dedupe_citations(citations), usage=raw.get("usageMetadata") or {},
-                        latency_ms=result.meta["latency_ms"], request_config=result.meta["request"], raw=raw)
+                        latency_ms=result.meta["latency_ms"], request_config=result.meta["request"], raw=raw,
+                        search_queries=search_queries_of(self.key, raw))
 
     # ------------------------------------------------------------ tool calling (analysis)
     def _chat_body(self, messages, tools):

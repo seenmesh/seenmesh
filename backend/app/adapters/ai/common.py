@@ -61,6 +61,7 @@ class AIAnswer:
     latency_ms: int
     request_config: dict[str, Any] = field(default_factory=dict)
     raw: Any = None
+    search_queries: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -77,6 +78,30 @@ class ChatTurn:
     tool_calls: list[ToolCall]
     usage: dict[str, Any]
     raw_message: Any  # provider-specific assistant message to append to history
+
+
+def search_queries_of(provider_key: str, raw: Any) -> list[str]:
+    """The web searches a model ran before answering, as the provider reports them.
+
+    Only OpenAI web search and Gemini Google Search expose these. Scraped surfaces return the finished answer.
+    """
+    found: list[Any] = []
+    if not isinstance(raw, dict):
+        return []
+    if provider_key == "openai":
+        for item in raw.get("output") or []:
+            action = item.get("action") if isinstance(item, dict) and item.get("type") == "web_search_call" else None
+            if isinstance(action, dict):
+                found.extend(action.get("queries") or [action.get("query")])
+    elif provider_key == "gemini":
+        candidate = (raw.get("candidates") or [{}])[0]
+        found.extend((candidate.get("groundingMetadata") or {}).get("webSearchQueries") or [])
+    out: list[str] = []
+    for query in found:
+        text = re.sub(r"\s+", " ", query).strip()[:300] if isinstance(query, str) else ""
+        if text and text.lower() not in {q.lower() for q in out}:
+            out.append(text)
+    return out[:20]
 
 
 def domain_of(url: str) -> str:

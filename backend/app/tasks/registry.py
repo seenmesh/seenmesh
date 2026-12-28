@@ -56,6 +56,7 @@ def load_all() -> None:
     import app.tasks.competitor_suggest  # noqa: F401
     import app.tasks.crawl  # noqa: F401
     import app.tasks.geo  # noqa: F401
+    import app.tasks.perception  # noqa: F401
     import app.tasks.gsc  # noqa: F401
     import app.tasks.performance  # noqa: F401
     import app.tasks.ai_analysis  # noqa: F401

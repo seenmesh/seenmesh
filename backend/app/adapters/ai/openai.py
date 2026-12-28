@@ -11,7 +11,7 @@ import httpx
 from app.adapters.key_rotation import key_rotation
 
 from app.adapters.ai.streaming import sse_data, stream_openai_chat
-from app.adapters.ai.common import AIAnswer, ChatTurn, Citation, ToolCall, dedupe_citations, domain_of, visibility_search
+from app.adapters.ai.common import AIAnswer, ChatTurn, Citation, ToolCall, dedupe_citations, domain_of, search_queries_of, visibility_search
 from app.adapters.base import Capabilities, CollectResult, ConfigField, CredentialField, HealthResult, ProviderAdapter, ProviderError, UsageEstimate
 
 
@@ -95,7 +95,8 @@ class OpenAIAdapter(ProviderAdapter):
         return AIAnswer(text="\n".join(text_parts).strip(), model=raw.get("model") or req.get("model"),
                         model_version=raw.get("model"), grounded=used_search,
                         grounding_type="web_search" if used_search else "none", citations=dedupe_citations(citations),
-                        usage=raw.get("usage") or {}, latency_ms=result.meta["latency_ms"], request_config=req, raw=raw)
+                        usage=raw.get("usage") or {}, latency_ms=result.meta["latency_ms"], request_config=req, raw=raw,
+                        search_queries=search_queries_of(self.key, raw))
 
     # ------------------------------------------------------------ tool calling (analysis)
     def _responses_chat_body(self, messages, tools, model):

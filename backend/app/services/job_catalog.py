@@ -47,6 +47,7 @@ def build_catalog(db: Session, brand: Brand) -> list[dict[str, Any]]:
         ("snapshot_scorecard", "Scorecard snapshot", FREE, "brand", True),
         ("run_ai_visibility", "AI visibility sampling (LLM tokens)", PAID, "brand",
          any(c.visibility_models != [] for c in list_connections_for(db, brand.id, "ai")) and active_prompts > 0),
+        ("analyze_ai_answers", "AI answer sentiment and perception (AI tokens)", PAID, "brand", active_prompts > 0),
         # Free when Search Console or a crawl can answer it, but it falls back to an AI read of the site, so it is
         # filed as paid: the dialog defaults it off and the user decides.
         ("suggest_keywords", "Suggest keywords from your website (may use AI tokens)", PAID, "brand", bool(domains)),

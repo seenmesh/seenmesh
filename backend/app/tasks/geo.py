@@ -154,6 +154,7 @@ def run_ai_visibility(ctx: TaskContext) -> dict[str, Any]:
             obs.answer_text = answer.text
             obs.citations = [{"url": ci.url, "domain": ci.domain, "title": ci.title} for ci in answer.citations]
             obs.own_domain_cited = any(ci.domain in own_domains for ci in answer.citations)
+            obs.search_queries = list(answer.search_queries)
             obs.usage = answer.usage
             obs.latency_ms = answer.latency_ms
             obs.answer_hash = hashlib.sha256(answer.text.encode()).hexdigest()

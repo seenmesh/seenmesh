@@ -3449,3 +3449,154 @@ test("an invitation link lets a new person set a password and join, and asks an 
   expect(accepted).toEqual([{ full_name: "New Person", password: "a-long-password", password_confirmation: "a-long-password" }]);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("seenmesh-app")!).state.accountId)).toBe("acct");
 });
+
+test("influencing sources show each site's type and share, and the searches AI ran with a keyword action", async ({ page }) => {
+  await mockApp(page);
+  const base = "**/api/brands/mockreal-id";
+  await page.route(base + "/geo/citations", route => route.fulfill({ json: {
+    run_id: "latest", total_answers: 4, total_citations: 8,
+    types: [{ type: "own", label: "Your site", citations: 2, domains: 1, share: .25 }, { type: "competitor", label: "Competitors", citations: 4, domains: 1, share: .5 },
+      { type: "community", label: "Community", citations: 2, domains: 1, share: .25 }],
+    methodology: { how: "Each cited site gets one type." },
+    domains: [
+      { domain: "rival.example", citations: 4, answers: 3, providers: ["openai"], sample_urls: ["https://rival.example/pricing"], type: "competitor", type_label: "Competitors", share: .5 },
+      { domain: "mockreal.com", citations: 2, answers: 2, providers: ["openai"], sample_urls: ["https://mockreal.com/guide"], type: "own", type_label: "Your site", share: .25 },
+      { domain: "reddit.com", citations: 2, answers: 1, providers: ["gemini"], sample_urls: ["https://reddit.com/r/interviews/1"], type: "community", type_label: "Community", share: .25 }],
+  } }));
+  let tracked = false;
+  const posted: unknown[] = [];
+  await page.route(base + "/geo/fanouts", route => route.fulfill({ json: {
+    run_id: "latest", answers: 4, answers_with_searches: 2, reporting_answers: 2,
+    methodology: { what: "An assistant turns your prompt into searches.", coverage: "Only OpenAI web search and Gemini Google Search report the searches they ran." },
+    queries: [
+      { query: "best mock interview tools", answers: 2, providers: ["openai"], tracked, brand_mentioned: 1, own_domain_cited: 0, prompt_count: 3,
+        prompts: [{ id: "p1", text: "How can I practice interviews?" }, { id: "p2", text: "Which interview tool is best?" }] },
+      { query: "mock interview practice", answers: 1, providers: ["gemini"], tracked: true, brand_mentioned: 1, own_domain_cited: 1, prompt_count: 1,
+        prompts: [{ id: "p1", text: "How can I practice interviews?" }] }],
+  } }));
+  await page.route(base + "/keywords", async route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    posted.push(route.request().postDataJSON());
+    tracked = true;
+    await route.fulfill({ status: 201, json: [] });
+  });
+  await page.goto("/brand/mockreal/geo/influencing-sources");
+  const types = page.getByRole("group", { name: "Citations by source type" });
+  await expect(types.getByRole("button", { name: /Competitors 50%.*4 citations · 1 site/ })).toBeVisible();
+  const table = page.getByRole("table").first();
+  await expect(table.getByRole("row", { name: /rival\.example.*Competitors.*4.*50%/ })).toBeVisible();
+  await expect(table.getByRole("row")).toHaveCount(4);
+  await types.getByRole("button", { name: /Community/ }).click();
+  await expect(table.getByRole("row")).toHaveCount(2);
+  await expect(table.getByRole("row", { name: /reddit\.com/ })).toBeVisible();
+  await types.getByRole("button", { name: /Community/ }).click();
+  await expect(table.getByRole("row")).toHaveCount(4);
+
+  await expect(page.getByRole("heading", { name: "Searches AI ran before answering" })).toBeVisible();
+  await expect(page.getByText("2 of 4 answers in the latest run reported their searches.")).toBeVisible();
+  const searches = page.getByRole("table").nth(1);
+  const first = searches.getByRole("row", { name: /best mock interview tools/ });
+  await expect(first).toContainText("1/2");
+  await expect(first).toContainText("and 1 more");
+  await expect(searches.getByRole("row", { name: /mock interview practice/ }).getByText("Tracked", { exact: true })).toBeVisible();
+  await first.getByRole("button", { name: "Track “best mock interview tools” as a keyword" }).click();
+  await expect(first.getByText("Tracked", { exact: true })).toBeVisible();
+  expect(posted).toEqual([[{ text: "best mock interview tools" }]]);
+});
+
+test("searches explain which sources report them when the latest run has none", async ({ page }) => {
+  await mockApp(page);
+  await page.route("**/api/brands/mockreal-id/geo/citations", route => route.fulfill({ json: {
+    run_id: "latest", total_answers: 1, total_citations: 1, types: [],
+    domains: [{ domain: "reddit.com", citations: 1, answers: 1, providers: ["serpapi_ai"], sample_urls: [] }] } }));
+  await page.route("**/api/brands/mockreal-id/geo/fanouts", route => route.fulfill({ json: {
+    run_id: "latest", answers: 1, answers_with_searches: 0, reporting_answers: 0, queries: [],
+    methodology: { what: "x", coverage: "Only OpenAI web search and Gemini Google Search report the searches they ran." } } }));
+  await page.goto("/brand/mockreal/geo/influencing-sources");
+  await expect(page.getByText("No source in the latest run reports its searches. Only OpenAI web search and Gemini Google Search report the searches they ran.")).toBeVisible();
+  await expect(page.getByRole("table")).toHaveCount(1);
+});
+
+test("brand perception compares companies and starts the analysis only when asked", async ({ page }) => {
+  await mockApp(page);
+  const perception = {
+    days: 28, analysed_answers: 0, pending_answers: 12, model_ready: false, entities: [] as unknown[],
+    methodology: { how: "The writing model reads each sampled answer once." },
+  };
+  const requested: string[] = [];
+  let started = 0;
+  await page.route("**/api/brands/mockreal-id/geo/perception?**", route => { requested.push(route.request().url()); return route.fulfill({ json: perception }); });
+  await page.route("**/api/brands/mockreal-id/geo/perception/analyze", route => { started += 1; return route.fulfill({ status: 202, json: { id: "job", status: "queued" } }); });
+  await page.goto("/brand/mockreal/geo/perception");
+  await expect(page.getByRole("heading", { name: "Brand perception" })).toBeVisible();
+  await expect(page.getByText("No answers analysed yet")).toBeVisible();
+  await expect(page.getByText("0 answers analysed in the last 28 days. 12 in the latest run are waiting.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Analyse 12 answers" })).toBeDisabled();
+  await expect(page.getByRole("note")).toHaveText("Ask your administrator to select a model that supports writing before analysing answers.");
+  perception.model_ready = true;
+  await page.reload();
+  await expect(page.getByRole("note")).toHaveCount(0);
+  expect(started).toBe(0);
+  await page.getByRole("button", { name: "Analyse 12 answers" }).click();
+  await expect(page.getByRole("status")).toContainText("Analysis started.");
+  await expect(page.getByRole("button", { name: "Analyse 12 answers" })).toBeDisabled();
+  expect(started).toBe(1);
+
+  Object.assign(perception, { analysed_answers: 12, pending_answers: 0, entities: [
+    { name: "MockReal", type: "brand", answers: 10, positive: 7, neutral: 2, negative: 1,
+      attributes: [{ label: "realistic practice", count: 6 }], objections: [{ label: "limited free plan", count: 3, snippet: "The free plan is limited.", observation_id: "a" }] },
+    { name: "TestCo", type: "competitor", answers: 4, positive: 1, neutral: 1, negative: 2, attributes: [], objections: [] }] });
+  await page.getByLabel("Period").selectOption("90");
+  await expect.poll(() => requested.some(url => url.endsWith("days=90"))).toBe(true);
+  const own = page.getByRole("row", { name: /MockReal/ });
+  await expect(own).toContainText("You");
+  await expect(own).toContainText("70% positive");
+  await expect(own).toContainText("7 positive · 2 neutral · 1 negative");
+  await expect(own).toContainText("realistic practice · 6");
+  await expect(own).toContainText("limited free plan · 3");
+  const rival = page.getByRole("row", { name: /TestCo/ });
+  await expect(rival).toContainText("25% positive");
+  await expect(rival).toContainText("Nothing specific");
+  await expect(rival).toContainText("None raised");
+  await expect(page.getByRole("button", { name: /Analyse/ })).toHaveCount(0);
+});
+
+test("a viewer sees brand perception without the analyse action or the model notice", async ({ page }) => {
+  await mockApp(page, { viewer: true });
+  const perception = { days: 28, analysed_answers: 0, pending_answers: 3, model_ready: false, entities: [], methodology: {} };
+  await page.route("**/api/brands/mockreal-id/geo/perception?**", route => route.fulfill({ json: perception }));
+  await page.goto("/brand/mockreal/geo/perception");
+  await expect(page.getByText("No answers analysed yet")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Analyse/ })).toHaveCount(0);
+  await expect(page.getByRole("note")).toHaveCount(0);
+});
+
+test("prompts show branded and demand, and visibility reports branded and non-branded prompts apart", async ({ page }) => {
+  await mockApp(page);
+  const prompt = { intent: "informational", topic: null, language: "en", country: "US", is_active: true, samples_per_run: 1, tags: [], created_at: admin.created_at };
+  await page.route("**/api/brands/mockreal-id/geo/prompts", route => route.request().method() === "GET" ? route.fulfill({ json: [
+    { ...prompt, id: "open", text: "Which interview tool is best?", branded: false, demand: { score: 4, volume: 1300, keyword: "ai interviewer" } },
+    { ...prompt, id: "named", text: "Is MockReal worth it?", branded: true, demand: null },
+  ] }) : route.fallback());
+  await page.goto("/brand/mockreal/geo/prompts");
+  const open = page.getByRole("row", { name: /Which interview tool is best/ });
+  await expect(open).toContainText("Non-branded");
+  await expect(open.getByLabel("Demand 4 of 5")).toHaveAttribute("data-tooltip", "Closest keyword: “ai interviewer” · 1,300 searches a month");
+  const named = page.getByRole("row", { name: /Is MockReal worth it/ });
+  await expect(named.getByText("Branded", { exact: true })).toBeVisible();
+  await expect(named.getByLabel(/Demand \d of 5/)).toHaveCount(0);
+
+  const row = { provider: "openai", models: ["m"], samples: 2, grounded_samples: 2, answer_shown: 2, brand_mention_rate_when_shown: null, brand_avg_position: null,
+    own_domain_cited_rate: 0, competitors: {}, top_cited_domains: [], citation_examples: {}, observation_ids: [], intent: "informational", topic: null };
+  await page.route("**/api/brands/mockreal-id/geo/visibility", route => route.fulfill({ json: {
+    summary: { run_id: "latest", samples: 4, prompts: 2, providers: ["openai"], observed_at: admin.created_at, brand_mention_rate: .5, competitors: {},
+      branded: { prompts: 1, samples: 2, brand_mention_rate: 1 }, non_branded: { prompts: 1, samples: 2, brand_mention_rate: 0 } },
+    previous: null, methodology: { branded: "A prompt is branded when it names your brand." },
+    by_prompt: [{ ...row, prompt_id: "open", prompt: "Which interview tool is best?", branded: false, brand_mention_rate: 0 },
+      { ...row, prompt_id: "named", prompt: "Is MockReal worth it?", branded: true, brand_mention_rate: 1 }],
+  } }));
+  await page.goto("/brand/mockreal/geo/visibility");
+  await expect(page.getByRole("note")).toContainText("your brand is named in 0% of answers to 1 non-branded prompt and 100% of answers to 1 branded prompt.");
+  await expect(page.getByRole("row", { name: /Is MockReal worth it/ })).toContainText("informational · branded");
+  await expect(page.getByRole("row", { name: /Which interview tool is best/ })).not.toContainText("branded");
+});

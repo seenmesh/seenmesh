@@ -89,9 +89,15 @@ def check_schedule(db, brand_id, task, params, interval, *, editing_id=None, sav
 JOB_PARAMS = {
     "sync_search_console": {"days"},
     "run_ai_visibility": {"prompt_ids", "provider_keys", "samples"},
+    "analyze_ai_answers": {"limit"},
     "generate_content": {"kind", "topic", "channel", "plan_item_id", "notes", "provider_key", "created_by",
                          "source_text", "target_url"},
 }
+
+
+# Jobs that cannot start without at least one model call left.
+AI_CALL_OPERATIONS = {"generate_content": "content:draft", "ai_analysis": "ai_analysis",
+                      "analyze_ai_answers": "answer_perception"}
 
 
 def check_job(db, brand_id, task, params, *, dispatch=False):
@@ -115,9 +121,8 @@ def check_job(db, brand_id, task, params, *, dispatch=False):
         check_capacity(db, policy, "checks", max(1, estimated_checks(db, brand_id, params)))
     if task == "crawl_domain":
         check_capacity(db, policy, "crawl_urls", 1, operation="crawl")
-    if task in ("generate_content", "ai_analysis"):
-        operation = "content:draft" if task == "generate_content" else "ai_analysis"
-        check_capacity(db, policy, "ai_calls", 1, operation=operation)
+    if task in AI_CALL_OPERATIONS:
+        check_capacity(db, policy, "ai_calls", 1, operation=AI_CALL_OPERATIONS[task])
     if "credits" in policy.limits and task in {
         "watch_competitor_pages", "measure_performance", "sync_backlinks", "sync_keyword_metrics",
         "sync_ranked_keywords", "sync_rankings", "sync_keyword_seasonality", "discover_keywords",

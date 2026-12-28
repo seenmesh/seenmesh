@@ -24,11 +24,13 @@ import { delta, fmtInt, fmtPct } from "@/lib/utils";
 import { fmtRelative } from "@/lib/time";
 import { TimeAgo } from "@/components/ui/time";
 import { CsvExportButton, type CsvColumn } from "@/components/ui/csv-export";
+import { DemandCell, FanoutsCard, PerceptionTab, SourceTypes, type SourceType } from "@/components/geo/Insights";
 
-interface PromptRow { prompt_id: string; prompt: string; intent: string | null; topic: string | null; provider: string; samples: number; grounded_samples: number; answer_shown: number; brand_mention_rate: number; brand_mention_rate_when_shown: number | null; brand_avg_position: number | null; own_domain_cited_rate: number; competitors: Record<string, { rate: number; avg_position: number | null }>; top_cited_domains: [string, number][]; models: string[] }
-interface Summary { run_id: string | null; observed_at: string | null; samples: number; prompts?: number; providers: string[]; brand_mention_rate: number | null; answer_shown_rate?: number | null; own_domain_cited_rate: number | null; competitors: Record<string, number> }
+interface PromptRow { branded?: boolean; prompt_id: string; prompt: string; intent: string | null; topic: string | null; provider: string; samples: number; grounded_samples: number; answer_shown: number; brand_mention_rate: number; brand_mention_rate_when_shown: number | null; brand_avg_position: number | null; own_domain_cited_rate: number; competitors: Record<string, { rate: number; avg_position: number | null }>; top_cited_domains: [string, number][]; models: string[] }
+interface Split { prompts: number; samples: number; brand_mention_rate: number | null }
+interface Summary { branded?: Split; non_branded?: Split; run_id: string | null; observed_at: string | null; samples: number; prompts?: number; providers: string[]; brand_mention_rate: number | null; answer_shown_rate?: number | null; own_domain_cited_rate: number | null; competitors: Record<string, number> }
 interface Visibility { trend?: VisibilityTrend; summary: Summary; previous: Summary | null; by_prompt: PromptRow[]; methodology: Record<string, string> }
-interface Observation { id: string; prompt_id: string; run_id: string; sample_index: number; provider_key: string; model: string; model_version: string | null; grounded: boolean; grounding_type: string; answer_text: string | null; citations: { url: string; domain: string; title: string | null }[]; brand_mentioned: boolean; brand_position: number | null; sentiment: string | null; latency_ms: number | null; error: string | null; observed_at: string; request_config: Record<string, unknown>; mentions: { entity_type: string; entity_name: string; position: number | null; list_rank: number | null; sentiment: string; context_snippet: string | null }[] }
+interface Observation { search_queries?: string[] | null; id: string; prompt_id: string; run_id: string; sample_index: number; provider_key: string; model: string; model_version: string | null; grounded: boolean; grounding_type: string; answer_text: string | null; citations: { url: string; domain: string; title: string | null }[]; brand_mentioned: boolean; brand_position: number | null; sentiment: string | null; latency_ms: number | null; error: string | null; observed_at: string; request_config: Record<string, unknown>; mentions: { entity_type: string; entity_name: string; position: number | null; list_rank: number | null; sentiment: string; sentiment_method?: string; perception?: { attributes: string[]; objections: string[] } | null; context_snippet: string | null }[] }
 interface AITraffic {
   domains: { hostname: string; available: boolean; reason?: string; days: number; sessions: number; previous_sessions: number; conversions: number;
              total_sessions: number; share_of_sessions: number; by_assistant: { assistant: string; sessions: number; conversions: number; revenue: number; sources: string[] }[];
@@ -48,11 +50,11 @@ const AI_LANDING_COLUMNS: CsvColumn<AILandingPage>[] = [
   { key: "page", label: "Landing page", value: (r) => r.landing_page }, { key: "visits", label: "Visits", value: (r) => r.sessions },
   { key: "conversions", label: "Conversions", value: (r) => r.conversions },
 ];
-interface Citations { run_id: string | null; total_answers: number; domains: { domain: string; citations: number; answers: number; providers: string[]; sample_urls: string[] }[] }
+interface Citations { run_id: string | null; total_answers: number; total_citations?: number; types?: SourceType[]; methodology?: Record<string, string>; domains: { domain: string; citations: number; answers: number; providers: string[]; sample_urls: string[]; type?: string; type_label?: string; share?: number }[] }
 type CitationDomain = Citations["domains"][number];
 const PROMPT_ROW_COLUMNS: CsvColumn<PromptRow>[] = [
   { key: "prompt", label: "Prompt", value: (r) => r.prompt }, { key: "provider", label: "Provider", value: (r) => r.provider },
-  { key: "intent", label: "Intent", value: (r) => r.intent }, { key: "topic", label: "Topic", value: (r) => r.topic },
+  { key: "intent", label: "Intent", value: (r) => r.intent }, { key: "topic", label: "Topic", value: (r) => r.topic }, { key: "branded", label: "Branded", value: (r) => !!r.branded },
   { key: "samples", label: "Samples", value: (r) => r.samples }, { key: "shown", label: "Answers shown", value: (r) => r.answer_shown },
   { key: "brand", label: "Brand mention rate", value: (r) => r.brand_mention_rate }, { key: "position", label: "Brand average position", value: (r) => r.brand_avg_position },
   { key: "cited", label: "Own domain cited rate", value: (r) => r.own_domain_cited_rate }, { key: "competitors", label: "Competitors", value: (r) => JSON.stringify(r.competitors) },
@@ -63,10 +65,12 @@ const ANSWER_COLUMNS: CsvColumn<Observation>[] = [
   { key: "grounded", label: "Grounded", value: (r) => r.grounded }, { key: "brand", label: "Brand mentioned", value: (r) => r.brand_mentioned },
   { key: "position", label: "Brand position", value: (r) => r.brand_position }, { key: "answer", label: "Answer", value: (r) => r.answer_text },
   { key: "mentions", label: "Mentions", value: (r) => JSON.stringify(r.mentions) }, { key: "citations", label: "Citations", value: (r) => JSON.stringify(r.citations) },
+  { key: "searches", label: "Searches run", value: (r) => (r.search_queries ?? []).join("\n") },
   { key: "error", label: "Error", value: (r) => r.error },
 ];
 const SOURCE_COLUMNS: CsvColumn<CitationDomain>[] = [
-  { key: "domain", label: "Domain", value: (r) => r.domain }, { key: "citations", label: "Citations", value: (r) => r.citations },
+  { key: "domain", label: "Domain", value: (r) => r.domain }, { key: "type", label: "Type", value: (r) => r.type_label }, { key: "citations", label: "Citations", value: (r) => r.citations },
+  { key: "share", label: "Share of citations", value: (r) => r.share },
   { key: "answers", label: "Answers", value: (r) => r.answers }, { key: "providers", label: "Providers", value: (r) => r.providers.join(", ") },
   { key: "urls", label: "Example URLs", value: (r) => r.sample_urls.join("\n") },
 ];
@@ -74,7 +78,9 @@ const PROMPT_COLUMNS: CsvColumn<Prompt>[] = [
   { key: "prompt", label: "Prompt", value: (r) => r.text }, { key: "intent", label: "Intent", value: (r) => r.intent },
   { key: "topic", label: "Topic", value: (r) => r.topic }, { key: "language", label: "Language", value: (r) => r.language },
   { key: "country", label: "Country", value: (r) => r.country }, { key: "samples", label: "Samples per run", value: (r) => r.samples_per_run },
-  { key: "active", label: "Active", value: (r) => r.is_active },
+  { key: "active", label: "Active", value: (r) => r.is_active }, { key: "branded", label: "Branded", value: (r) => !!r.branded },
+  { key: "demand", label: "Demand (1-5)", value: (r) => r.demand?.score }, { key: "demand_keyword", label: "Closest keyword", value: (r) => r.demand?.keyword },
+  { key: "demand_volume", label: "Monthly searches", value: (r) => r.demand?.volume },
 ];
 const RUN_COLUMNS: CsvColumn<Summary>[] = [
   { key: "run", label: "Run ID", value: (r) => r.run_id }, { key: "observed", label: "Observed", value: (r) => r.observed_at },
@@ -90,6 +96,7 @@ const GEO_TAB_META: Record<string, { title: string; info: string }> = {
   "ai-traffic": { title: "AI traffic", info: "Visits your site received from AI assistants, read from your connected analytics." },
   "answers": { title: "Answers", info: "The individual AI answers collected, with their citations and grounding." },
   "influencing-sources": { title: "Influencing sources", info: "The domains most often cited in AI answers about your topics." },
+  "perception": { title: "Brand perception", info: "How AI answers describe you and your competitors: the sentiment, what each company is credited for and the objections raised." },
   "prompts": { title: "Prompts", info: "The customer-style questions sampled against each AI provider." },
   "runs": { title: "Run History", info: "Each sampling run across all prompts and providers, over time." },
 };
@@ -99,6 +106,7 @@ export function AIVisibilityPage() {
   const { data: prompts, isLoading } = useQuery({ queryKey: ["prompts", pid], queryFn: () => api.get<Prompt[]>(`/brands/${pid}/geo/prompts`) });
   const [adding, setAdding] = useState(false);
   const [trafficDays, setTrafficDays] = useState(90);
+  const [perceptionDays, setPerceptionDays] = useState(28);
   const { canEdit } = useBrandAccess();
   const tab = useActiveTab(GEO_TABS, "visibility");
   if (isLoading) return <Loading />;
@@ -109,6 +117,7 @@ export function AIVisibilityPage() {
         info={GEO_TAB_META[tab]?.info ?? "How often AI assistants mention your brand and competitors for the prompts your customers ask."}
         actions={<>
           {tab === "ai-traffic" && <Select className="w-36" value={trafficDays} onChange={(e) => setTrafficDays(Number(e.target.value))}>{[28, 90, 180, 365].map((n) => <option key={n} value={n}>Last {n} days</option>)}</Select>}
+          {tab === "perception" && <Select aria-label="Period" className="w-36" value={perceptionDays} onChange={(e) => setPerceptionDays(Number(e.target.value))}>{[28, 90, 180, 365].map((n) => <option key={n} value={n}>Last {n} days</option>)}</Select>}
           {canEdit && tab === "prompts" && <Button variant="outline" onClick={() => setAdding(true)}>Add</Button>}
         </>}
       />
@@ -116,6 +125,7 @@ export function AIVisibilityPage() {
       {tab === "ai-traffic" && <AITrafficTab pid={pid} days={trafficDays} />}
       {tab === "answers" && <AnswersTab pid={pid} prompts={prompts ?? []} />}
       {tab === "influencing-sources" && <SourcesTab pid={pid} />}
+      {tab === "perception" && <PerceptionTab pid={pid} days={perceptionDays} />}
       {tab === "prompts" && <PromptsTab pid={pid} prompts={prompts ?? []} />}
       {tab === "runs" && <RunsTab pid={pid} />}
       <Dialog open={adding} onOpenChange={setAdding}><DialogContent title="Add prompts" description="Use questions your customers would ask an AI assistant."><AddPrompts pid={pid} onDone={() => setAdding(false)} /></DialogContent></Dialog>
@@ -135,7 +145,7 @@ function VisibilityTab({ pid }: { pid: string }) {
   const { data, isLoading } = useQuery({ queryKey: ["visibility", pid], queryFn: () => api.get<Visibility>(`/brands/${pid}/geo/visibility`), refetchInterval: 15000 });
   // Every hook runs before the early returns below, or the hook count changes once data arrives.
   const promptRows = sort.apply(filters.apply(data?.by_prompt, {
-    prompt: r => [r.prompt, r.intent, r.topic], provider: r => [r.provider, ...r.models], samples: r => r.samples,
+    prompt: r => [r.prompt, r.intent, r.topic, r.branded ? "branded" : "non-branded"], provider: r => [r.provider, ...r.models], samples: r => r.samples,
     shown: r => `${r.answer_shown}/${r.samples}`, grounded: r => `${r.grounded_samples}/${r.samples}`,
     brand: r => fmtPct(r.brand_mention_rate, 0), position: r => r.brand_avg_position,
     cited: r => fmtPct(r.own_domain_cited_rate, 0),
@@ -159,6 +169,10 @@ function VisibilityTab({ pid }: { pid: string }) {
       </div>
       <VisibilityTrendChart trend={data.trend} brand={brand?.brand_name} compare />
       {s.samples === 0 && <p role="status" className="text-sm text-muted-foreground">The latest run returned no valid samples. Failed requests are excluded from trends.</p>}
+      {!!s.branded?.samples && !!s.non_branded?.samples && <p role="note" className="text-sm text-muted-foreground">
+        Latest run: your brand is named in <b>{fmtPct(s.non_branded.brand_mention_rate ?? 0, 0)}</b> of answers to {s.non_branded.prompts} non-branded {s.non_branded.prompts === 1 ? "prompt" : "prompts"} and <b>{fmtPct(s.branded.brand_mention_rate ?? 0, 0)}</b> of answers to {s.branded.prompts} branded {s.branded.prompts === 1 ? "prompt" : "prompts"}.
+        <InfoHint width="w-80" className="ml-1 align-middle">{data.methodology.branded}</InfoHint>
+      </p>}
       <section className="w-full min-w-0">
         <CardHeader><CardTitle info="Rates are the share of repeated samples. “Pos.” is the average order of first appearance among tracked entities (1 = mentioned first). “Shown” is how often the surface produced an answer at all — Google runs no AI Overview for many queries, and a brand rate of 0% across answers that never appeared means something different from being left out of one.">By prompt and provider · latest run</CardTitle></CardHeader>
         <RowSelection rows={promptRows} rowKey={r => JSON.stringify([r.prompt_id,r.provider])}><CardContent className="w-full">
@@ -177,7 +191,7 @@ function VisibilityTab({ pid }: { pid: string }) {
               <TH>Competitors{filters.control("competitors", "Competitors")}</TH>
               <TH>Top cited domains{filters.control("domains", "Top cited domains")}</TH>
             </TR></THead>
-            <TBody>{pagedPrompts.items.map((r) => <TR key={r.prompt_id + r.provider}><TD><SelectRow row={r} /></TD><TD className="max-w-xs text-xs">{r.prompt}<div className="text-muted-foreground">{r.intent}{r.topic ? ` · ${r.topic}` : ""}</div></TD><TD className="text-xs">{r.provider}<div className="text-muted-foreground">{r.models.join(", ")}</div></TD><TD>{r.samples}</TD><TD className={r.answer_shown < r.samples ? "text-amber-700 dark:text-amber-300" : undefined}>{r.answer_shown}/{r.samples}</TD><TD>{r.grounded_samples}/{r.samples}</TD><TD><Badge variant={r.brand_mention_rate >= 0.5 ? "success" : r.brand_mention_rate > 0 ? "warning" : "danger"}>{fmtPct(r.brand_mention_rate, 0)}</Badge>{r.answer_shown < r.samples && r.brand_mention_rate_when_shown != null && <div className="text-xs text-muted-foreground">{fmtPct(r.brand_mention_rate_when_shown, 0)} of answers shown</div>}</TD><TD className="tabular-nums">{r.brand_avg_position ?? "—"}</TD><TD>{fmtPct(r.own_domain_cited_rate, 0)}</TD><TD className="text-xs">{Object.entries(r.competitors).sort((a, b) => b[1].rate - a[1].rate).map(([n, v]) => <div key={n}>{n} <span className="text-muted-foreground">{fmtPct(v.rate, 0)}{v.avg_position ? ` · pos ${v.avg_position}` : ""}</span></div>)}</TD><TD className="text-xs text-muted-foreground">{r.top_cited_domains.slice(0, 4).map(([d, n]) => `${d} (${n})`).join(", ")}</TD></TR>)}</TBody>
+            <TBody>{pagedPrompts.items.map((r) => <TR key={r.prompt_id + r.provider}><TD><SelectRow row={r} /></TD><TD className="max-w-xs text-xs">{r.prompt}<div className="text-muted-foreground">{r.intent}{r.topic ? ` · ${r.topic}` : ""}{r.branded ? " · branded" : ""}</div></TD><TD className="text-xs">{r.provider}<div className="text-muted-foreground">{r.models.join(", ")}</div></TD><TD>{r.samples}</TD><TD className={r.answer_shown < r.samples ? "text-amber-700 dark:text-amber-300" : undefined}>{r.answer_shown}/{r.samples}</TD><TD>{r.grounded_samples}/{r.samples}</TD><TD><Badge variant={r.brand_mention_rate >= 0.5 ? "success" : r.brand_mention_rate > 0 ? "warning" : "danger"}>{fmtPct(r.brand_mention_rate, 0)}</Badge>{r.answer_shown < r.samples && r.brand_mention_rate_when_shown != null && <div className="text-xs text-muted-foreground">{fmtPct(r.brand_mention_rate_when_shown, 0)} of answers shown</div>}</TD><TD className="tabular-nums">{r.brand_avg_position ?? "—"}</TD><TD>{fmtPct(r.own_domain_cited_rate, 0)}</TD><TD className="text-xs">{Object.entries(r.competitors).sort((a, b) => b[1].rate - a[1].rate).map(([n, v]) => <div key={n}>{n} <span className="text-muted-foreground">{fmtPct(v.rate, 0)}{v.avg_position ? ` · pos ${v.avg_position}` : ""}</span></div>)}</TD><TD className="text-xs text-muted-foreground">{r.top_cited_domains.slice(0, 4).map(([d, n]) => `${d} (${n})`).join(", ")}</TD></TR>)}</TBody>
           </Table>
           <Pagination state={pagedPrompts} label="rows" />
         </CardContent></RowSelection>
@@ -229,7 +243,8 @@ function AnswersTab({ pid, prompts }: { pid: string; prompts: Prompt[] }) {
       <Dialog open={!!open} onOpenChange={(v) => !v && setOpen(null)}>{open && <DialogContent title={`${open.provider_key} · ${open.model_version ?? open.model}`} description={`${fmtRelative(open.observed_at)} · sample ${open.sample_index + 1} · ${open.grounding_type} · ${open.latency_ms} ms · locale ${JSON.stringify(open.request_config)}`}>
         {open.error ? <ErrorBox error={open.error} /> : <>
           <div className="text-sm whitespace-pre-wrap rounded bg-slate-50 dark:bg-slate-800/60 p-3 max-h-80 overflow-auto">{open.answer_text}</div>
-          <div className="mt-3 text-sm"><span className="font-medium">Mentions:</span> {open.mentions.length ? open.mentions.map((m) => <div key={m.entity_name} className="text-xs mt-1"><Badge variant={m.entity_type === "brand" ? "default" : "warning"}>{m.entity_name}</Badge> position {m.position}{m.list_rank ? `, list rank ${m.list_rank}` : ""}, sentiment {m.sentiment} — <span className="text-muted-foreground">{m.context_snippet}</span></div>) : <span className="text-muted-foreground">none</span>}</div>
+          <div className="mt-3 text-sm"><span className="font-medium">Mentions:</span> {open.mentions.length ? open.mentions.map((m) => <div key={m.entity_name} className="text-xs mt-1"><Badge variant={m.entity_type === "brand" ? "default" : "warning"}>{m.entity_name}</Badge> position {m.position}{m.list_rank ? `, list rank ${m.list_rank}` : ""}, sentiment {m.sentiment}{m.sentiment_method === "ai" ? " (read by AI)" : ""} — <span className="text-muted-foreground">{m.context_snippet}</span>{m.perception && (m.perception.attributes.length > 0 || m.perception.objections.length > 0) && <div className="mt-0.5">{m.perception.attributes.length > 0 && <>Credited for: {m.perception.attributes.join(", ")}. </>}{m.perception.objections.length > 0 && <>Objections: {m.perception.objections.join(", ")}.</>}</div>}</div>) : <span className="text-muted-foreground">none</span>}</div>
+          {!!open.search_queries?.length && <div className="mt-3 text-sm"><span className="font-medium">Searches run:</span> <ul className="text-xs list-disc pl-4">{open.search_queries.map((q) => <li key={q}>{q}</li>)}</ul></div>}
           <div className="mt-3 text-sm"><span className="font-medium">Citations:</span> {open.citations.length ? <ul className="text-xs list-disc pl-4">{open.citations.map((c) => <li key={c.url}><a className="text-primary hover:underline" href={c.url} target="_blank" rel="noreferrer">{c.title || c.url}</a> <span className="text-muted-foreground">({c.domain})</span></li>)}</ul> : <span className="text-muted-foreground">none (non-grounded or no citations returned)</span>}</div>
         </>}
       </DialogContent>}</Dialog>
@@ -311,22 +326,23 @@ function SourcesTab({ pid }: { pid: string }) {
   const { data, isLoading } = useQuery({ queryKey: ["citations", pid], queryFn: () => api.get<Citations>(`/brands/${pid}/geo/citations`) });
   const { data: competitors } = useCompetitors();
   const domains = sort.apply(filters.apply(data?.domains, {
-    domain: r => r.domain, citations: r => r.citations, answers: r => r.answers, providers: r => r.providers, urls: r => r.sample_urls,
+    domain: r => r.domain, type: r => r.type_label, citations: r => [r.citations, fmtPct(r.share ?? 0, 0)], answers: r => r.answers, providers: r => r.providers, urls: r => r.sample_urls,
   }));
   const pagedDomains = usePaged(domains);
   if (isLoading) return <Loading />;
   if (!data?.domains.length) return <EmptyState title="No citations yet">Citations come only from grounded answers (OpenAI web search, Gemini Google Search, Perplexity).</EmptyState>;
   return (
     <section><CardHeader><CardTitle info="Earning accurate coverage on these sites improves how AI describes you. If a domain is a rival product, add it as a competitor to track its share of voice.">Websites that influence AI answers</CardTitle></CardHeader>
-      <RowSelection rows={domains} rowKey={r => r.domain}><CardContent><div className="mb-3 flex justify-end"><CsvExportButton filename="ai-influencing-sources.csv" rows={domains} columns={SOURCE_COLUMNS} /></div><Table><THead><TR>
+      <RowSelection rows={domains} rowKey={r => r.domain}><CardContent><SourceTypes types={data.types ?? []} active={filters.values.type ?? ""} onPick={(label) => filters.set("type", label)} /><div className="mb-3 flex items-center justify-end gap-3">{data.methodology && <span className="mr-auto text-xs text-muted-foreground">How types are assigned<InfoHint width="w-80" className="ml-1 align-middle">{Object.values(data.methodology).map((v) => <p key={v} className="mt-1 first:mt-0">{v}</p>)}</InfoHint></span>}<CsvExportButton filename="ai-influencing-sources.csv" rows={domains} columns={SOURCE_COLUMNS} /></div><Table><THead><TR>
         <TH className="w-10"><SelectAllRows /></TH>
         <TH>Domain{filters.control("domain", "Domain")}</TH>
+        <TH>Type{filters.control("type", "Type")}</TH>
         {sort.header("citations", "Citations", filters.control("citations", "Citations"))}
         {sort.header("answers", "Answers", filters.control("answers", "Answers"))}
         <TH>Providers{filters.control("providers", "Providers")}</TH>
         <TH>Example URLs{filters.control("urls", "Example URLs")}</TH>
         <TH /></TR></THead>
-        <TBody>{pagedDomains.items.map((d) => <TR key={d.domain}><TD><SelectRow row={d} /></TD><TD className="font-medium">{d.domain}</TD><TD>{d.citations}</TD><TD>{d.answers}</TD><TD className="text-xs">{d.providers.join(", ")}</TD><TD className="text-xs">{d.sample_urls.map((u) => <div key={u}><a className="text-primary hover:underline truncate block max-w-md" href={u} target="_blank" rel="noreferrer">{u}</a></div>)}</TD><TD className="text-right whitespace-nowrap"><AddCompetitorButton pid={pid} domain={d.domain} competitors={competitors ?? []} /></TD></TR>)}</TBody></Table><Pagination state={pagedDomains} label="domains" /></CardContent></RowSelection></section>
+        <TBody>{pagedDomains.items.map((d) => <TR key={d.domain}><TD><SelectRow row={d} /></TD><TD className="font-medium">{d.domain}</TD><TD className="whitespace-nowrap">{d.type_label && <Badge variant={d.type === "own" ? "success" : d.type === "competitor" ? "warning" : "muted"}>{d.type_label}</Badge>}</TD><TD className="whitespace-nowrap tabular-nums">{d.citations}{d.share != null && <span className="ml-1 text-xs text-muted-foreground" data-tooltip="Share of all citations in this run">{fmtPct(d.share, 0)}</span>}</TD><TD>{d.answers}</TD><TD className="text-xs">{d.providers.join(", ")}</TD><TD className="text-xs">{d.sample_urls.map((u) => <div key={u}><a className="text-primary hover:underline truncate block max-w-md" href={u} target="_blank" rel="noreferrer">{u}</a></div>)}</TD><TD className="text-right whitespace-nowrap"><AddCompetitorButton pid={pid} domain={d.domain} competitors={competitors ?? []} /></TD></TR>)}</TBody></Table><Pagination state={pagedDomains} label="domains" /></CardContent></RowSelection><FanoutsCard pid={pid} /></section>
   );
 }
 
@@ -358,13 +374,14 @@ function AddCompetitorButton({ pid, domain, competitors }: { pid: string; domain
 function PromptsTab({ pid, prompts }: { pid: string; prompts: Prompt[] }) {
   const { canEdit } = useBrandAccess();
   const filters = useColumnFilters<Prompt>();
-  const sort = useNumericSort<Prompt>({ samples: r => r.samples_per_run });
+  const sort = useNumericSort<Prompt>({ samples: r => r.samples_per_run, demand: r => r.demand?.score ?? null });
   const qc = useQueryClient();
   const upd = useMutation({ mutationFn: ({ id, ...body }: Partial<Prompt> & { id: string }) => api.patch(`/brands/${pid}/geo/prompts/${id}`, body), onSuccess: () => qc.invalidateQueries({ queryKey: ["prompts", pid] }) });
   const del = useMutation({ mutationFn: (id: string) => api.delete(`/brands/${pid}/geo/prompts/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: ["prompts", pid] }) });
   const rows = sort.apply(filters.apply(prompts, {
     prompt: r => r.text, intent: r => r.intent, topic: r => r.topic, locale: r => `${r.language}-${r.country}`,
     samples: r => r.samples_per_run, active: r => r.is_active ? "yes" : "no",
+    kind: r => r.branded ? "branded" : "non-branded", demand: r => r.demand ? [`${r.demand.score}/5`, r.demand.keyword] : "no data",
   }));
   const paged = usePaged(rows);
   if (!prompts.length) return (
@@ -376,13 +393,15 @@ function PromptsTab({ pid, prompts }: { pid: string; prompts: Prompt[] }) {
     <RowSelection rows={rows} rowKey={r => r.id}><div className="mb-3 flex justify-end"><CsvExportButton filename="ai-prompts.csv" actions={canEdit ? [{ label: "Activate", run: p => upd.mutateAsync({ id: p.id, is_active: true }) }, { label: "Deactivate", run: p => upd.mutateAsync({ id: p.id, is_active: false }) }, { label: "Remove", confirm: true, run: row => del.mutateAsync(row.id) }] : []} rows={rows} columns={PROMPT_COLUMNS} /></div><Table><THead><TR>
       <TH className="w-10"><SelectAllRows /></TH>
       <TH>Prompt{filters.control("prompt", "Prompt")}</TH>
+      <TH>Type<InfoHint width="w-72" className="ml-1 align-middle">A prompt is branded when it names your brand or one of its aliases. Non-branded prompts show whether AI answers bring you up on their own.</InfoHint>{filters.control("kind", "Type")}</TH>
+      {sort.header("demand", "Demand", <><InfoHint width="w-80" className="ml-1 align-middle">An estimate from 1 to 5, based on the monthly searches of the keyword closest in meaning among your tracked and ranked keywords: under 50, under 200, under 1,000, under 10,000, and 10,000 or more. It is search demand, not a count of AI conversations. A prompt with no close keyword has no score.</InfoHint>{filters.control("demand", "Demand")}</>)}
       <TH>Intent{filters.control("intent", "Intent")}</TH>
       <TH>Topic{filters.control("topic", "Topic")}</TH>
       <TH>Locale{filters.control("locale", "Locale")}</TH>
       {sort.header("samples", "Samples/run", filters.control("samples", "Samples/run"))}
       <TH>Active{filters.control("active", "Active")}</TH>
       <TH /></TR></THead>
-      <TBody>{paged.items.map((p) => <TR key={p.id}><TD><SelectRow row={p} /></TD><TD className="max-w-md text-sm">{p.text}</TD><TD><Select disabled={!canEdit} value={p.intent} onChange={(e) => upd.mutate({ id: p.id, intent: e.target.value })} className="w-36">{["informational", "commercial", "comparison", "transactional", "navigational"].map((i) => <option key={i}>{i}</option>)}</Select></TD><TD className="text-xs">{p.topic ?? "—"}</TD><TD className="text-xs">{p.language}-{p.country}</TD><TD><Input disabled={!canEdit} type="number" min={1} max={10} className="w-16" defaultValue={p.samples_per_run} onBlur={(e) => upd.mutate({ id: p.id, samples_per_run: Number(e.target.value) })} /></TD><TD><input disabled={!canEdit} type="checkbox" checked={p.is_active} onChange={(e) => upd.mutate({ id: p.id, is_active: e.target.checked })} /></TD><TD>{canEdit && <Button size="sm" variant="ghost" onClick={() => del.mutate(p.id)}>Delete</Button>}</TD></TR>)}</TBody></Table><Pagination state={paged} label="prompts" /></RowSelection>
+      <TBody>{paged.items.map((p) => <TR key={p.id}><TD><SelectRow row={p} /></TD><TD className="min-w-64 max-w-md text-sm">{p.text}</TD><TD className="text-xs whitespace-nowrap">{p.branded ? <Badge variant="muted">Branded</Badge> : "Non-branded"}</TD><TD><DemandCell demand={p.demand} /></TD><TD><Select disabled={!canEdit} value={p.intent} onChange={(e) => upd.mutate({ id: p.id, intent: e.target.value })} className="w-36">{["informational", "commercial", "comparison", "transactional", "navigational"].map((i) => <option key={i}>{i}</option>)}</Select></TD><TD className="text-xs">{p.topic ?? "—"}</TD><TD className="text-xs">{p.language}-{p.country}</TD><TD><Input disabled={!canEdit} type="number" min={1} max={10} className="w-16" defaultValue={p.samples_per_run} onBlur={(e) => upd.mutate({ id: p.id, samples_per_run: Number(e.target.value) })} /></TD><TD><input disabled={!canEdit} type="checkbox" checked={p.is_active} onChange={(e) => upd.mutate({ id: p.id, is_active: e.target.checked })} /></TD><TD>{canEdit && <Button size="sm" variant="ghost" onClick={() => del.mutate(p.id)}>Delete</Button>}</TD></TR>)}</TBody></Table><Pagination state={paged} label="prompts" /></RowSelection>
   );
 }
 

@@ -33,7 +33,7 @@ Bing, run the connection's health check first: it lists the exact site URLs the 
 * **Reddit / YouTube / Mastodon / Harken / OpenMagpie** are not implemented (modular slots in the registry). Reddit requires an
   approved API application; we do not scrape social platforms.
 * **Local Lighthouse CLI** is not bundled (no Chrome in the image); PageSpeed Insights runs Lighthouse remotely.
-* **Sentiment/intent** are lexicon/keyword heuristics (labelled as such). An AI-classified pass is a natural next step.
+* **Sentiment/intent** are lexicon/keyword heuristics (labelled as such). AI answers can be re-read by the optional perception job; brand mentions from monitoring still use the heuristics.
 * **Authentication** is a single shared token; multi-user accounts/roles are out of scope for the alpha. Put Cloudflare
   Access in front when tunnelling.
 * **OAuth** state is stored in the `oauth_states` table (15-minute expiry, single use), so API restarts or multiple API

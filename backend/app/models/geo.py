@@ -48,6 +48,8 @@ class AIAnswerObservation(UUIDPrimaryKeyMixin, Base):
     grounding_type: Mapped[str] = mapped_column(String(40), default="none", nullable=False)  # none|web_search|provider_search
     answer_text: Mapped[str | None] = mapped_column(Text)
     citations: Mapped[list[Any]] = mapped_column(JSONB, default=list, nullable=False)  # [{url, domain, title}]
+    # Web searches the assistant ran before answering. None for answers stored before this was read.
+    search_queries: Mapped[list[str] | None] = mapped_column(JSONB)
     brand_mentioned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     brand_position: Mapped[int | None] = mapped_column(Integer)
     own_domain_cited: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
@@ -73,5 +75,7 @@ class AIAnswerMention(UUIDPrimaryKeyMixin, Base):
     mention_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     sentiment: Mapped[str] = mapped_column(String(20), default="neutral", nullable=False)
     sentiment_method: Mapped[str] = mapped_column(String(20), default="lexicon", nullable=False)
+    # {"attributes": [...], "objections": [...]} from the model pass. None until that pass has read the answer.
+    perception: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     context_snippet: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

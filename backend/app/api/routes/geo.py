@@ -13,6 +13,7 @@ from app.models import AIAnswerMention, AIAnswerObservation, Brand, PromptDefini
 from app.queue import get_queue
 from app.schemas.common import JobOut
 from app.schemas.geo import MentionOut, ObservationOut, PromptIn, PromptOut, PromptUpdate, RunPromptsIn
+from app.services import answer_perception, geo_insights
 
 router = APIRouter(prefix="/brands/{brand_id}/geo", tags=["geo"])
 
@@ -26,9 +27,25 @@ METHODOLOGY = {
 }
 
 
+BRANDED_NOTE = ("A prompt is branded when it names your brand or one of its aliases. Non-branded prompts show whether "
+                "AI answers bring you up on their own.")
+
+
+def _prompts_out(db: Session, brand: Brand, rows: list[PromptDefinition]) -> list[PromptOut]:
+    demand = geo_insights.demand(db, brand, rows)
+    out = []
+    for row in rows:
+        item = PromptOut.model_validate(row)
+        item.branded = geo_insights.is_branded(row.text, brand)
+        item.demand = demand.get(row.id)
+        out.append(item)
+    return out
+
+
 @router.get("/prompts", response_model=list[PromptOut])
 def list_prompts(brand: Brand = Depends(get_brand), db: Session = Depends(get_db)):
-    return db.scalars(select(PromptDefinition).where(PromptDefinition.brand_id == brand.id).order_by(PromptDefinition.created_at)).all()
+    rows = db.scalars(select(PromptDefinition).where(PromptDefinition.brand_id == brand.id).order_by(PromptDefinition.created_at)).all()
+    return _prompts_out(db, brand, list(rows))
 
 
 @router.post("/prompts", response_model=list[PromptOut], status_code=201)
@@ -38,7 +55,7 @@ def create_prompts(body: list[PromptIn], brand: Brand = Depends(get_editable_bra
     db.commit()
     for r in rows:
         db.refresh(r)
-    return rows
+    return _prompts_out(db, brand, rows)
 
 
 @router.patch("/prompts/{prompt_id}", response_model=PromptOut)
@@ -50,7 +67,7 @@ def update_prompt(prompt_id: uuid.UUID, body: PromptUpdate, brand: Brand = Depen
         setattr(p, k, v)
     db.commit()
     db.refresh(p)
-    return p
+    return _prompts_out(db, brand, [p])[0]
 
 
 @router.delete("/prompts/{prompt_id}", status_code=204)
@@ -87,7 +104,8 @@ def visibility(brand: Brand = Depends(get_brand), run_id: uuid.UUID | None = Non
     previous = runs[1] if len(runs) > 1 and current == runs[0] else None
     return {"summary": D.visibility_summary(db, brand.id, current), "previous": D.visibility_summary(db, brand.id, previous) if previous else None,
             "trend": D.visibility_trend(db, brand.id) if run_id is None else None,
-            "by_prompt": D.visibility_by_prompt(db, brand.id, current) if current else [], "methodology": METHODOLOGY}
+            "by_prompt": D.visibility_by_prompt(db, brand.id, current) if current else [],
+            "methodology": {**METHODOLOGY, "branded": BRANDED_NOTE}}
 
 
 @router.get("/observations", response_model=list[ObservationOut])
@@ -129,23 +147,36 @@ def ai_traffic(brand: Brand = Depends(get_brand), days: int = Query(28, ge=7, le
 
 @router.get("/citations")
 def citations(brand: Brand = Depends(get_brand), run_id: uuid.UUID | None = None, db: Session = Depends(get_db)):
-    """Which domains influence AI answers (citation counts across the run)."""
+    """Which sites influence AI answers: citation counts, share and source type across the run."""
     runs = D.latest_runs(db, brand.id, 1)
     current = run_id or (runs[0] if runs else None)
     if not current:
-        return {"run_id": None, "domains": []}
-    obs = db.scalars(select(AIAnswerObservation).where(AIAnswerObservation.brand_id == brand.id, AIAnswerObservation.run_id == current)).all()
-    counts: dict[str, dict] = {}
-    for o in obs:
-        for c in o.citations or []:
-            d = c.get("domain")
-            if not d:
-                continue
-            entry = counts.setdefault(d, {"domain": d, "citations": 0, "answers": set(), "providers": set(), "sample_urls": []})
-            entry["citations"] += 1
-            entry["answers"].add(str(o.id))
-            entry["providers"].add(o.provider_key)
-            if len(entry["sample_urls"]) < 3 and c.get("url") not in entry["sample_urls"]:
-                entry["sample_urls"].append(c.get("url"))
-    rows = sorted(({**v, "answers": len(v["answers"]), "providers": sorted(v["providers"])} for v in counts.values()), key=lambda r: -r["citations"])
-    return {"run_id": str(current), "total_answers": len(obs), "domains": rows[:100]}
+        return {"run_id": None, "domains": [], "types": [], "total_answers": 0, "total_citations": 0}
+    return geo_insights.sources(db, brand, current)
+
+
+@router.get("/fanouts")
+def fanouts(brand: Brand = Depends(get_brand), run_id: uuid.UUID | None = None, db: Session = Depends(get_db)):
+    """The web searches assistants ran before answering, for the latest run unless another is named."""
+    runs = D.latest_runs(db, brand.id, 1)
+    current = run_id or (runs[0] if runs else None)
+    if not current:
+        return {"run_id": None, "answers": 0, "answers_with_searches": 0, "reporting_answers": 0, "queries": []}
+    return geo_insights.fanouts(db, brand, current)
+
+
+@router.get("/perception")
+def perception(brand: Brand = Depends(get_brand), days: int = Query(28, ge=7, le=365), db: Session = Depends(get_db)):
+    """How analysed answers present the brand and its competitors."""
+    return answer_perception.summary(db, brand, days)
+
+
+@router.post("/perception/analyze", response_model=JobOut, status_code=202)
+def analyze_perception(brand: Brand = Depends(get_editable_brand), db: Session = Depends(get_db)):
+    """Queue the model pass over answers in the latest run that have not been read yet."""
+    job = get_queue().enqueue(db, task_type="analyze_ai_answers", params={}, brand_id=brand.id,
+                              idempotency_key=f"analyze_ai_answers:{brand.id}", max_attempts=1,
+                              run_label="AI answer perception")
+    db.commit()
+    db.refresh(job)
+    return job

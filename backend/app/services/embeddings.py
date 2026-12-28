@@ -68,6 +68,15 @@ def embeddings_available(db: Session) -> bool:
     return bool(_api_key(db, p, rotate=False)[0])
 
 
+def embed_local(texts: list[str]):
+    """Embed with the bundled model only, for page views where a paid embedding call would be wrong. None on failure."""
+    try:
+        return _local_model().encode([(t or " ")[:2000] for t in texts])
+    except Exception as exc:  # noqa: BLE001
+        log.warning("embed.local_unavailable", error=str(exc))
+        return None
+
+
 def embed_texts(db: Session, texts: list[str]) -> list[list[float]] | None:
     """Embed one batch, preserving order. Returns None on failure. Caller chooses the batch via batch_size()."""
     if not texts:

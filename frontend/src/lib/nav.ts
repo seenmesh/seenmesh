@@ -38,6 +38,7 @@ const geo: NavTab[] = [
   { id: "ai-traffic", label: "AI traffic" },
   { id: "answers", label: "Answers" },
   { id: "influencing-sources", label: "Influencing sources" },
+  { id: "perception", label: "Brand perception" },
   { id: "prompts", label: "Prompts" },
   { id: "runs", label: "Run History" },
 ];

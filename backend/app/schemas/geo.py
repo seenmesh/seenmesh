@@ -42,6 +42,8 @@ class PromptOut(ORMModel):
     samples_per_run: int
     tags: list[str]
     created_at: datetime
+    branded: bool = False                      # the prompt names the brand
+    demand: dict[str, Any] | None = None       # {score 1-5, volume, keyword} from the closest keyword, when one is close
 
 
 class RunPromptsIn(BaseModel):
@@ -57,6 +59,8 @@ class MentionOut(ORMModel):
     list_rank: int | None
     mention_count: int
     sentiment: str
+    sentiment_method: str = "lexicon"
+    perception: dict[str, Any] | None = None
     context_snippet: str | None
 
 
@@ -75,6 +79,7 @@ class ObservationOut(ORMModel):
     grounding_type: str
     answer_text: str | None
     citations: list[Any]
+    search_queries: list[str] | None = None
     brand_mentioned: bool
     brand_position: int | None
     own_domain_cited: bool

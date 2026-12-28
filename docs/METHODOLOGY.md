@@ -23,7 +23,7 @@ a numbered or bulleted list we also record its list rank. These are *answer-stru
 answers are flagged `grounded`. Non-grounded answers reflect model knowledge only. We compare like with like and show the
 grounded count per prompt. "Own domain cited" is computed on grounded answers.
 
-**Sentiment / intent.** Lexicon and keyword heuristics around the mention; labelled `lexicon` so users treat it as triage.
+**Sentiment / intent.** Lexicon and keyword heuristics around the mention; labelled `lexicon` so users treat it as triage. After the optional AI answer perception job reads an answer, its mentions carry the model's sentiment, labelled `ai`, with the qualities credited and the objections raised. These describe how an AI answer presents a company, not customer opinion.
 
 **Caveats, shown in the UI.**
 * API responses do not reproduce the consumer ChatGPT, Gemini or Perplexity apps (different system prompts, tools, personalization).

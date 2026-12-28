@@ -8,9 +8,10 @@ from typing import Any
 from sqlalchemy import and_, desc, func, select
 from sqlalchemy.orm import Session
 
-from app.models import (AIAnswerMention, AIAnswerObservation, AnalyticsEvent, AuditFinding, BrandMention, Competitor,
+from app.models import (AIAnswerMention, AIAnswerObservation, AnalyticsEvent, AuditFinding, Brand, BrandMention, Competitor,
                         CompetitorObservation, CrawlRun, Domain, Keyword, PageSnapshot, PerformanceObservation,
                         PromptDefinition, SearchObservation)
+from app.services.text_analysis import _pattern
 
 
 def primary_domains(db: Session, brand_id: uuid.UUID) -> list[Domain]:
@@ -169,6 +170,8 @@ def visibility_by_prompt(db: Session, brand_id: uuid.UUID, run_id: uuid.UUID) ->
     obs = db.scalars(select(AIAnswerObservation).where(AIAnswerObservation.brand_id == brand_id,
                                                        AIAnswerObservation.run_id == run_id, AIAnswerObservation.error.is_(None))).all()
     prompts = {p.id: p for p in db.scalars(select(PromptDefinition).where(PromptDefinition.brand_id == brand_id)).all()}
+    brand = db.get(Brand, brand_id)
+    names = _pattern([brand.brand_name or "", *(brand.brand_aliases or [])]) if brand else None
     obs_ids = [o.id for o in obs]
     mentions = db.scalars(select(AIAnswerMention).where(AIAnswerMention.observation_id.in_(obs_ids))).all() if obs_ids else []
     by_obs: dict[uuid.UUID, list[AIAnswerMention]] = {}
@@ -205,6 +208,8 @@ def visibility_by_prompt(db: Session, brand_id: uuid.UUID, run_id: uuid.UUID) ->
         out.append({
             "prompt_id": str(pid), "prompt": p.text if p else "", "intent": p.intent if p else None, "topic": p.topic if p else None,
             "provider": provider, "samples": n, "grounded_samples": sum(1 for o in items if o.grounded),
+            # A prompt that names the brand measures reputation, not discovery, so the two are reported apart.
+            "branded": bool(p and names and names.search(p.text)),
             "answer_shown": len(answered),
             "brand_mention_rate": round(len(brand_hits) / n, 3) if n else 0,
             "brand_mention_rate_when_shown": round(sum(1 for o in answered if o.brand_mentioned) / len(answered), 3) if answered else None,
@@ -233,11 +238,18 @@ def visibility_summary(db: Session, brand_id: uuid.UUID, run_id: uuid.UUID | Non
     own_cited = sum(r["own_domain_cited_rate"] * r["samples"] for r in rows)
     shown = sum(r["answer_shown"] for r in rows)
     observed_at = db.scalar(select(func.max(AIAnswerObservation.observed_at)).where(AIAnswerObservation.run_id == run_id))
+
+    def split(branded: bool) -> dict[str, Any]:
+        part = [r for r in rows if r["branded"] is branded]
+        samples = sum(r["samples"] for r in part)
+        return {"prompts": len({r["prompt_id"] for r in part}), "samples": samples,
+                "brand_mention_rate": round(sum(r["brand_mention_rate"] * r["samples"] for r in part) / samples, 3) if samples else None}
     return {"run_id": str(run_id), "observed_at": observed_at.isoformat() if observed_at else None, "samples": n,
             "prompts": len({r["prompt_id"] for r in rows}), "providers": sorted({r["provider"] for r in rows}),
             "brand_mention_rate": round(brand_total / n, 3) if n else None,
             "answer_shown_rate": round(shown / n, 3) if n else None,
             "own_domain_cited_rate": round(own_cited / n, 3) if n else None,
+            "branded": split(True), "non_branded": split(False),
             "competitors": {k: round(v / n, 3) for k, v in sorted(comps.items(), key=lambda kv: -kv[1])} if n else {}}
 
 
