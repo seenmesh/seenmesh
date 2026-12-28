@@ -195,9 +195,9 @@ const APP_PAGES: { label: string; route: (step: string) => string }[] = [
       : /lighthouse|page performance|core web vitals/i.test(s) ? "/seo/page-performance" : "/seo/audit-and-pages") },
   { label: "Connections", route: () => integrationPaths.accounts },
   { label: "Integrations", route: () => integrationPaths.accounts },
-  { label: "Workspace settings", route: () => "/account" },
-  { label: "Account settings", route: () => "/account" },
-  { label: "Account", route: () => "/account" },
+  { label: "Workspace settings", route: () => "/workspace" },
+  { label: "Account settings", route: () => "/workspace" },
+  { label: "Account", route: () => "/workspace" },
   { label: "Competitors", route: (s) => (/change/i.test(s) ? "/competitors/page-changes" : "/competitors/competitors") },
   { label: "Settings", route: (s) => (/marketing profile/i.test(s) ? "/settings/marketing-profile"
       : /data sources|property/i.test(s) ? "/settings/data-sources" : "/settings") },

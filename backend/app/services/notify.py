@@ -139,7 +139,7 @@ def _notification_url(notification: Notification) -> str:
     if settings.shared_cloud and base == settings.cloud_issuer.rstrip("/"):
         from app.core.tenancy import active_worker_org
         if active_worker_org():
-            base += f"/dashboard/accounts/{active_worker_org()}"
+            base += f"/dashboard/workspaces/{active_worker_org()}"
     return f"{base}{link}"
 
 

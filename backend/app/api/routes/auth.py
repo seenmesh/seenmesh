@@ -24,7 +24,9 @@ from app.core.security import hash_password, hash_token, needs_rehash, new_sessi
 from app.models import Organization, GoogleLoginState, Brand, BrandMember, User, UserSession
 from app.models.account import AccountMembership, INITIAL_ACCOUNT
 from app.models.user import MEMBER_ROLES, ROLES, USER_ROLES, split_role, unified_role
-from app.schemas.auth import (AccountSettings, LoginChallenge, LoginIn, MemberIn, MemberOut, PasswordChange, ProfileOut, ProfileUpdate, RoleIn, SessionOut, SignupIn,
+from app.models import Invitation
+from app.services import invitations
+from app.schemas.auth import (InvitationAccept, InvitationIn, InvitationOut, InvitationPreview, AccountSettings, LoginChallenge, LoginIn, MemberIn, MemberOut, PasswordChange, ProfileOut, ProfileUpdate, RoleIn, SessionOut, SignupIn,
                               UserCreate, UserOut, UserUpdate)
 
 router = APIRouter(tags=["auth"])
@@ -300,12 +302,16 @@ def _account_owner(db: Session, principal: Principal) -> User:
     return owner
 
 
+def _workspace_name(db: Session, principal: Principal) -> str:
+    if get_settings().shared_cloud:
+        return db.get(Organization, principal.user.organization_id).name
+    owner = _account_owner(db, principal)
+    return owner.account_display_name or owner.email
+
+
 @router.get("/account")
 def account_settings(db: Session = Depends(get_db), principal: Principal = Depends(get_principal)):
-    if get_settings().shared_cloud:
-        return {"display_name": db.get(Organization, principal.user.organization_id).name}
-    owner = _account_owner(db, principal)
-    return {"display_name": owner.account_display_name or owner.email}
+    return {"display_name": _workspace_name(db, principal)}
 
 
 @router.patch("/account", response_model=AccountSettings)
@@ -369,6 +375,104 @@ def change_password(body: PasswordChange, db: Session = Depends(get_db), princip
     # Sign out other sessions after a password change.
     db.execute(delete(UserSession).where(UserSession.user_id == principal.user.id))
     db.commit()
+
+
+# ------------------------------------------------------------------ admin: invitations
+@router.get("/invitations", response_model=list[InvitationOut])
+def list_invitations(db: Session = Depends(get_db), principal: Principal = Depends(require_admin)):
+    account = principal.account_id or INITIAL_ACCOUNT
+    return db.scalars(select(Invitation).where(Invitation.account_id == account).order_by(Invitation.created_at)).all()
+
+
+@router.post("/invitations", response_model=InvitationOut, status_code=201)
+def invite(body: InvitationIn, db: Session = Depends(get_db), principal: Principal = Depends(require_admin)):
+    """Invite an email whether or not it has a login. The person joins when they accept the link."""
+    settings = get_settings()
+    if settings.cloud_client_id and not settings.shared_cloud:
+        raise HTTPException(409, "People join this workspace through SeenMesh Cloud")
+    if body.role not in USER_ROLES:
+        raise HTTPException(400, "Invalid workspace role")
+    brand_roles: dict[str, str] = {}
+    for assignment in body.brand_assignments if body.role != "admin" else []:
+        if assignment.role not in MEMBER_ROLES:
+            raise HTTPException(400, f"Brand role must be one of {MEMBER_ROLES}")
+        brand = db.get(Brand, assignment.brand_id)
+        if brand is None or brand.deleted_at is not None:
+            raise HTTPException(404, "Brand not found")
+        brand_roles[str(assignment.brand_id)] = assignment.role
+    account = principal.account_id or INITIAL_ACCOUNT
+    email = body.email.lower()
+    user = db.scalar(select(User).where(func.lower(User.email) == email))
+    if user is not None:
+        member = db.get(AccountMembership, (account, user.id))
+        owns = not settings.shared_cloud and user.personal_account_id == account
+        if owns or (member and member.is_active):
+            raise HTTPException(409, "This person already belongs to this workspace")
+    invitation, token = invitations.create(db, account, email, body.role, brand_roles, principal.id)
+    workspace = _workspace_name(db, principal) if principal.user else "Seenmesh"
+    db.commit()
+    db.refresh(invitation)
+    link = invitations.invite_link(account, token)
+    sent = invitations.send(email, link, workspace, principal.label if principal.user else "An administrator")
+    return InvitationOut.model_validate(invitation).model_copy(update={"link": link, "email_sent": sent})
+
+
+@router.delete("/invitations/{invitation_id}", status_code=204)
+def revoke_invitation(invitation_id: uuid.UUID, db: Session = Depends(get_db), principal: Principal = Depends(require_admin)):
+    invitation = db.get(Invitation, invitation_id)
+    if invitation is None or invitation.account_id != (principal.account_id or INITIAL_ACCOUNT):
+        raise HTTPException(404, "Invitation not found")
+    db.delete(invitation)
+    db.commit()
+
+
+# ------------------------------------------------------------------ accepting an invitation with a local login
+INVITATION_GONE = "This invitation is no longer valid. Ask for a new one."
+
+
+def _local_invitation(db: Session, account: uuid.UUID, token: str) -> Invitation:
+    if get_settings().cloud_client_id:
+        raise HTTPException(404, "Not found")
+    invitation = invitations.find(db, account, token)
+    if invitation is None:
+        raise HTTPException(404, INVITATION_GONE)
+    return invitation
+
+
+@identity_router.get("/auth/invitations/{account}/{token}", response_model=InvitationPreview)
+def preview_invitation(account: uuid.UUID, token: str, db: Session = Depends(get_db)):
+    invitation = _local_invitation(db, account, token)
+    owner = db.scalar(select(User).where(User.personal_account_id == account))
+    registered = db.scalar(select(User.id).where(func.lower(User.email) == invitation.email)) is not None
+    return InvitationPreview(email=invitation.email, registered=registered,
+                             workspace=(owner.account_display_name or owner.email) if owner else "Seenmesh")
+
+
+@identity_router.post("/auth/invitations/{account}/{token}/accept", response_model=SessionOut | None)
+def accept_invitation(account: uuid.UUID, token: str, body: InvitationAccept, request: Request,
+                      db: Session = Depends(get_db)):
+    """An existing login accepts while signed in. A new email sets its password here, which the link authorizes."""
+    from app.api.deps import client_ip
+    from app.identity.security import full_name, hash_password as checked_password
+    if not _login_limiter.allow(client_ip(request)):
+        raise HTTPException(429, "Too many attempts. Wait a minute and try again.")
+    invitation = _local_invitation(db, account, token)
+    user = db.scalar(select(User).where(func.lower(User.email) == invitation.email))
+    if user is not None:
+        principal = get_principal(request, db)
+        if principal.user is None or principal.user.id != user.id:
+            raise HTTPException(403, f"Sign in as {invitation.email} to accept this invitation")
+        invitations.accept(db, invitation, user)
+        db.commit()
+        return None
+    if body.password != body.password_confirmation:
+        raise HTTPException(422, "Check the repeated password")
+    user = User(email=invitation.email, name=full_name(body.full_name), role="member", google_link_required=True,
+                password_hash=checked_password(body.password, invitation.email, text_salt=False))
+    db.add(user)
+    db.flush()
+    invitations.accept(db, invitation, user)
+    return _issue_session(db, user, request)
 
 
 # ------------------------------------------------------------------ admin: users

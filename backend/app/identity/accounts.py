@@ -92,18 +92,3 @@ def rename_account(db, pk, name):
     register(db, row)
     return name
 
-
-def invite_member(db, pk, email):
-    member = db.execute(
-        "SELECT id FROM cloud_logins WHERE lower(email)=%s AND is_active", (email.lower(),)
-    ).fetchone()
-    if not member:
-        raise HTTPException(404, "User not found")
-    db.execute(
-        "INSERT INTO cloud_workspace_members(workspace_id,user_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
-        (pk, member["id"]),
-    )
-    db.execute(
-        "SELECT seenmesh_reinvite_member(%s,%s)",
-        (pk, workspace_user_id(pk, member["id"])),
-    )

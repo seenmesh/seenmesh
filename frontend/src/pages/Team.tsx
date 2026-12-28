@@ -1,8 +1,6 @@
-import { useDirectorySettings } from "@/hooks/useDirectorySettings";
-import { organizationId } from "@/lib/workspace";
 import { useColumnFilters } from "@/components/ui/header-filter";
 import { fmtRelative } from "@/lib/time";
-import { useAccounts } from "@/components/layout/AccountSwitcher";
+import { CopyButton } from "@/components/ui/copy-button";
 import { RowSelection, SelectAllRows, SelectRow } from "@/components/ui/row-selection";
 import type { BatchAction } from "@/components/ui/batch-actions";
 import { useId, useState } from "react";
@@ -14,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { CardContent } from "@/components/ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { Badge, StatusBadge } from "@/components/ui/badge";
-import { Field, Input, PasswordInput, Select } from "@/components/ui/input";
+import { Field, Input, Select } from "@/components/ui/input";
 import { SearchBox } from "@/components/ui/search-box";
 import { EmptyState, ErrorBox, Loading, PageHeader } from "@/components/ui/misc";
 import { Pagination, usePaged } from "@/components/ui/pagination";
@@ -139,14 +137,15 @@ export function TeamPage() {
   return (
     <div>
       <PageHeader title="Team"
-        actions={isAdmin ? <Button onClick={() => setAdding(true)}>Add</Button> : undefined} />
+        actions={isAdmin ? <Button onClick={() => setAdding(true)}>Invite</Button> : undefined} />
       <ErrorBox error={brandsError || usersError || memberQueries.find((q) => q.error)?.error} />
+      {isAdmin && <PendingInvitations brands={brands} />}
       <section><RowSelection rows={userRows} rowKey={r => r.id}><CardContent>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <SearchBox className="w-80" placeholder="Filter people or brands…" value={filters.values.search ?? ""} onSearch={value => filters.set("search", value)} />
           <div className="ml-auto"><CsvExportButton filename="accounts.csv" actions={batchActions} rows={userRows} columns={USER_COLUMNS} /></div>
         </div>
-        {!accounts.length ? <EmptyState title="No people yet">{isAdmin ? "Add a person and choose which brands they can access." : "People from your brands will appear here."}</EmptyState> : (
+        {!accounts.length ? <EmptyState title="No people yet">{isAdmin ? "Invite a person and choose which brands they can access." : "People from your brands will appear here."}</EmptyState> : (
           <Table>
             <THead><TR><TH className="w-10"><SelectAllRows /></TH><TH>Person {filters.control("person", "Person")}</TH><TH>Brand access {filters.control("access", "Brand access")}</TH>
             <TH>Status {filters.control("status", "Status")}</TH><TH>Last signed in {filters.control("lastLogin", "Last signed in")}</TH><TH /></TR></THead>
@@ -163,8 +162,8 @@ export function TeamPage() {
         <Pagination state={pagedUsers} label="people" />
       </CardContent></RowSelection></section>
       <Dialog open={adding} onOpenChange={setAdding}>
-        <DialogContent title="Add a person">
-          <AddPersonForm brands={brands} onDone={() => { setAdding(false); refresh(); }} />
+        <DialogContent title="Invite a person">
+          {adding && <InviteForm brands={brands} onDone={() => setAdding(false)} />}
         </DialogContent>
       </Dialog>
       <Dialog open={!!editing} onOpenChange={(open) => { if (!open && !saveRoles.isPending) setEditingId(null); }}>
@@ -222,59 +221,45 @@ function UserRow({ user, isMe, isAdmin, canManageAccess, onManageAccess }: {
   );
 }
 
-function AddPersonForm({ brands, onDone }: { brands: Brand[]; onDone: () => void }) {
-  const [workspacePermissions, setWorkspacePermissions] = useState(false);
-  const settings = useDirectorySettings();
-  const invite = useMutation({
-    mutationFn: async (body: FormData) => {
-      const response = await fetch(`/console/${organizationId}/members/`, {
-        method: "POST", headers: { Accept: "application/json" }, body, redirect: "error",
-      });
-      if (!response.ok) {
-        const error = await response.json().catch(() => null);
-        throw new Error(typeof error?.detail === "string" ? error.detail : "Could not add this member.");
-      }
-    },
-    onSuccess: onDone,
-  });
-  if (organizationId && settings.isLoading) return <Loading />;
-  if (organizationId && settings.error) return <ErrorBox error={settings.error} />;
-  if (!organizationId || !settings.data?.can_manage) return <NewUserForm brands={brands} onDone={onDone} />;
-  return <div className="space-y-3">
-    <Field label="Add by">
-      <Select value={workspacePermissions ? "email" : "cloud"} onChange={e => setWorkspacePermissions(e.target.value === "email")}>
-        <option value="cloud">Cloud email</option>
-        <option value="email">Workspace email</option>
-      </Select>
-    </Field>
-    {workspacePermissions ? <NewUserForm brands={brands} onDone={onDone} /> :
-      <form className="space-y-3" onSubmit={event => {
-        event.preventDefault();
-        invite.mutate(new FormData(event.currentTarget));
-      }}>
-        <input type="hidden" name="csrf_token" value={settings.data.csrf_token} />
-        <Field label="Cloud email"><Input name="email" type="email" required maxLength={254} /></Field>
-        <ErrorBox error={invite.error} />
-        <Button type="submit" disabled={invite.isPending}>Add member</Button>
-      </form>}
+interface Invitation {
+  id: string; email: string; role: string; brand_roles: Record<string, string>;
+  created_at: string; expires_at: string; link: string | null; email_sent: boolean;
+}
+
+function InviteLink({ invitation }: { invitation: Invitation }) {
+  if (!invitation.link) return null;
+  return <div className="space-y-2 rounded-md border p-3 text-sm" role="status">
+    <p>{invitation.email_sent
+      ? `Invitation sent to ${invitation.email}. You can also share this link.`
+      : `No email was sent. Share this link with ${invitation.email}.`}</p>
+    <div className="flex items-center gap-2">
+      <Input readOnly aria-label="Invitation link" value={invitation.link} onFocus={e => e.currentTarget.select()} />
+      <CopyButton text={invitation.link} label="Copy invitation link" copiedLabel="Invitation link copied" />
+    </div>
+    <p className="text-xs text-muted-foreground">The link works once, only for {invitation.email}, and expires in 7 days.</p>
   </div>;
 }
 
-function NewUserForm({ brands, onDone }: { brands: Brand[]; onDone: () => void }) {
-  const { data: accounts } = useAccounts();
-  const canSetPassword = accounts?.find(a => a.is_own)?.can_provision_password ?? true;
-  const [form, setForm] = useState({ email: "", password: "", name: "", role: "member", must_change_password: true });
+function InviteForm({ brands, onDone }: { brands: Brand[]; onDone: () => void }) {
+  const qc = useQueryClient();
+  const [form, setForm] = useState({ email: "", role: "member" });
   const [roles, setRoles] = useState<Record<string, string>>({});
-  const create = useMutation({ mutationFn: () => api.post<User>("/users", {
-    ...form, password: form.password || undefined, brand_assignments: form.role === "admin" ? [] : Object.entries(roles).filter(([, role]) => role).map(([brand_id, role]) => ({ brand_id, role })),
-  }), onSuccess: onDone });
+  const invite = useMutation({
+    mutationFn: () => api.post<Invitation>("/invitations", {
+      ...form,
+      brand_assignments: form.role === "admin" ? [] : Object.entries(roles).filter(([, role]) => role).map(([brand_id, role]) => ({ brand_id, role })),
+    }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["invitations"] }),
+  });
+  if (invite.data) return <div className="space-y-3">
+    <InviteLink invitation={invite.data} />
+    <Button type="button" onClick={onDone}>Done</Button>
+  </div>;
   return (
-    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
-      <Field label="Email"><Input aria-label="Email" type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
-      <Field label="Name"><Input aria-label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
-      {canSetPassword && <Field label="Temporary password" help="Leave blank for someone who already has a login.">
-        <PasswordInput aria-label="Temporary password" minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-      </Field>}
+    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); invite.mutate(); }}>
+      <Field label="Email" help="They get a link to join. People without a login create one first.">
+        <Input aria-label="Email" type="email" required maxLength={254} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+      </Field>
       <Field label="Workspace role">
         <Select aria-label="Workspace role" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}>
           <option value="member">Member</option>
@@ -289,9 +274,46 @@ function NewUserForm({ brands, onDone }: { brands: Brand[]; onDone: () => void }
         {brands.map((brand) => <BrandRoleOptions key={brand.id} brand={brand} value={roles[brand.id] ?? ""}
           onChange={(role) => setRoles({ ...roles, [brand.id]: role })} />)}
       </fieldset>}
-      {canSetPassword && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.must_change_password} onChange={(e) => setForm({ ...form, must_change_password: e.target.checked })} /> Ask them to change the password at first sign-in</label>}
-      <ErrorBox error={create.error} />
-      <Button type="submit" disabled={create.isPending}>Add</Button>
+      <ErrorBox error={invite.error} />
+      <Button type="submit" disabled={invite.isPending}>{invite.isPending ? "Sending…" : "Send invitation"}</Button>
     </form>
   );
+}
+
+function PendingInvitations({ brands }: { brands: Brand[] }) {
+  const qc = useQueryClient();
+  const { data: invitations = [], error } = useQuery({ queryKey: ["invitations"], queryFn: () => api.get<Invitation[]>("/invitations") });
+  const refresh = () => qc.invalidateQueries({ queryKey: ["invitations"] });
+  const resend = useMutation({
+    mutationFn: (i: Invitation) => api.post<Invitation>("/invitations", {
+      email: i.email, role: i.role,
+      brand_assignments: Object.entries(i.brand_roles).map(([brand_id, role]) => ({ brand_id, role })),
+    }),
+    onSuccess: refresh,
+  });
+  const revoke = useMutation({ mutationFn: (i: Invitation) => api.delete(`/invitations/${i.id}`), onSuccess: refresh });
+  if (error) return <ErrorBox error={error} />;
+  if (!invitations.length) return null;
+  const access = (i: Invitation) => i.role === "admin" ? "All brands · Workspace administrator"
+    : Object.entries(i.brand_roles).flatMap(([id, role]) => {
+      const brand = brands.find(b => b.id === id);
+      return brand ? [`${brand.brand_name || brand.name}: ${roleLabel(role)}`] : [];
+    }).join("; ") || "No brand access";
+  return <section aria-label="Pending invitations" className="mb-4"><CardContent>
+    <h2 className="mb-2 text-sm font-medium">Pending invitations</h2>
+    <Table>
+      <THead><TR><TH>Email</TH><TH>Brand access</TH><TH>Expires</TH><TH /></TR></THead>
+      <TBody>{invitations.map(i => <TR key={i.id}>
+        <TD className="font-medium">{i.email}</TD>
+        <TD className="text-sm">{access(i)}</TD>
+        <TD className="text-xs text-muted-foreground">{new Date(i.expires_at) < new Date() ? "Expired" : new Date(i.expires_at).toLocaleDateString()}</TD>
+        <TD className="text-right whitespace-nowrap">
+          <Button size="sm" variant="ghost" disabled={resend.isPending} onClick={() => resend.mutate(i)}>Resend</Button>
+          <Button size="sm" variant="ghost" disabled={revoke.isPending} onClick={() => { if (confirm(`Revoke the invitation for ${i.email}?`)) revoke.mutate(i); }}>Revoke</Button>
+        </TD>
+      </TR>)}</TBody>
+    </Table>
+    <ErrorBox error={resend.error || revoke.error} />
+    {resend.data && <div className="mt-3"><InviteLink invitation={resend.data} /></div>}
+  </CardContent></section>;
 }

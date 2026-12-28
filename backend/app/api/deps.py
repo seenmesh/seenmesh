@@ -94,21 +94,24 @@ def _cloud_principal(request: Request, db: Session, marker: str) -> Principal:
     return resolve_cloud_user(request, db, account, data, user_id=user_id)
 
 
+def ensure_cloud_user(db: Session, user_id: uuid.UUID, email: str, name: str) -> bool:
+    """Create the workspace user for a verified cloud identity. Returns False when it already exists."""
+    from sqlalchemy.dialects.postgresql import insert
+    # Never merge with an existing workspace login by email.
+    if not email or db.scalar(select(User.id).where(User.email == email)):
+        email = f"{user_id}@identity.invalid"
+    return bool(db.scalar(insert(User).values(id=user_id, email=email, name=name[:200], password_hash="!",
+                                              role="member").on_conflict_do_nothing().returning(User.id)))
+
+
 def resolve_cloud_user(request: Request, db: Session, account: uuid.UUID, data: dict, *, user_id: uuid.UUID) -> Principal:
     """Resolve a verified cloud identity to its existing tenant-scoped core user."""
-    from sqlalchemy.dialects.postgresql import insert
     settings = get_settings()
     if settings.shared_cloud:
         tenancy.bind_workspace(db, account)
     user = db.get(User, user_id)
     if user is None:
-        # Never merge with an existing workspace login by email.
-        address = data["email"]
-        if not address or db.scalar(select(User.id).where(User.email == address)):
-            address = f"{user_id}@identity.invalid"
-        created = db.scalar(insert(User).values(id=user_id, email=address, name=data["name"][:200],
-                            password_hash="!", role="member").on_conflict_do_nothing().returning(User.id))
-        if created:
+        if ensure_cloud_user(db, user_id, data["email"], data["name"]):
             db.add(AccountMembership(account_id=account, user_id=user_id, role="member"))
         db.commit()
         user = db.get(User, user_id)

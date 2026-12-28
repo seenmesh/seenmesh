@@ -8,6 +8,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 
+def join(owner, guest, workspace, email):
+    """Invite an email to a workspace and open the emailed link as the guest."""
+    invited = owner.post("/api/invitations", json={"email": email},
+                         headers={"X-Auth-Token": f"seenmesh-cloud-session:{workspace}"})
+    assert invited.status_code == 201, invited.text
+    return guest.get(urlsplit(invited.json()["link"]).path)
+
+
 def test_workspace_marker_requires_the_current_prefix_and_account():
     from fastapi import HTTPException
 
@@ -92,7 +100,7 @@ def test_directory_account_switch_survives_new_clients(monkeypatch):
     marker = {"X-Auth-Token": "seenmesh-cloud-session:" + shared}
     assert guest.post("/api/auth/cloud/select", headers=marker).status_code == 404
     assert (
-        submit(owner, f"/console/{shared}/members/", email=name + "@example.com").status_code == 303
+        join(owner, guest, shared, name + "@example.com").status_code == 303
     )
     selected = guest.post("/api/auth/cloud/select", headers=marker)
     assert selected.status_code == 200
@@ -119,7 +127,7 @@ def test_directory_account_switch_survives_new_clients(monkeypatch):
     legacy_url = f"/dashboard/org/{personal}{path}"
     signin = guest.get(legacy_url).headers["location"]
     assert urlsplit(signin).path == "/login"
-    assert parse_qs(urlsplit(signin).query) == {"account": [personal], "next": [path]}
+    assert parse_qs(urlsplit(signin).query) == {"workspace": [personal], "next": [path]}
     assert guest.get(signin).status_code == 200
     follow = submit(guest, signin, email=name + "@example.com", password="Example#password24").headers["location"]
     assert guest.get(follow).headers["location"] == path

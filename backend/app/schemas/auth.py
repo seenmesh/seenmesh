@@ -63,6 +63,36 @@ class UserCreate(BaseModel):
     brand_assignments: list[BrandAssignment] = Field(default_factory=list)
 
 
+class InvitationIn(BaseModel):
+    email: EmailStr
+    role: str = "member"
+    brand_assignments: list[BrandAssignment] = Field(default_factory=list)
+
+
+class InvitationOut(ORMModel):
+    id: uuid.UUID
+    email: str
+    role: str
+    brand_roles: dict[str, str]
+    created_at: datetime
+    expires_at: datetime
+    # Present only in the response that creates the link. The link is never stored.
+    link: str | None = None
+    email_sent: bool = False
+
+
+class InvitationPreview(BaseModel):
+    email: str
+    workspace: str
+    registered: bool
+
+
+class InvitationAccept(BaseModel):
+    full_name: str = Field(default="", max_length=150)
+    password: str = Field(default="", max_length=256)
+    password_confirmation: str = Field(default="", max_length=256)
+
+
 class UserUpdate(BaseModel):
     email: EmailStr | None = None
     name: str | None = None

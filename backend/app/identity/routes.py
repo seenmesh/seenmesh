@@ -19,12 +19,16 @@ from app.schemas.auth import profile_timezone
 from app.core import turnstile
 from app.core.config import get_settings
 from app.core.db import get_db
+from app.core import tenancy
+from app.core.cloud_auth import workspace_user_id
+from app.api.deps import ensure_cloud_user
+from app.models import User
+from app.services import invitations
 
 from . import verification
 from .accounts import (
     account,
     accounts,
-    invite_member,
     landing,
     remember,
     rename_account,
@@ -64,8 +68,8 @@ def local_target(value):
     if "\\" in path or "//" in path or any(part in (".", "..") for part in path.split("/")):
         return "/"
     section = path.split("/", 2)[1]
-    if section not in ("", "account", "accounts", "billing", "brand", "brands", "connections", "integrations", "notifications",
-                       "profile", "providers", "setup", "staff", "system-settings", "team", "usage"):
+    if section not in ("", "accounts", "billing", "brand", "brands", "connections", "integrations", "invite", "notifications",
+                       "profile", "providers", "setup", "staff", "system-settings", "team", "usage", "workspace"):
         return "/"
     return value
 
@@ -81,7 +85,7 @@ def target_for(pk, next):
 
 
 def auth_link(path, pk=None, next="/"):
-    params = {"account": str(pk)} if pk else {}
+    params = {"workspace": str(pk)} if pk else {}
     if next != "/":
         params["next"] = next
     return path + ("?" + urlencode(params) if params else "")
@@ -115,6 +119,8 @@ def workspace_login(
     return redirect(target)
 
 
+@router.get("/dashboard/workspaces/{pk:uuid}")
+@router.get("/dashboard/workspaces/{pk:uuid}/{path:path}")
 @router.get("/dashboard/accounts/{pk:uuid}")
 @router.get("/dashboard/accounts/{pk:uuid}/{path:path}")
 @router.get("/dashboard/org/{pk:uuid}")
@@ -149,16 +155,16 @@ def select_account(
 
 @router.get("/signup")
 @router.get("/login")
-def signin_page(request: Request, account: UUID | None = None, next: str = "/", db=Depends(database)):
+def signin_page(request: Request, workspace: UUID | None = None, next: str = "/", db=Depends(database)):
     signup = request.url.path.rstrip("/") == "/signup"
     enabled = get_settings().public_signup_enabled
     if signup and not enabled:
         raise HTTPException(403, "Public signup is disabled")
     next = local_target(next)
-    target = target_for(account, next)
+    target = target_for(workspace, next)
     if user_for(request, db):
         return redirect(target)
-    alternate = auth_link("/login" if signup else "/signup", account, next)
+    alternate = auth_link("/login" if signup else "/signup", workspace, next)
     return page(
         request,
         "auth.html",
@@ -190,11 +196,11 @@ def signup(
     email: EmailStr = Form(),
     password1: str = Form(),
     password2: str = Form(),
-    account: UUID | None = None,
+    workspace: UUID | None = None,
     next: str = "/",
     db=Depends(database),
 ):
-    target = target_for(account, next)
+    target = target_for(workspace, next)
 
     def create_account(name, email, password_hash):
         if get_settings().require_email_verification:
@@ -226,7 +232,7 @@ def login(
     request: Request,
     email: EmailStr = Form(),
     password: str = Form(),
-    account: UUID | None = None,
+    workspace: UUID | None = None,
     next: str = "/",
     db=Depends(database),
 ):
@@ -236,7 +242,7 @@ def login(
     valid = password_matches(password, user["password_hash"] if user else None)
     if not (valid and user and user["is_active"]):
         raise HTTPException(401, "Incorrect email or password")
-    target = target_for(account, next)
+    target = target_for(workspace, next)
     if get_settings().require_email_verification and user["verified_email"] != email.lower():
         return verification.challenge(request, db, email.lower(), user["password_hash"], target, user_id=user["id"])
     return new_session(request, db, user, target)
@@ -432,22 +438,29 @@ def rename(
     return {"name": rename_account(db, pk, name)}
 
 
-@router.post("/console/{pk}/members/")
-def invite(
-    pk: UUID,
-    request: Request,
-    email: EmailStr = Form(),
-    csrf_token: str = Form(),
-    user=Depends(signed_in),
-    db=Depends(database),
-):
-    check_form(request, csrf_token)
-    account(db, user["id"], pk, owner=True)
-    invite_member(db, pk, email)
-    if "application/json" in request.headers.get("accept", ""):
-        return Response(status_code=204)
-    remember(db, user["id"], pk)
-    return redirect("/team")
+@router.get("/invite/{pk}/{token}")
+def accept_invitation(request: Request, pk: UUID, token: str, private=Depends(database), db=Depends(get_db)):
+    """Opening the emailed link while signed in as the invited email joins the workspace."""
+    user = user_for(request, private)
+    if not user:
+        # Signing in or registering returns here.
+        return redirect(auth_link("/login", next=f"/invite/{pk}/{token}"))
+    tenancy.bind_workspace(db, pk)
+    invitation = invitations.find(db, pk, token)
+    if invitation is None:
+        raise HTTPException(404, "This invitation is no longer valid. Ask for a new one.")
+    if user["email"].lower() != invitation.email:
+        raise HTTPException(403, "This invitation was sent to a different email address. Sign in with that email to accept it.")
+    private.execute(
+        "INSERT INTO cloud_workspace_members(workspace_id,user_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
+        (pk, user["id"]),
+    )
+    person = workspace_user_id(pk, user["id"])
+    ensure_cloud_user(db, person, user["email"].lower(), user["name"])
+    invitations.accept(db, invitation, db.get(User, person))
+    db.commit()
+    remember(private, user["id"], pk)
+    return redirect("/")
 
 
 @router.get("/dashboard/account")

@@ -25,16 +25,10 @@ def install_hosted_membership(conn):
             ON m.account_id=account AND m.user_id=u.id WHERE u.tenant_id=account AND u.id=person
             AND (NOT u.is_active OR m.is_active IS DISTINCT FROM true))
         $$""")
-    run("""CREATE OR REPLACE FUNCTION seenmesh_reinvite_member(account uuid, person uuid)
-        RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
-        INSERT INTO public.account_memberships(tenant_id,account_id,user_id,role,is_active)
-        SELECT account,account,u.id,'member',true FROM public.users u
-        WHERE u.tenant_id=account AND u.id=person AND u.is_active
-        ON CONFLICT(account_id,user_id) DO UPDATE SET is_active=true
-        $$""")
-    for name in ("seenmesh_member_enabled", "seenmesh_reinvite_member"):
-        run(f"REVOKE ALL ON FUNCTION {name}(uuid,uuid) FROM PUBLIC")
-        run(f"GRANT EXECUTE ON FUNCTION {name}(uuid,uuid) TO seenmesh_directory")
+    # Accepting an invitation now restores a membership through the workspace's own session.
+    run("DROP FUNCTION IF EXISTS seenmesh_reinvite_member(uuid,uuid)")
+    run("REVOKE ALL ON FUNCTION seenmesh_member_enabled(uuid,uuid) FROM PUBLIC")
+    run("GRANT EXECUTE ON FUNCTION seenmesh_member_enabled(uuid,uuid) TO seenmesh_directory")
 
 
 def install_account_directory(conn):

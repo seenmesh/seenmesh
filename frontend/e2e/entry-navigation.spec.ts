@@ -10,7 +10,8 @@ const admin = { id: "admin-id", name: "Gary", email: "gary@example.com", role: "
 const person = { ...admin, id: "person-id", name: "Alex", email: "alex@example.com", role: "member" };
 const member = (role: string) => ({ user_id: person.id, name: person.name, email: person.email, role, user_role: "member", effective_role: role, is_active: true, added_at: admin.created_at });
 
-async function mockApp(page: Page, options: { empty?: boolean; viewer?: boolean; owner?: boolean; role?: "owner" | "editor" | "viewer"; active?: number } = {}) {
+async function mockApp(page: Page, options: { empty?: boolean; viewer?: boolean; owner?: boolean; role?: "owner" | "editor" | "viewer"; active?: number; mail?: boolean } = {}) {
+  let invitations: { id: string; email: string }[] = [];
   let brands = options.empty ? [] : [{ ...mockreal, logo_version: null as string | null }, { ...hirelala, logo_version: null as string | null }];
   const deletedBrands: typeof brands = [];
   const deletedAt = new Date();
@@ -103,6 +104,18 @@ async function mockApp(page: Page, options: { empty?: boolean; viewer?: boolean;
         for (const assignment of body.brand_assignments) members[assignment.brand_id].push({ ...member(assignment.role), user_id: created.id, name: created.name, email: created.email });
         data = created;
       } else data = users;
+    } else if (path === "/invitations") {
+      if (method === "POST") {
+        const invitation = {
+          id: "invite-" + body.email, email: body.email, role: body.role, created_at: "2026-01-01T00:00:00Z", expires_at: "2099-01-08T00:00:00Z",
+          brand_roles: Object.fromEntries(body.brand_assignments.map((a: { brand_id: string; role: string }) => [a.brand_id, a.role])),
+        };
+        invitations = [...invitations.filter(i => i.email !== body.email), invitation];
+        data = { ...invitation, link: "http://localhost/invite/own/secret-token", email_sent: !!options.mail };
+      } else data = invitations;
+    } else if (path.startsWith("/invitations/")) {
+      invitations = invitations.filter(i => i.id !== path.split("/")[2]);
+      await route.fulfill({ status: 204 }); return;
     } else if (/\/members\//.test(path)) {
       const [, , pid, , uid] = path.split("/");
       members[pid] = members[pid].filter((m) => m.user_id !== uid);
@@ -842,13 +855,13 @@ test("failed brand access saves keep drafts and retry only unsaved changes", asy
   expect(requests.filter((r) => r.method === "PUT" && r.path.includes(hirelala.id))).toHaveLength(1);
 });
 
-test("new people receive independent brand assignments without account admin rights", async ({ page }, testInfo) => {
+test("one invitation form sends independent brand assignments and lists the pending invitation", async ({ page }, testInfo) => {
   const requests = await mockApp(page);
   await page.goto("/team");
-  await page.getByRole("button", { name: "Add" }).click();
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
+  await expect(page.getByRole("dialog").getByRole("combobox")).toHaveCount(1);
+  await expect(page.getByText(/Cloud email|Workspace email|Temporary password/)).toHaveCount(0);
   await page.getByRole("textbox", { name: "Email", exact: true }).fill("new@example.com");
-  await page.getByRole("textbox", { name: "Name", exact: true }).fill("New Person");
-  await page.getByLabel("Temporary password", { exact: true }).fill("temporary-password");
   await page.getByRole("radiogroup", { name: "MockReal role" }).getByRole("radio", { name: "Admin", exact: true }).check();
   await page.getByRole("radiogroup", { name: "Hirelala role" }).getByRole("radio", { name: "Viewer", exact: true }).check();
   await page.screenshot({ path: testInfo.outputPath("add-person-radios.png") });
@@ -856,21 +869,32 @@ test("new people receive independent brand assignments without account admin rig
   await expect(page.getByRole("radiogroup", { name: "MockReal role" }).getByRole("radio", { name: "Admin", exact: true })).toBeChecked();
   expect(await page.getByRole("dialog").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("add-person-radios-mobile.png") });
-  await page.getByRole("dialog").getByRole("button", { name: "Add" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Send invitation" }).click();
+  const created = requests.find((r) => r.path === "/invitations" && r.method === "POST")!.body;
+  expect(created).toEqual({ email: "new@example.com", role: "member", brand_assignments: [{ brand_id: mockreal.id, role: "owner" }, { brand_id: hirelala.id, role: "viewer" }] });
+  // Without outgoing email the admin shares the link by hand.
+  await expect(page.getByRole("dialog").getByText("No email was sent. Share this link with new@example.com.")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Invitation link" })).toHaveValue("http://localhost/invite/own/secret-token");
+  await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  const created = requests.find((r) => r.path === "/users" && r.method === "POST")!.body;
-  expect(created.role).toBe("member");
-  expect(created.brand_assignments).toEqual([{ brand_id: mockreal.id, role: "owner" }, { brand_id: hirelala.id, role: "viewer" }]);
-  await expect(page.getByRole("row").filter({ hasText: "new@example.com" })).toContainText("Admin");
+  const pending = page.getByRole("region", { name: "Pending invitations" });
+  await expect(pending.getByRole("row").filter({ hasText: "new@example.com" })).toContainText("MockReal: Admin; Hirelala: Viewer");
+  expect(requests.some((r) => r.path === "/users" && r.method === "POST")).toBe(false);
+  await pending.getByRole("button", { name: "Resend" }).click();
+  await expect(pending.getByRole("textbox", { name: "Invitation link" })).toBeVisible();
+  page.on("dialog", dialog => dialog.accept());
+  await pending.getByRole("button", { name: "Revoke" }).click();
+  await expect(pending).toHaveCount(0);
+  expect(requests.some((r) => r.path === "/invitations/invite-new@example.com" && r.method === "DELETE")).toBe(true);
 });
 
 test("viewers can view Team without account-management controls", async ({ page }) => {
   const requests = await mockApp(page, { viewer: true });
   await page.goto("/team");
   await expect(page.getByRole("row").filter({ hasText: "alex@example.com" })).toContainText("Viewer");
-  await expect(page.getByRole("button", { name: "Add" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Invite" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Manage access" })).toHaveCount(0);
-  expect(requests.some((r) => r.path === "/users")).toBe(false);
+  expect(requests.some((r) => r.path === "/users" || r.path === "/invitations")).toBe(false);
 });
 
 test("table header filters fit a narrow workspace across pages and restore keyboard focus", async ({ page }) => {
@@ -1427,21 +1451,22 @@ test("RSS URLs and Google News belong to each brand while article limits stay in
   await expect(page.getByRole("button", { name: "Add", exact: true })).toHaveCount(0);
 });
 
-test("account administrator creation skips individual brand assignments", async ({ page }) => {
-  const requests = await mockApp(page);
+test("inviting a workspace administrator skips individual brand assignments", async ({ page }) => {
+  const requests = await mockApp(page, { mail: true });
   await page.goto("/team");
-  await page.getByRole("button", { name: "Add" }).click();
-  const dialog = page.getByRole("dialog", { name: "Add a person" });
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Invite a person" });
   await dialog.getByLabel("Email", { exact: true }).fill("admin2@example.com");
-  await dialog.getByLabel("Temporary password", { exact: true }).fill("temporary-password");
   await dialog.getByRole("radiogroup", { name: "MockReal role" }).getByRole("radio", { name: "Editor" }).check();
   await dialog.getByRole("combobox", { name: "Workspace role" }).selectOption("admin");
   await expect(dialog.getByRole("group", { name: "Brand access" })).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Add" }).click();
-  await expect(dialog).toHaveCount(0);
-  expect(requests.find(r => r.path === "/users" && r.method === "POST")?.body)
-    .toMatchObject({ role: "admin", brand_assignments: [] });
-  await expect(page.getByRole("row").filter({ hasText: "admin2@example.com" })).toContainText("All brands · Workspace administrator");
+  await dialog.getByRole("button", { name: "Send invitation" }).click();
+  await expect(dialog.getByText("Invitation sent to admin2@example.com.", { exact: false })).toBeVisible();
+  expect(requests.find(r => r.path === "/invitations" && r.method === "POST")?.body)
+    .toEqual({ email: "admin2@example.com", role: "admin", brand_assignments: [] });
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("region", { name: "Pending invitations" }).getByRole("row").filter({ hasText: "admin2@example.com" }))
+    .toContainText("All brands · Workspace administrator");
 });
 
 test("brand rows highlight configured sources and warn only for GA4 and GSC", async ({ page }) => {
@@ -1525,7 +1550,7 @@ test("administrators manage website logins separately from the shared analyst", 
     grant = body.connection_id;
     return route.fulfill({ status: 204 });
   });
-  await page.goto("/account");
+  await page.goto("/workspace");
   await expect(page.getByText("AI analyst", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "LLM settings" })).toHaveCount(0);
   await page.getByRole("button", { name: "System settings", exact: true }).click();
@@ -1671,7 +1696,7 @@ test("brand chat answers follow-ups, keeps the conversation when collapsed and r
   await page.getByLabel("Current brand").selectOption(hirelala.id);
   await expect(page.getByRole("textbox", { name: "Question about this brand" })).toBeVisible();
   await expect(page.getByText("Organic sessions fell by 18.", { exact: true })).toHaveCount(0);
-  await page.goto("/account");
+  await page.goto("/workspace");
   await expect(page.getByRole("heading", { name: /^Workspace/, level: 1 })).toBeVisible();
   await expect(page.getByRole("button", { name: "Ask", exact: true })).toHaveCount(0);
 });
@@ -1861,7 +1886,7 @@ test("switching accounts shows only that account's brands and survives refresh",
   await page.route("**/api/brands", route => route.fulfill({
     json: route.request().headers()["x-account-id"] === client.id ? [hirelala] : [mockreal],
   }));
-  for (const path of ["/providers", "/team", "/account"]) {
+  for (const path of ["/providers", "/team", "/workspace"]) {
     await page.goto(path);
     await expect(page.locator("aside").getByRole("button", { name: "Switch workspace" })).toBeVisible();
   }
@@ -3391,4 +3416,36 @@ test("repeating search patterns list their searches and draft a page only for un
   await expect(page.getByLabel("Channel")).toHaveValue("landing_page");
   await expect(page.getByLabel("Topic or goal")).toHaveValue("mock interview for nurses");
   await expect(page.getByText(/do not publish near-duplicates/)).toBeVisible();
+});
+
+test("an invitation link lets a new person set a password and join, and asks an existing login to sign in", async ({ page }) => {
+  let registered = false;
+  const accepted: any[] = [];
+  await page.route("**/api/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/meta") return route.fulfill({ json: { auth_required: true, auth_mode: "users", users_exist: true } });
+    if (path === "/api/auth/invitations/acct/secret") return route.fulfill({ json: { email: "new@example.com", workspace: "Acme", registered } });
+    if (path === "/api/auth/invitations/acct/secret/accept") {
+      accepted.push(route.request().postDataJSON());
+      return route.fulfill({ json: { token: "new-session", expires_at: "2099-01-01T00:00:00Z", user: { id: "new", email: "new@example.com", name: "New Person", role: "admin", must_change_password: false } } });
+    }
+    if (path === "/api/auth/invitations/acct/gone") return route.fulfill({ status: 404, json: { detail: "This invitation is no longer valid. Ask for a new one." } });
+    return route.fulfill({ json: [] });
+  });
+  await page.goto("/invite/acct/gone");
+  await expect(page.getByText("This invitation is no longer valid. Ask for a new one.")).toBeVisible();
+  registered = true;
+  await page.goto("/invite/acct/secret");
+  await expect(page.getByRole("status").filter({ hasText: "Sign in as new@example.com to join Acme." })).toBeVisible();
+  await expect(page.getByLabel("Email")).toBeVisible();
+  registered = false;
+  await page.goto("/invite/acct/secret");
+  await expect(page.getByRole("heading", { name: "Join Acme" })).toBeVisible();
+  await page.getByLabel("Name", { exact: true }).fill("New Person");
+  await page.getByLabel("Password", { exact: true }).fill("a-long-password");
+  await page.getByLabel("Repeat password", { exact: true }).fill("a-long-password");
+  await page.getByRole("button", { name: "Create login and join" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  expect(accepted).toEqual([{ full_name: "New Person", password: "a-long-password", password_confirmation: "a-long-password" }]);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("seenmesh-app")!).state.accountId)).toBe("acct");
 });

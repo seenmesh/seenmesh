@@ -16,11 +16,12 @@ from app.models.plan_activity import PlanActivity
 from app.models.brand import Competitor, Domain, Keyword, Brand
 from app.models.provider import ProviderConnection, ProviderUsage
 from app.models.user import BrandMember, User, UserSession
+from app.models.invitation import Invitation
 from app.models.seo import (AuditFinding, Backlink, BacklinkProfileSnapshot, BingSearchObservation, CrawlRun, KeywordMetric, RankedKeyword, RankObservation, PageSnapshot, PerformanceObservation, ReferringDomain,
                             SearchObservation)
 
 __all__ = [
-    "Base", "AccountPolicy", "UsageEntry", "Organization", "ChatConversation", "ChatExchange", "Brand", "Domain", "Competitor", "Keyword", "ProviderConnection", "ProviderUsage",
+    "Base", "Invitation", "AccountPolicy", "UsageEntry", "Organization", "ChatConversation", "ChatExchange", "Brand", "Domain", "Competitor", "Keyword", "ProviderConnection", "ProviderUsage",
     "CollectionJob", "JobLog", "RawArtifact", "Schedule", "OAuthState", "GoogleLoginState", "PlanItem", "User", "BrandMember", "UserSession", "ContentDraft", "Notification", "ScorecardSnapshot", "CrawlRun", "PageSnapshot", "AuditFinding",
     "PerformanceObservation", "Backlink", "BacklinkProfileSnapshot",
     "KeywordMetric",

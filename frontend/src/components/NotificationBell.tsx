@@ -21,7 +21,7 @@ export function NotificationBell({ onNavigate }: { onNavigate?: () => void }) {
   if (!user && !cloudPage) return null;
   const unread = data?.unread ?? 0;
   return (
-    <Link reloadDocument={hostedDashboard} to={hostedDashboard ? "/notifications" : "/account/notifications"} onClick={onNavigate} data-tooltip="Notifications"
+    <Link reloadDocument={hostedDashboard} to="/notifications" onClick={onNavigate} data-tooltip="Notifications"
       aria-label={unread ? `Notifications (${unread} unread)` : "Notifications"}
       className="relative inline-flex rounded-md p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">
       <Bell className="h-4 w-4" />

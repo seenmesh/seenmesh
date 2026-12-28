@@ -546,7 +546,7 @@ def _connections_return(account_id: uuid.UUID, result: str) -> RedirectResponse:
         # A different tab may have switched accounts while the provider was open.
         path = "/api/auth/cloud/login?" + urlencode({"organization": account_id, "next": path})
     elif settings.shared_cloud and settings.public_base_url.rstrip("/") == settings.cloud_issuer.rstrip("/"):
-        path = f"/dashboard/accounts/{account_id}" + path
+        path = f"/dashboard/workspaces/{account_id}" + path
     return RedirectResponse(path, status_code=302)
 
 

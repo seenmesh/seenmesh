@@ -6,6 +6,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { useAppStore } from "@/store/app";
 import { ChangePassword, Login, type LoginMeta } from "@/pages/Login";
 import { TeamPage } from "@/pages/Team";
+import { InvitePage } from "@/pages/Invite";
 import { BrandsPage } from "@/pages/Brands";
 import { RecentlyDeletedBrandsPage } from "@/pages/RecentlyDeletedBrands";
 import { Setup } from "@/pages/Setup";
@@ -77,6 +78,8 @@ export default function App() {
       </EmptyState>
     </main>;
   }
+  const invite = !hostedDashboard && meta ? window.location.pathname.match(/^\/invite\/([^/]+)\/([^/]+)\/?$/) : null;
+  if (invite && meta) return <InvitePage account={invite[1]} token={invite[2]} meta={meta} googleError={googleError} />;
   if (meta?.auth_required && !token) return <Login meta={meta} googleError={googleError} />;
   if (user?.must_change_password) return <ChangePassword />;
   return <Gate />;
@@ -127,8 +130,8 @@ function Gate() {
         <Route path="/integrations/connections" element={<IntegrationsPage tab="accounts" />} />
         <Route path="/connections" element={<IntegrationsPage />} />
         <Route path="/providers" element={<IntegrationsPage tab="providers" />} />
-        <Route path="/account/notifications" element={hostedDashboard ? <PersonalRedirect to="/notifications" /> : <NotificationsPage />} />
-        <Route path="/account" element={<AccountPage />} />
+        <Route path="/notifications" element={hostedDashboard ? <PersonalRedirect to="/notifications" /> : <NotificationsPage />} />
+        <Route path="/workspace" element={<AccountPage />} />
         {accountPages.map(({ to, Page }) => <Route key={to} path={to} element={<Page />} />)}
         <Route path="/profile" element={hostedDashboard ? <PersonalRedirect to="/profile" /> : <ProfilePage />} />
       </Route>

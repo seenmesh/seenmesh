@@ -111,7 +111,7 @@ def callback(request: Request, state: str = "", code: str = ""):
     organization = UUID(state.split(":")[0]) if s.shared_cloud else None
     if claims["nonce"] != state or claims["sub"] != identity(tokens["access_token"], organization)["sub"]:
         raise HTTPException(403, "Cloud identity mismatch")
-    home = f"/dashboard/accounts/{organization}" if organization and s.public_base_url.rstrip("/") == issuer else "/"
+    home = f"/dashboard/workspaces/{organization}" if organization and s.public_base_url.rstrip("/") == issuer else "/"
     response = RedirectResponse(home + "#gauth=" + MARKER + (":" + str(organization) if organization else ""), headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
     response.delete_cookie(FLOW, secure=True, httponly=True)
     response.set_cookie(SESSION, tokens["access_token"], secure=True, httponly=True, samesite="lax",
