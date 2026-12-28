@@ -30,6 +30,27 @@ def test_fewer_than_three_distinct_members_is_not_a_set():
     assert find_page_sets([("crm for dentists", 9), ("crm for lawyers", 9), ("crm for plumbers", 1)])[0]["count"] == 3
 
 
+def test_a_wording_that_adds_or_drops_words_joins_the_set_and_a_swapped_word_does_not():
+    same = [("ai search visibility for ecommerce", None), ("ai search visibility for publishers", None),
+            ("ai search for local businesses", None), ("best ai search visibility for banks", None)]
+    other = [("ai visibility tool for agencies", None), ("ai search monitoring for pr", None), ("ai overviews for branded searches", None),
+             ("crm for dentists", None), ("erp for dentists", None)]
+    sets = find_page_sets(same + other)
+    assert [(s["pattern"], s["url_pattern"], s["count"]) for s in sets] == [
+        ("ai search visibility for [audience]", "/ai-search-visibility/for-[audience]", 4)]
+    assert sorted(k["keyword"] for k in sets[0]["keywords"]) == sorted(text for text, _ in same)
+    # A swapped word is a different product, however many other words match.
+    assert find_page_sets([("email marketing software for nonprofits", None), ("email hosting software for startups", None),
+                           ("email verification software for agencies", None)]) == []
+    assert find_page_sets([("best running shoes for women", None), ("best trail shoes for men", None), ("best hiking shoes for kids", None)]) == []
+    # One shared word, or a different connector, is not the same page type. An audience is listed once.
+    assert find_page_sets([("tracking for agencies", None), ("rank tracking for startups", None), ("site tracking for shops", None)]) == []
+    assert find_page_sets([("ai search visibility for shops", None), ("ai search in europe", None), ("ai search with alerts", None)]) == []
+    twice = find_page_sets([("ai search visibility for shops", 9), ("ai search for shops", 1), ("ai search visibility for banks", 1),
+                            ("ai search visibility for schools", 1)])
+    assert twice[0]["count"] == 3 and "ai search for shops" not in [k["keyword"] for k in twice[0]["keywords"]]
+
+
 def test_comparison_and_brand_searches_are_left_to_other_tasks():
     assert find_page_sets([("acme vs zoho", 9), ("acme vs hubspot", 9), ("acme vs pipedrive", 9),
                            ("zoho alternatives", 5), ("hubspot alternatives", 5), ("pipedrive alternatives", 5),

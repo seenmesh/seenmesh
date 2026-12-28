@@ -173,6 +173,24 @@ def find_page_sets(phrases, pages=(), skip=(), limit=5, shown=12):
                 continue
             groups[("before", key[j:])][key[:j]] = (text, impressions, words, part, ranking)
 
+    # A wording that only adds or drops words describes the same page type: "ai search for" and "ai search visibility for".
+    # Join those, largest group first, so a pattern is not missed because each wording has too few searches. A swapped
+    # word is a different product ("email hosting software for", "email marketing software for") and never joins.
+    joined = []
+    for (side, fixed), members in sorted(groups.items(), key=lambda g: (-len(g[1]), g[0])):
+        if side != "after":
+            continue
+        head = set(fixed[:-1]) - STOPWORDS
+        home = next((j for j in joined if j[0][-1] == fixed[-1] and len(head & j[1]) >= 2
+                     and (head <= j[1] or j[1] <= head)), None)
+        if home:
+            for part, member in members.items():
+                home[2].setdefault(part, member)
+        else:
+            joined.append((fixed, head, dict(members)))
+    groups = {key: members for key, members in groups.items() if key[0] == "before"}
+    groups.update({("after", fixed): members for fixed, _, members in joined})
+
     ranked = []
     for (side, fixed), members in groups.items():
         need = 5 if len(fixed) == 1 else 3
@@ -197,7 +215,7 @@ def find_page_sets(phrases, pages=(), skip=(), limit=5, shown=12):
             continue
         used.update(m[0] for m in free)
         # Show the fixed words the way most members spell them.
-        spellings = Counter(tuple(m[2][:len(fixed)] if side == "after" else m[2][len(m[2]) - len(fixed):]) for m in free)
+        spellings = Counter(tuple(m[2][:len(m[2]) - len(m[3])] if side == "after" else m[2][len(m[2]) - len(fixed):]) for m in free)
         words = list(max(spellings, key=lambda spelling: (spellings[spelling], spelling)))
         if side == "after":
             name = CONNECTORS[words[-1]]
