@@ -58,7 +58,6 @@ const settings: NavTab[] = [
   { id: "marketing-profile", label: "Marketing profile" },
   { id: "data-sources", label: "Data sources" },
   { id: "revenue", label: "Revenue model" },
-  { id: "usage", label: "Usage and budget" },
 ];
 
 /** The whole left-hand menu. Sections with `tabs` render as collapsible sub-menus; there is no second grouping level. */

@@ -65,8 +65,8 @@ def check_budget(db: Session, brand: Brand) -> None:
     used = monthly_tokens(db, brand.id)
     if used >= budget:
         raise BudgetExceeded(
-            f"This brand has used {used:,} of its {budget:,} monthly AI token budget. Raise it under Settings "
-            "or wait for next month. (Set the budget to 0 for unlimited.)")
+            f"This brand has used {used:,} of its {budget:,} monthly AI token budget. It resets next month. "
+            "An administrator can raise or remove the budget.")
 
 
 def usage_summary(db: Session, brand_id: uuid.UUID, brand: Brand, months: int = 6) -> dict[str, Any]:

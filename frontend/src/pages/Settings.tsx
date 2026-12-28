@@ -1,8 +1,8 @@
 import { MarketingProfileCard } from "@/components/marketing/Profile";
 import { LocaleSelect } from "@/components/LocaleSelect";
 import { useState } from "react";
-import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type Brand } from "@/lib/api";
 import { confirmBrandDeletion, deletionNotice, useDomains, useBrand, useBrandId, useBrandPath, useDeleteBrand } from "@/hooks/useBrand";
 import { useActiveTab } from "@/hooks/useTabRoute";
@@ -29,10 +29,13 @@ export function SettingsPage() {
   const delBrand = useDeleteBrand(deleted => navigate("/", { replace: true, state: { deletedBrandId: deleted.id } }));
   const tab = useActiveTab(SETTINGS_TABS.map(t => t.id), "brand");
   const { hash } = useLocation();
+  const { tab: param } = useParams();
   const path = useBrandPath();
   // Links saved before Settings had sub-pages pointed at a card on one long page.
   const moved = { "#website-sources": "data-sources", "#marketing-profile": "marketing-profile" }[hash];
   if (moved) return <Navigate replace to={path("/settings/" + moved)} />;
+  // The Usage and budget page was removed. Its weekly summary option is on the Brand page.
+  if (param === "usage") return <Navigate replace to={path("/settings")} />;
   if (domainsError) return <ErrorBox error={domainsError} />;
   if (isLoading || !brand || !domains) return <Loading />;
   return (
@@ -51,6 +54,8 @@ export function SettingsPage() {
               <ErrorBox error={save.error} /><Button type="submit" disabled={save.isPending}>Save</Button>
             </form>
           </CardContent></Card>
+          <div className="space-y-8">
+          <WeeklySummaryCard pid={pid} settings={brand.settings as Record<string, any>} />
           <Card>
             <CardHeader><CardTitle>Danger zone</CardTitle></CardHeader>
             <CardContent className="space-y-3">
@@ -61,6 +66,7 @@ export function SettingsPage() {
               }}>{delBrand.isPending ? "Deleting…" : "Delete brand"}</Button>
             </CardContent>
           </Card>
+          </div>
         </>}
         {tab === "marketing-profile" && <MarketingProfileCard key={"profile-" + pid} pid={pid} />}
         {tab === "data-sources" && <>
@@ -68,49 +74,22 @@ export function SettingsPage() {
           <BrandMonitoringCard key={`rss-${pid}`} pid={pid} />
         </>}
         {tab === "revenue" && <RevenueModelCard pid={pid} />}
-        {tab === "usage" && <UsageBudgetCard pid={pid} settings={brand.settings as Record<string, any>} />}
       </div>
     </div>
   );
 }
 
-interface Usage { tokens_this_month: number; budget: number; budget_used_pct: number | null; by_provider: { provider_key: string; tokens: number; calls: number }[]; by_operation: { operation: string; tokens: number }[]; monthly_tokens: { month: string; tokens: number }[] }
-
-function UsageBudgetCard({ pid, settings }: { pid: string; settings: Record<string, any> }) {
+function WeeklySummaryCard({ pid, settings }: { pid: string; settings: Record<string, any> }) {
   const qc = useQueryClient();
-  const { data, error } = useQuery({ queryKey: ["usage", pid], queryFn: () => api.get<Usage>(`/brands/${pid}/usage`) });
-  const [budget, setBudget] = useState<string | null>(null);
-  const saveBudget = useMutation({
-    mutationFn: () => api.put(`/brands/${pid}/usage/budget`, { monthly_token_budget: Number(budget) }),
-    onSuccess: async () => {
-      await Promise.all([qc.invalidateQueries({ queryKey: ["usage", pid] }), qc.invalidateQueries({ queryKey: ["brand", pid] })]);
-      setBudget(null);
-    },
-  });
-  const saveDigest = useMutation({ mutationFn: (on: boolean) => api.patch(`/brands/${pid}`, { settings: { ...settings, digest_enabled: on } }), onSuccess: () => qc.invalidateQueries({ queryKey: ["brand", pid] }) });
-  const saving = saveBudget.isPending || saveDigest.isPending;
-  const pct = data?.budget_used_pct;
+  const save = useMutation({ mutationFn: (on: boolean) => api.patch(`/brands/${pid}`, { settings: { ...settings, digest_enabled: on } }), onSuccess: () => qc.invalidateQueries({ queryKey: ["brand", pid] }) });
   return (
     <Card>
-      <CardHeader><CardTitle info="AI tokens spent this month on visibility sampling, the analyst and content writing.">AI usage & budget</CardTitle></CardHeader>
+      <CardHeader><CardTitle>Weekly summary email</CardTitle></CardHeader>
       <CardContent className="space-y-3">
-        <div>
-          <div className="flex items-baseline justify-center gap-1.5 p-3 text-center"><span className="text-2xl font-semibold tabular-nums">{(data?.tokens_this_month ?? 0).toLocaleString()}</span><span className="text-sm text-muted-foreground">tokens / this month</span></div>
-        </div>
-        {pct != null && <div className="h-2 w-full rounded bg-slate-100 dark:bg-slate-800 overflow-hidden"><div className={"h-2 " + (pct >= 1 ? "bg-red-500" : pct >= 0.8 ? "bg-amber-500" : "bg-primary")} style={{ width: `${Math.min(100, pct * 100)}%` }} /></div>}
-        <form className="flex flex-wrap gap-2 items-end" onSubmit={(e) => { e.preventDefault(); if (budget && !saving) saveBudget.mutate(); }}>
-          <label className="min-w-0 flex-1 space-y-1 text-xs text-muted-foreground">Monthly brand token budget
-            <Input required type="number" min={0} step={1} disabled={!data || saving}
-              value={budget ?? data?.budget ?? ""} onChange={e => setBudget(e.target.value)} />
-          </label>
-          <Button type="submit" disabled={!budget || saving}>Save</Button>
-        </form>
-        <p className="text-xs text-muted-foreground">Enter 0 to remove this brand’s budget. Account limits and provider charges still apply.</p>
-        {saveBudget.isSuccess && budget === null && <p role="status" className="text-sm">Budget saved</p>}
-        <ErrorBox error={error || saveBudget.error || saveDigest.error} />
-        <label className="flex items-center gap-2 pt-2 text-sm"><input type="checkbox" disabled={saving}
-          checked={saveDigest.isPending ? saveDigest.variables : settings?.digest_enabled !== false}
-          onChange={e => saveDigest.mutate(e.target.checked)} /> Email members a weekly summary (Mondays)</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={save.isPending}
+          checked={save.isPending ? save.variables : settings?.digest_enabled !== false}
+          onChange={e => save.mutate(e.target.checked)} /> Email members a weekly summary (Mondays)</label>
+        <ErrorBox error={save.error} />
       </CardContent>
     </Card>
   );

@@ -147,27 +147,6 @@ test("entry pages remain available with no brands", async ({ page }, testInfo) =
   expect(requests.filter((r) => r.path.startsWith("/brands/") && r.path !== "/brands/deleted")).toEqual([]);
 });
 
-test("a brand token budget is preserved until an explicit zero removes it", async ({ page }) => {
-  const requests = await mockApp(page);
-  await page.route("**/api/brands/mockreal-id/usage", route => route.fulfill({ json: {
-    tokens_this_month: 250, budget: requests.some(r => r.method === "PUT") ? 0 : 5000,
-  } }));
-  await page.goto("/brand/mockreal/settings/usage");
-  const budget = page.getByLabel("Monthly brand token budget");
-  const save = budget.locator("xpath=ancestor::form").getByRole("button", { name: "Save" });
-  await expect(budget).toHaveValue("5000");
-  await expect(save).toBeDisabled();
-  await budget.fill("");
-  await expect(save).toBeDisabled();
-  await budget.fill("0");
-  await save.click();
-  await expect(page.getByText("Budget saved")).toBeVisible();
-  expect(requests.filter(r => r.method === "PUT")).toEqual([{
-    path: "/brands/mockreal-id/usage/budget", method: "PUT", body: { monthly_token_budget: 0 },
-  }]);
-  await expect(budget).toHaveValue("0");
-});
-
 test("old results bookmarks open the same brand’s Growth Plan", async ({ page }) => {
   await mockApp(page);
   for (const route of ["results", "actions"]) {
@@ -3203,16 +3182,23 @@ test("the Drafts page reviews a draft without applying or publishing changes aut
 });
 
 test("Settings opens as sub-pages and old card links land on the right one", async ({ page }) => {
-  await mockApp(page, { owner: true });
+  const requests = await mockApp(page, { owner: true });
   await page.goto("/brand/mockreal/settings");
   const menu = page.locator("aside").getByRole("group", { name: "Settings" });
-  await expect(menu.getByRole("link")).toHaveText(["Brand", "Marketing profile", "Data sources", "Revenue model", "Usage and budget"]);
+  await expect(menu.getByRole("link")).toHaveText(["Brand", "Marketing profile", "Data sources", "Revenue model"]);
   await expect(page.getByRole("button", { name: "Delete brand", exact: true })).toBeVisible();
   await expect(page.getByText("Website data sources", { exact: true })).toHaveCount(0);
-  await menu.getByRole("link", { name: "Usage and budget" }).click();
-  await expect(page).toHaveURL(/\/brand\/mockreal\/settings\/usage$/);
-  await expect(page.getByLabel("Monthly brand token budget")).toBeVisible();
+  await expect(page.getByLabel("Monthly brand token budget")).toHaveCount(0);
+  const summary = page.getByLabel("Email members a weekly summary (Mondays)");
+  await expect(summary).toBeChecked();
+  await summary.click();
+  await expect.poll(() => requests.find(r => r.method === "PATCH" && r.path === "/brands/mockreal-id")?.body?.settings?.digest_enabled).toBe(false);
+  await menu.getByRole("link", { name: "Revenue model" }).click();
+  await expect(page).toHaveURL(/\/brand\/mockreal\/settings\/revenue$/);
   await expect(page.getByRole("button", { name: "Delete brand", exact: true })).toHaveCount(0);
+  await page.goto("/brand/mockreal/settings/usage");
+  await expect(page).toHaveURL(/\/brand\/mockreal\/settings$/);
+  await expect(summary).toBeVisible();
   await page.goto("/brand/mockreal/settings#website-sources");
   await expect(page).toHaveURL(/\/brand\/mockreal\/settings\/data-sources$/);
   await expect(page.getByText("Website data sources", { exact: true })).toBeVisible();

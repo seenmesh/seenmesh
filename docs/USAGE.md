@@ -50,7 +50,7 @@ Set a personal time zone under **Profile** or use the device default. This chang
 
 ## Use marketing tools inside tasks
 
-Brand **Settings** has five pages: **Brand**, **Marketing profile**, **Data sources**, **Revenue model** and **Usage and budget**.
+Brand **Settings** has four pages: **Brand**, **Marketing profile**, **Data sources** and **Revenue model**. The weekly summary email option is on the **Brand** page.
 
 Open **Settings → Marketing profile** as a brand owner or administrator, or follow task **#108**. You can fill empty fields from the latest homepage audit and market. Review the suggestions, add your audience, differentiators, evidence and exclusions, then choose **Approve and save**. Approving closes task #108. This profile belongs to one brand. Approved facts can be sent to the writing and analysis providers, so leave out personal or confidential data. Until a profile is approved, the submission kit uses your homepage heading and description.
 
