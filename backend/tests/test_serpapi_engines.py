@@ -158,7 +158,7 @@ def test_youtube_maps_one_search_per_query_onto_mention_rows():
     assert result.meta["searches"] == 2
     row = a.normalize(result)[0]
     assert row["source_id"] == "youtube:abc"
-    assert row["source_name"] == "Tech Reviews" and row["author"] == "Tech Reviews"
+    assert row["source_name"] == "YouTube" and row["author"] == "Tech Reviews"
     assert row["content"] == "We compare Acme and Rival."
     assert row["engagement"]["views"] == 12043 and row["engagement"]["length"] == "10:21"
     assert row["published_at"] is not None

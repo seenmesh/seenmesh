@@ -109,7 +109,8 @@ class SerpApiYouTubeAdapter(ProviderAdapter):
             out.append({
                 "source_id": f"youtube:{vid}",
                 "source_url": v.get("link"),
-                "source_name": str(channel.get("name") or "YouTube")[:200],
+                # The platform, like every other mention source; the channel is the author.
+                "source_name": "YouTube",
                 "title": v.get("title"),
                 "content": v.get("description") or v.get("snippet") or "",
                 "author": str(channel.get("name") or "")[:200] or None,
