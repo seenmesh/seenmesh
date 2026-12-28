@@ -45,7 +45,7 @@ export function NotificationsPage() {
       if (!cloudPage) return api.post(id ? `/notifications/${id}/read` : "/notifications/read-all");
       const response = await fetch("/notifications", {
         method: "POST", headers: { Accept: "application/json" }, redirect: "error", keepalive: true,
-        body: new URLSearchParams({ item: id || "all", csrfmiddlewaretoken: data?.csrf_token || "" }),
+        body: new URLSearchParams({ item: id || "all", csrf_token: data?.csrf_token || "" }),
       });
       if (!response.ok) throw new Error("Could not mark notifications as read.");
     },

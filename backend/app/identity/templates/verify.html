@@ -26,7 +26,7 @@
     {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% endif %}
   <form method="post" action="{{ '/login/google/' if google_link else '/login/verify' }}">
-    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
     {% if google_link %}
       <input type="hidden" name="next" value="/profile">
     {% else %}

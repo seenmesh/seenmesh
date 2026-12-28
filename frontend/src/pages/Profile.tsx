@@ -142,7 +142,7 @@ export function TimeZoneCard({ saved, csrf }: { saved: string | null; csrf?: str
           if (changed && !save.isPending) save.mutate();
         }
       }}>
-        {csrf && <><input type="hidden" name="csrfmiddlewaretoken" value={csrf} /><input type="hidden" name="action" value="timezone" /></>}
+        {csrf && <><input type="hidden" name="csrf_token" value={csrf} /><input type="hidden" name="action" value="timezone" /></>}
         <div className="flex flex-wrap items-center gap-3">
           <Select name="timezone" aria-label="Time zone" className="max-w-sm" value={zone} disabled={save.isPending}
             onChange={event => { setDraft(event.target.value); save.reset(); }}>

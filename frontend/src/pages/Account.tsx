@@ -47,7 +47,7 @@ export function AccountPage() {
   async function rename(value: string) {
     if (organizationId) {
       const updated = await directoryRequest<{ name: string }>("rename", { method: "POST",
-        body: new URLSearchParams({ name: value, csrfmiddlewaretoken: directory.data!.csrf_token }) });
+        body: new URLSearchParams({ name: value, csrf_token: directory.data!.csrf_token }) });
       client.setQueryData(directoryKey(), { ...directory.data, ...updated });
       await client.invalidateQueries({ queryKey: ["cloud-accounts"] });
     } else {

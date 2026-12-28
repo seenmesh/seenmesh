@@ -113,7 +113,7 @@ def install(conn):
     metadata = inspect(conn)
     system_tables = ("system_providers", "system_model_catalogs")
     tables = sorted(set(Base.metadata.tables) - {"organizations", "account_policies", *system_tables})
-    # New roles are non-owner logins. Runtime has no grants on private console tables.
+    # New roles are non-owner logins. Runtime has no grants on the private Cloud tables.
     for role, password in roles.items():
         if not run("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,)).scalar():
             run(f"CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS")
@@ -220,7 +220,7 @@ def install(conn):
     run("ALTER TABLE users ALTER COLUMN organization_id SET DEFAULT seenmesh_org_id()")
     if not run("SELECT 1 FROM pg_constraint WHERE conname='user_cloud_organization'").scalar():
         run("ALTER TABLE users ADD CONSTRAINT user_cloud_organization FOREIGN KEY(tenant_id,organization_id) REFERENCES organizations(cloud_id,id)")
-    # Grant only core-generated sequence privileges (never Django/SSO sequences).
+    # Grant only core-generated sequence privileges (never the Cloud login sequences).
     for table in tables:
         for col in metadata.get_columns(table):
             if "nextval(" in str(col["default"]):

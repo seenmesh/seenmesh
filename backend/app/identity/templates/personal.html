@@ -1,11 +1,11 @@
 {% extends 'dashboard_page.html' %}
 {% block content %}
-<div id="cloud-page" data-timezone="{{ user.timezone or '' }}" data-user="{{ user.full_name }}" data-org="{{ account.id }}" data-name="{{ account.name }}" data-owner="{{ 'true' if account.owner_id == user.id else '' }}">
+<div id="cloud-page" data-timezone="{{ user.timezone or '' }}" data-user="{{ user.name }}" data-org="{{ account.id }}" data-name="{{ account.name }}" data-owner="{{ 'true' if account.owner_id == user.id else '' }}">
 <h1>{{ title }}</h1>
 {% if title == 'Profile' %}
-<div id="registration" class="space-y-4" data-csrf="{{ csrf }}" data-name="{{ user.full_name }}" data-email="{{ user.email }}" data-created="{{ user.date_joined.isoformat() }}" data-login="{{ user.last_login.isoformat() if user.last_login else '' }}"></div>
-{% macro token() %}<input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf }}">{% endmacro %}
-<form method="post">{{ token() }}<input type="hidden" name="action" value="full_name"><label>Full name<input required maxlength="150" name="full_name" value="{{ user.full_name }}"></label><button>Save full name</button></form>
+<div id="registration" class="space-y-4" data-csrf="{{ csrf }}" data-name="{{ user.name }}" data-email="{{ user.email }}" data-created="{{ user.created_at.isoformat() }}" data-login="{{ user.last_login_at.isoformat() if user.last_login_at else '' }}"></div>
+{% macro token() %}<input type="hidden" name="csrf_token" value="{{ csrf }}">{% endmacro %}
+<form method="post">{{ token() }}<input type="hidden" name="action" value="full_name"><label>Full name<input required maxlength="150" name="full_name" value="{{ user.name }}"></label><button>Save full name</button></form>
 <section><h2>{{ 'Change password' if usable else 'Set a password' }}</h2><form method="post">{{ token() }}<input type="hidden" name="action" value="password">
 {% if usable %}<p><label>Current password<input type="password" required name="old_password" autocomplete="current-password"></label></p>{% endif %}
 <p><label>New password<input type="password" required name="new_password1" autocomplete="new-password"></label></p>

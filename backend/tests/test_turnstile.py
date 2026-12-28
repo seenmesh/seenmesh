@@ -16,7 +16,7 @@ from app.core.ratelimit import RateLimiter
 from app.identity import routes, security, verification
 
 VALID = {"success": True, "hostname": "cloud.example.com", "action": "cloud_auth"}
-FORM = {"csrfmiddlewaretoken": security.csrf("browser"), "cf-turnstile-response": "answer"}
+FORM = {"csrf_token": security.csrf("browser"), "cf-turnstile-response": "answer"}
 LOGIN = {"email": "someone@example.com", "password": "password"}
 SIGNUP = {"full_name": "Example User", "email": LOGIN["email"], "password1": "p", "password2": "p"}
 
@@ -99,7 +99,7 @@ def test_no_keys_preserves_optional_authentication(client, monkeypatch, siteveri
     monkeypatch.setattr(get_settings(), "turnstile_secret_key", "")
     assert login_config(client.get("/login").text)["turnstile"] is None
     assert client.get("/api/auth/google/login").status_code == 302
-    assert client.post("/login/google/", data={"csrfmiddlewaretoken": FORM["csrfmiddlewaretoken"]}).status_code == 303
+    assert client.post("/login/google/", data={"csrf_token": FORM["csrf_token"]}).status_code == 303
     siteverify.assert_not_called()
 
 
@@ -148,7 +148,7 @@ def test_directory_rejects_before_processing(client, siteverify, db, path, field
 
 
 def test_csrf_and_throttle_precede_siteverify(client, siteverify, monkeypatch):
-    assert client.post("/login", data={**FORM, **LOGIN, "csrfmiddlewaretoken": "wrong"}).status_code == 403
+    assert client.post("/login", data={**FORM, **LOGIN, "csrf_token": "wrong"}).status_code == 403
     monkeypatch.setattr(security.limiter, "allow", lambda _ip: False)
     assert client.post("/login", data={**FORM, **LOGIN}).status_code == 429
     siteverify.assert_not_called()

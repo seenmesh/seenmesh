@@ -173,10 +173,10 @@ def auth_form(action: str = turnstile.AUTH_ACTION):
     # Apply the browser checks before acquiring a directory database connection.
     def check(
         request: Request,
-        csrfmiddlewaretoken: str = Form(),
+        csrf_token: str = Form(),
         token: str = Form("", alias="cf-turnstile-response"),
     ):
-        check_form(request, csrfmiddlewaretoken)
+        check_form(request, csrf_token)
         limited(request)
         turnstile.verify(token, action)
 
@@ -198,7 +198,7 @@ def signup(
 
     def create_account(name, email, password_hash):
         if get_settings().require_email_verification:
-            if db.execute("SELECT id FROM auth_user WHERE lower(email)=%s", (email,)).fetchone():
+            if db.execute("SELECT id FROM cloud_logins WHERE lower(email)=%s", (email,)).fetchone():
                 raise HTTPException(409, "This email is already registered")
             return verification.challenge(request, db, email, password_hash, target, name=name)
         user = create_user(db, name, email, password_hash)
@@ -231,20 +231,20 @@ def login(
     db=Depends(database),
 ):
     user = db.execute(
-        "SELECT * FROM auth_user WHERE lower(email)=%s FOR UPDATE", (email.lower(),)
+        "SELECT * FROM cloud_logins WHERE lower(email)=%s FOR UPDATE", (email.lower(),)
     ).fetchone()
-    valid = password_matches(password, user["password"] if user else None)
+    valid = password_matches(password, user["password_hash"] if user else None)
     if not (valid and user and user["is_active"]):
         raise HTTPException(401, "Incorrect email or password")
     target = target_for(account, next)
     if get_settings().require_email_verification and user["verified_email"] != email.lower():
-        return verification.challenge(request, db, email.lower(), user["password"], target, user_id=user["id"])
+        return verification.challenge(request, db, email.lower(), user["password_hash"], target, user_id=user["id"])
     return new_session(request, db, user, target)
 
 
 @router.post("/logout/")
-def sign_out(request: Request, csrfmiddlewaretoken: str = Form(), db=Depends(database)):
-    check_form(request, csrfmiddlewaretoken)
+def sign_out(request: Request, csrf_token: str = Form(), db=Depends(database)):
+    check_form(request, csrf_token)
     return logout(request, db, redirect("/login"))
 
 
@@ -285,9 +285,9 @@ def google_start(
         raise HTTPException(503, "Google login is unavailable")
     user = user_for(request, db)
     state, verifier = secrets.token_urlsafe(40), secrets.token_urlsafe(48)
-    db.execute("DELETE FROM hosted_google_flow WHERE expires_at<=now()")
+    db.execute("DELETE FROM cloud_google_flows WHERE expires_at<=now()")
     db.execute(
-        """INSERT INTO hosted_google_flow VALUES (%s,%s,%s,%s,%s,now()+interval '10 minutes')""",
+        """INSERT INTO cloud_google_flows VALUES (%s,%s,%s,%s,%s,now()+interval '10 minutes')""",
         (
             digest(state),
             digest(browser_token(request)),
@@ -312,7 +312,7 @@ def google_start(
 def google_callback(request: Request, state: str, code: str = "", db=Depends(database)):
     user = user_for(request, db)
     flow = db.execute(
-        """DELETE FROM hosted_google_flow WHERE state_digest=%s AND browser_digest=%s
+        """DELETE FROM cloud_google_flows WHERE state_digest=%s AND browser_digest=%s
         AND expires_at>now() RETURNING *""",
         (digest(state), digest(browser_token(request))),
     ).fetchone()
@@ -341,7 +341,7 @@ def google_callback(request: Request, state: str, code: str = "", db=Depends(dat
         raise HTTPException(403, "A verified Google identity is required")
     db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,1))", (subject,))
     linked = db.execute(
-        """SELECT u.* FROM console_googleidentity g JOIN auth_user u ON u.id=g.user_id
+        """SELECT u.* FROM cloud_google_identities g JOIN cloud_logins u ON u.id=g.user_id
                            WHERE g.subject=%s FOR UPDATE OF u""",
         (subject,),
     ).fetchone()
@@ -356,7 +356,7 @@ def google_callback(request: Request, state: str, code: str = "", db=Depends(dat
                     403, "Choose the Google account matching your email"
                 )
         elif db.execute(
-            "SELECT id FROM auth_user WHERE lower(email)=%s", (email,)
+            "SELECT id FROM cloud_logins WHERE lower(email)=%s", (email,)
         ).fetchone():
             raise HTTPException(
                 409, "Sign in with your password, then link Google from Profile"
@@ -370,7 +370,7 @@ def google_callback(request: Request, state: str, code: str = "", db=Depends(dat
             landing(db, user)
         try:
             db.execute(
-                "INSERT INTO console_googleidentity(subject,user_id) VALUES (%s,%s)",
+                "INSERT INTO cloud_google_identities(subject,user_id) VALUES (%s,%s)",
                 (subject, user["id"]),
             )
         except UniqueViolation:
@@ -378,7 +378,7 @@ def google_callback(request: Request, state: str, code: str = "", db=Depends(dat
     if not user["is_active"]:
         raise HTTPException(403, "Login disabled")
     if user["email"].lower() == email:
-        db.execute("UPDATE auth_user SET verified_email=%s WHERE id=%s", (email, user["id"]))
+        db.execute("UPDATE cloud_logins SET verified_email=%s WHERE id=%s", (email, user["id"]))
     elif cfg.require_email_verification:
         raise HTTPException(403, "Choose the Google account matching your email")
     return new_session(request, db, user, google_target(flow["target"]))
@@ -423,11 +423,11 @@ def rename(
     pk: UUID,
     request: Request,
     name: str = Form(),
-    csrfmiddlewaretoken: str = Form(),
+    csrf_token: str = Form(),
     user=Depends(signed_in),
     db=Depends(database),
 ):
-    check_form(request, csrfmiddlewaretoken)
+    check_form(request, csrf_token)
     account(db, user["id"], pk, owner=True)
     return {"name": rename_account(db, pk, name)}
 
@@ -437,11 +437,11 @@ def invite(
     pk: UUID,
     request: Request,
     email: EmailStr = Form(),
-    csrfmiddlewaretoken: str = Form(),
+    csrf_token: str = Form(),
     user=Depends(signed_in),
     db=Depends(database),
 ):
-    check_form(request, csrfmiddlewaretoken)
+    check_form(request, csrf_token)
     account(db, user["id"], pk, owner=True)
     invite_member(db, pk, email)
     if "application/json" in request.headers.get("accept", ""):
@@ -462,7 +462,7 @@ def profile(request: Request, db=Depends(database)):
     if not user:
         return redirect(auth_link("/login", next=PROFILE))
     linked = db.execute(
-        "SELECT id FROM console_googleidentity WHERE user_id=%s", (user["id"],)
+        "SELECT id FROM cloud_google_identities WHERE user_id=%s", (user["id"],)
     ).fetchone()
     return page(
         request,
@@ -471,7 +471,7 @@ def profile(request: Request, db=Depends(database)):
         user=user,
         account=landing(db, user),
         linked=linked,
-        usable=not user["password"].startswith("!"),
+        usable=not user["password_hash"].startswith("!"),
     )
 
 
@@ -480,7 +480,7 @@ def profile(request: Request, db=Depends(database)):
 def save_profile(
     request: Request,
     action: str = Form(),
-    csrfmiddlewaretoken: str = Form(),
+    csrf_token: str = Form(),
     name: str = Form("", alias="full_name"),
     timezone: str = Form(""),
     old_password: str = Form(""),
@@ -489,26 +489,26 @@ def save_profile(
     user=Depends(signed_in),
     db=Depends(database),
 ):
-    check_form(request, csrfmiddlewaretoken)
+    check_form(request, csrf_token)
     if action == "timezone":
         try:
             zone = profile_timezone(timezone)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-        db.execute("UPDATE auth_user SET timezone=%s WHERE id=%s", (zone, user["id"]))
+        db.execute("UPDATE cloud_logins SET timezone=%s WHERE id=%s", (zone, user["id"]))
         return redirect(PROFILE + "?timezone=saved")
     if action == "full_name":
-        db.execute("UPDATE auth_user SET first_name=%s,last_name='' WHERE id=%s", (full_name(name), user["id"]))
+        db.execute("UPDATE cloud_logins SET name=%s WHERE id=%s", (full_name(name), user["id"]))
         return redirect(PROFILE)
     if action != "password" or new_password1 != new_password2:
         raise HTTPException(422, "Check the new password and confirmation")
     current = db.execute(
-        "SELECT password FROM auth_user WHERE id=%s FOR UPDATE", (user["id"],)
-    ).fetchone()["password"]
+        "SELECT password_hash FROM cloud_logins WHERE id=%s FOR UPDATE", (user["id"],)
+    ).fetchone()["password_hash"]
     if not current.startswith("!") and not password_matches(old_password, current):
         raise HTTPException(403, "Incorrect current password")
     db.execute(
-        "UPDATE auth_user SET password=%s WHERE id=%s",
+        "UPDATE cloud_logins SET password_hash=%s WHERE id=%s",
         (hash_password(new_password1, user["email"]), user["id"]),
     )
     revoke_user_sessions(db, user["id"])

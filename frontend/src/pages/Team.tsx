@@ -252,7 +252,7 @@ function AddPersonForm({ brands, onDone }: { brands: Brand[]; onDone: () => void
         event.preventDefault();
         invite.mutate(new FormData(event.currentTarget));
       }}>
-        <input type="hidden" name="csrfmiddlewaretoken" value={settings.data.csrf_token} />
+        <input type="hidden" name="csrf_token" value={settings.data.csrf_token} />
         <Field label="Cloud email"><Input name="email" type="email" required maxLength={254} /></Field>
         <ErrorBox error={invite.error} />
         <Button type="submit" disabled={invite.isPending}>Add member</Button>

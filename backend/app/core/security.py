@@ -17,7 +17,7 @@ TOKEN_BYTES = 32
 
 
 def _password_digest(password: str, salt: str, iterations: int, text_salt: bool) -> bytes:
-    # Django uses the literal salt field, while core stores random salt bytes as base64.
+    # Cloud logins use the literal salt field, while core stores random salt bytes as base64.
     salt_bytes = salt.encode() if text_salt else base64.b64decode(salt, validate=True)
     return hashlib.pbkdf2_hmac("sha256", password.encode(), salt_bytes, iterations)
 

@@ -70,7 +70,7 @@ def test_directory_account_switch_survives_new_clients(monkeypatch):
 
     def submit(client, path, **data):
         return client.post(
-            path, data={**data, "csrfmiddlewaretoken": csrf(client.cookies[BROWSER])}
+            path, data={**data, "csrf_token": csrf(client.cookies[BROWSER])}
         )
 
     def signup(client):

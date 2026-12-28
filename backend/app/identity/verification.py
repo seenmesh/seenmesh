@@ -1,4 +1,4 @@
-"""Browser-bound email challenges for directory password registration and legacy logins."""
+"""Browser-bound email challenges for Cloud password registration and unverified logins."""
 import hmac
 import secrets
 
@@ -30,10 +30,10 @@ def challenge(request, db, email, password_hash, target, *, name=None, user_id=N
         raise HTTPException(429, "Wait a minute before requesting another code.")
     browser = digest(browser_token(request))
     code = f"{secrets.randbelow(1_000_000):06d}"
-    db.execute("DELETE FROM hosted_email_challenge WHERE expires_at<=now() OR browser_digest=%s", (browser,))
+    db.execute("DELETE FROM cloud_email_challenges WHERE expires_at<=now() OR browser_digest=%s", (browser,))
     db.execute(
-        """INSERT INTO hosted_email_challenge
-           (browser_digest,code_digest,email,full_name,password_hash,user_id,target,expires_at)
+        """INSERT INTO cloud_email_challenges
+           (browser_digest,code_digest,email,name,password_hash,user_id,target,expires_at)
            VALUES (%s,%s,%s,%s,%s,%s,%s,now()+interval '10 minutes')""",
         (browser, code_digest(browser, code), email, name, password_hash, user_id, target),
     )
@@ -51,30 +51,30 @@ def challenge(request, db, email, password_hash, target, *, name=None, user_id=N
 def confirm(request, db, code):
     browser = digest(browser_token(request))
     row = db.execute(
-        """SELECT * FROM hosted_email_challenge WHERE browser_digest=%s AND expires_at>now()
+        """SELECT * FROM cloud_email_challenges WHERE browser_digest=%s AND expires_at>now()
            AND attempts<5 FOR UPDATE""", (browser,),
     ).fetchone()
     if not row:
         raise HTTPException(400, "Code expired or already used. Start again to get a new code.")
     if not secrets.compare_digest(code_digest(browser, code.strip()), row["code_digest"]):
-        db.execute("UPDATE hosted_email_challenge SET attempts=attempts+1 WHERE browser_digest=%s", (browser,))
+        db.execute("UPDATE cloud_email_challenges SET attempts=attempts+1 WHERE browser_digest=%s", (browser,))
         # Return normally so the failed attempt is committed.
         error = "Incorrect code. Try again." if row["attempts"] < 4 else "Too many attempts. Start again."
         return prompt(request, row["email"], error)
-    db.execute("DELETE FROM hosted_email_challenge WHERE browser_digest=%s", (browser,))
+    db.execute("DELETE FROM cloud_email_challenges WHERE browser_digest=%s", (browser,))
     if row["user_id"] is None:
         if not get_settings().public_signup_enabled:
             raise HTTPException(403, "Public signup is disabled")
-        user = create_user(db, row["full_name"], row["email"], row["password_hash"])
+        user = create_user(db, row["name"], row["email"], row["password_hash"])
         landing(db, user)
         request.state.signup_method = "email"
     else:
         user = db.execute(
-            """SELECT * FROM auth_user WHERE id=%s AND lower(email)=%s AND password=%s
+            """SELECT * FROM cloud_logins WHERE id=%s AND lower(email)=%s AND password_hash=%s
                AND is_active FOR UPDATE""", (row["user_id"], row["email"], row["password_hash"]),
         ).fetchone()
         if not user:
             raise HTTPException(403, "Account changed. Sign in again.")
         revoke_user_sessions(db, user["id"])
-    db.execute("UPDATE auth_user SET verified_email=lower(email) WHERE id=%s", (user["id"],))
+    db.execute("UPDATE cloud_logins SET verified_email=lower(email) WHERE id=%s", (user["id"],))
     return new_session(request, db, user, row["target"])

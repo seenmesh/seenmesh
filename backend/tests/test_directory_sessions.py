@@ -22,7 +22,7 @@ def test_existing_cookie_survives_upgrade_and_rotates_on_login():
         user = create_user(db, str(uuid4()), "sample@example.test", "!")
         # This is how previous releases stored the browser's token.
         previous_digest = hashlib.sha256(old_token.encode()).hexdigest()
-        db.execute("INSERT INTO hosted_session VALUES (%s,%s,now()+interval '1 hour')", (previous_digest, user["id"]))
+        db.execute("INSERT INTO cloud_sessions VALUES (%s,%s,now()+interval '1 hour')", (previous_digest, user["id"]))
         old_request = request(old_token)
         assert user_for(old_request, db)["id"] == user["id"]
         response = new_session(old_request, db, user, "/dashboard")

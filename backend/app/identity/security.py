@@ -1,6 +1,6 @@
-"""Browser authentication for the account directory.
+"""Browser authentication for Cloud logins.
 
-The table and cookie names below are persisted identifiers used by existing
+The cookie names below are persisted identifiers used by existing
 installations. Tenant-scoped product requests still authorize through core's
 normal principal and membership checks.
 """
@@ -34,7 +34,7 @@ SESSION = "__Host-brandup-session"
 BROWSER = "__Host-brandup-browser"
 ORIGIN = get_settings().public_base_url.rstrip("/")
 limiter = RateLimiter(12)
-USER_COLUMNS = "u.id,COALESCE(NULLIF(trim(concat_ws(' ',u.first_name,u.last_name)),''),u.username) AS full_name,u.email,u.password,u.is_active,u.is_staff,u.is_superuser,u.date_joined,u.last_login,u.timezone"
+USER_COLUMNS = "u.id,u.name,u.email,u.password_hash,u.is_active,u.created_at,u.last_login_at,u.timezone"
 PASSWORD_ITERATIONS = 1_000_000
 BROWSER_SESSION_DAYS = 14
 BROWSER_SESSION_SECONDS = BROWSER_SESSION_DAYS * 86400
@@ -81,7 +81,7 @@ def user_for(request, db):
     if token:
         return db.execute(
             f"""SELECT {USER_COLUMNS}, u.verified_email=lower(u.email) AS email_verified
-            FROM hosted_session s JOIN auth_user u ON u.id=s.user_id
+            FROM cloud_sessions s JOIN cloud_logins u ON u.id=s.user_id
             WHERE s.digest=%s AND s.expires_at>now() AND u.is_active
               AND (NOT %s OR u.verified_email=lower(u.email))""",
             (digest(token), get_settings().require_email_verification),
@@ -106,7 +106,7 @@ def directory_principal(request, db, row, user):
         db,
         row["id"],
         {
-            "name": user["full_name"],
+            "name": user["name"],
             "email": user["email"].lower(),
             "owner": row["owner_id"] == user["id"],
         },
@@ -130,14 +130,14 @@ def hosted_principal(
 def new_session(request, db, user, target):
     token = new_session_token(40)
     db.execute(
-        "DELETE FROM hosted_session WHERE expires_at<=now() OR digest=%s",
+        "DELETE FROM cloud_sessions WHERE expires_at<=now() OR digest=%s",
         (digest(request.cookies.get(SESSION, "")),),
     )
     db.execute(
-        """INSERT INTO hosted_session(digest,user_id,expires_at) VALUES (%s,%s,now() + %s * interval '1 day')""",
+        """INSERT INTO cloud_sessions(digest,user_id,expires_at) VALUES (%s,%s,now() + %s * interval '1 day')""",
         (digest(token), user["id"], BROWSER_SESSION_DAYS),
     )
-    db.execute("UPDATE auth_user SET last_login=now() WHERE id=%s", (user["id"],))
+    db.execute("UPDATE cloud_logins SET last_login_at=now() WHERE id=%s", (user["id"],))
     response = RedirectResponse(target, status_code=303)
     cookie(response, SESSION, token, BROWSER_SESSION_SECONDS)
     cookie(response, BROWSER, secrets.token_urlsafe(32), BROWSER_SESSION_SECONDS)
@@ -145,12 +145,12 @@ def new_session(request, db, user, target):
 
 
 def revoke_user_sessions(db, uid):
-    db.execute("DELETE FROM hosted_session WHERE user_id=%s", (uid,))
+    db.execute("DELETE FROM cloud_sessions WHERE user_id=%s", (uid,))
 
 
 def logout(request, db, response):
     db.execute(
-        "DELETE FROM hosted_session WHERE digest=%s",
+        "DELETE FROM cloud_sessions WHERE digest=%s",
         (digest(request.cookies.get(SESSION, "")),),
     )
     for name in (SESSION, BROWSER):
@@ -169,7 +169,7 @@ def full_name(value):
 
 @cache
 def common_passwords():
-    # The password list distributed with Django preserves the existing signup policy.
+    # Rejecting the most common passwords is part of the signup policy.
     with gzip.open(
         Path(__file__).parent / "passwords/common-passwords.txt.gz", "rt"
     ) as source:
@@ -204,9 +204,8 @@ def password_matches(value, stored):
 def create_user(db, name, email, password_hash):
     try:
         return db.execute(
-            """INSERT INTO auth_user(username,email,password,is_superuser,is_staff,is_active,
-          first_name,last_name,date_joined) VALUES (%s,%s,%s,false,false,true,%s,'',now()) RETURNING *, first_name AS full_name""",
-            (secrets.token_hex(20), email, password_hash, name),
+            "INSERT INTO cloud_logins(email,password_hash,name) VALUES (%s,%s,%s) RETURNING *",
+            (email, password_hash, name),
         ).fetchone()
     except UniqueViolation:
         raise HTTPException(409, "This email is already registered")

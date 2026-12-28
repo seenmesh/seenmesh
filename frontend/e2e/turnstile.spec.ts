@@ -68,8 +68,8 @@ for (const google of [false, true]) {
   test(`directory ${google ? "Google" : "email"} sends one proof and keeps existing form fields`, async ({ page }) => {
     const requests = await mockWidget(page);
     const config = {
-      mode: "email", turnstile, hiddenFields: { csrfmiddlewaretoken: "email-csrf", next: "/overview" },
-      google: { url: "/login/google/", fields: { csrfmiddlewaretoken: "google-csrf", next: "/overview" } },
+      mode: "email", turnstile, hiddenFields: { csrf_token: "email-csrf", next: "/overview" },
+      google: { url: "/login/google/", fields: { csrf_token: "google-csrf", next: "/overview" } },
     };
     // Exercise the directory entry with the same login-config JSON that the server renders.
     await page.route("**/login", async route => {
@@ -94,7 +94,7 @@ for (const google of [false, true]) {
     expect(new URL(request.url()).pathname).toBe(google ? "/login/google/" : "/login");
     const fields = new URLSearchParams(request.postData()!);
     expect(fields.getAll(responseField)).toEqual(["proof-1"]);
-    expect(fields.get("csrfmiddlewaretoken")).toBe(google ? "google-csrf" : "email-csrf");
+    expect(fields.get("csrf_token")).toBe(google ? "google-csrf" : "email-csrf");
     expect(fields.get("next")).toBe("/overview");
     expect(requests).toEqual([script]);
   });
