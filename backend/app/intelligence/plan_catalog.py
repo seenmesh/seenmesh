@@ -215,6 +215,9 @@ TASKS = {
     "routine:refresh": TaskTemplate(622, "Refresh pages losing clicks",
         "Update content that has lost search traffic.",
         ("Check the search terms and update outdated facts.", "Review the title and republish the page.")),
+    "strategy:page_sets": TaskTemplate(623, "Create pages for repeated search patterns",
+        "Answer searches that differ by one word with one page template.",
+        ("Pick one pattern and plan a shared page template.", "Give every page its own data or examples before publishing.")),
     # 7xx · AI visibility
     "routine:ai_check": TaskTemplate(702, "Review AI visibility changes",
         "Compare recent brand mentions and citations with the prior run.",

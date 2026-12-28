@@ -3230,3 +3230,165 @@ test("the launch checklist lives in its task and links each step to where the wo
   // A task code in the URL opens that task.
   await expect(page).toHaveURL(/\/brand\/mockreal\/plan\?item=directory$/);
 });
+
+/** Replace the mocked plan with the given tasks. Later routes take precedence over the fixture's. */
+async function planWith(page: Page, tasks: Record<string, unknown>[]) {
+  const base = { section: "fix", category: "content", cadence: "once", status: "todo", steps: [], summary: "Check the evidence.",
+    evidence: [], impact: 70, effort: 2, origin: "rule", assignee_id: null, target_keywords: [], target_urls: [], affects: [], history: [], completions: [],
+    suggestions: {} };
+  const fix = tasks.map(task => ({ ...base, ...task }));
+  await page.route("**/api/brands/mockreal-id/plan", route => route.fulfill({ json: {
+    summary: { total: fix.length }, setup: [], business: [], strategy: [], fix, routine: [], manual: [], members: [],
+  } }));
+}
+
+test("an AI profile draft fills only empty fields and saves nothing until the owner approves", async ({ page }) => {
+  await mockGrowthPlan(page);
+  let approved: any;
+  let drafts = 0;
+  await page.route("**/api/brands/mockreal-id/marketing/profile", async route => {
+    if (route.request().method() === "PUT") approved = route.request().postDataJSON();
+    await route.fulfill({ json: { fields: approved ?? {}, kit: {}, suggestions: {}, approved_at: approved ? "2026-12-01T12:00:00Z" : null } });
+  });
+  await page.route("**/api/brands/mockreal-id/marketing/profile/draft", async route => {
+    drafts += 1;
+    await route.fulfill({ json: { fields: { tagline: "AI headline", audience: "Job seekers", features: "Mock interviews" },
+      pages: ["https://mockreal.com/"], model: "writer" } });
+  });
+  await page.goto("/brand/mockreal/settings/marketing-profile");
+  await page.getByText("Set up profile", { exact: true }).click();
+  await page.getByLabel("Tagline").fill("My own headline");
+  await page.getByRole("button", { name: "Draft with AI" }).click();
+  await expect(page.getByLabel("Who you serve")).toHaveValue("Job seekers");
+  await expect(page.getByLabel("Key features")).toHaveValue("Mock interviews");
+  await expect(page.getByLabel("Tagline")).toHaveValue("My own headline");
+  await expect(page.getByRole("status")).toHaveText("Drafted 2 fields from your website. Check each one before approving.");
+  await expect(page.getByText("Who you serve · Suggested")).toBeVisible();
+  expect(drafts).toBe(1);
+  expect(approved).toBeUndefined();
+  await page.getByRole("button", { name: "Approve and save" }).click();
+  await expect(page.getByRole("button", { name: "Edit profile" })).toBeVisible();
+  expect(approved).toEqual({ tagline: "My own headline", audience: "Job seekers", features: "Mock interviews" });
+});
+
+test("the backlinks task lists mentions without a link and drafts an outreach email for the chosen site", async ({ page }) => {
+  await mockGrowthPlan(page);
+  await planWith(page, [{ id: "backlinks", title: "Earn two relevant backlinks", key: "business:backlinks", code: 400, category: "backlinks" }]);
+  const saved: any[] = [];
+  let requested: any;
+  await page.route("**/api/brands/mockreal-id/marketing/placements", async route => {
+    if (route.request().method() === "PUT") saved.push(route.request().postDataJSON());
+    await route.fulfill({ json: { placements: [], has_referrals: true,
+      opportunities: [{ name: "forum.test", site_url: "https://forum.test", citations: 3, referring: false }],
+      mentions: [{ name: "news.test", site_url: "https://news.test", url: "https://news.test/review", title: "MockReal reviewed", at: "2026-12-01T12:00:00Z", mentions: 2 }] } });
+  });
+  await page.route("**/api/brands/mockreal-id/content?plan_item_id=backlinks", route => route.fulfill({ json: [] }));
+  await page.route("**/api/brands/mockreal-id/content/generate", async route => {
+    requested = route.request().postDataJSON();
+    await route.fulfill({ status: 202, json: { id: "job-1", status: "queued" } });
+  });
+  await page.route("**/api/brands/mockreal-id/content/jobs/job-1", route => route.fulfill({ json: { status: "succeeded", error: null } }));
+  await page.goto("/brand/mockreal/plan/backlinks");
+  await page.getByText("Track links and outreach", { exact: true }).click();
+  await page.getByText("Mentions without a link · 1", { exact: true }).click();
+  await expect(page.getByRole("link", { name: "MockReal reviewed" })).toHaveAttribute("href", "https://news.test/review");
+  await expect(page.getByText(/news\.test · .* · 2 mentions/)).toBeVisible();
+  // Tracking a mention keeps its page, so the existing check can look for a link there.
+  await page.getByRole("button", { name: "Track news.test" }).click();
+  await expect(page.getByLabel("Public URL")).toHaveValue("https://news.test/review");
+  await page.getByRole("button", { name: "Save placement" }).click();
+  await expect.poll(() => saved[0]?.public_url).toBe("https://news.test/review");
+  expect(saved[0]).toMatchObject({ kind: "outreach", status: "planned", site_url: "https://news.test" });
+  await page.getByRole("button", { name: "Draft an outreach email to news.test" }).click();
+  await expect(page.getByLabel("Draft type")).toHaveValue("pitch");
+  await expect(page.getByLabel("Channel")).toHaveValue("email");
+  await expect(page.getByLabel("Topic or goal")).toHaveValue("Outreach to news.test");
+  await expect(page.getByLabel("Website or page to contact")).toHaveValue("https://news.test/review");
+  await expect(page.getByText(/Nothing is sent\./)).toBeVisible();
+  expect(requested).toBeUndefined();
+  await page.getByRole("button", { name: /Generate draft/ }).click();
+  await expect(page.getByText("Draft ready")).toBeVisible();
+  expect(requested).toMatchObject({ kind: "pitch", channel: "email", topic: "Outreach to news.test", target_url: "https://news.test/review",
+    plan_item_id: "backlinks", source_text: null });
+  // A cited site without a mention is contacted at its home page.
+  await page.getByText("Link opportunities · 1", { exact: true }).click();
+  await page.getByRole("button", { name: "Draft an outreach email to forum.test" }).click();
+  await expect(page.getByLabel("Website or page to contact")).toHaveValue("https://forum.test");
+  // Other draft types never send a contact page.
+  await page.getByLabel("Draft type").selectOption("article");
+  await expect(page.getByLabel("Website or page to contact")).toHaveCount(0);
+  await page.getByRole("button", { name: /Generate draft/ }).click();
+  await expect.poll(() => requested.kind).toBe("article");
+  expect(requested.target_url).toBeNull();
+});
+
+test("an outreach email draft is sent by the owner and offers no publication steps", async ({ page }) => {
+  await mockGrowthPlan(page);
+  await page.route("**/api/brands/mockreal-id/content", route => route.fulfill({ json: [{ id: "pitch", kind: "pitch", channel: "email",
+    title: "A correction for your roundup", topic: "Outreach to news.test", body: "Hi [name],", status: "approved", created_at: "2026-12-01T12:00:00Z",
+    assets: { target_url: "https://news.test/review", angle: "AI answers cite this page.", checks: ["Editor name"] } }] }));
+  await page.goto("/brand/mockreal/plan/drafts");
+  const main = page.locator("main");
+  await expect(main.getByText("Outreach email", { exact: true }).last()).toBeVisible();
+  await main.getByRole("button", { name: "A correction for your roundup" }).click();
+  await expect(main.getByText("Send it yourself from your own mailbox. Seenmesh does not send email.")).toBeVisible();
+  await expect(main.getByRole("link", { name: "https://news.test/review" })).toBeVisible();
+  await expect(main.getByText("Why this site:")).toBeVisible();
+  await expect(main.getByText("Check before sending · Editor name")).toBeVisible();
+  await expect(main.getByText("Record publication")).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "Adapt for social" })).toHaveCount(0);
+});
+
+test("structured data suggestions list several types per page and name the facts still to add", async ({ page }) => {
+  await mockGrowthPlan(page);
+  await planWith(page, [{ id: "schema", title: "Add structured data", key: "fix:structured_data", code: 324, category: "website" }]);
+  const pricing = "https://mockreal.com/pricing";
+  await page.route("**/api/brands/mockreal-id/marketing/website", route => route.fulfill({ json: {
+    observed_at: "2026-12-01T12:00:00Z", audited: 4, hubs: 0, links: [], pages: [
+      { url: pricing, title: "Pricing", kind: "Product", why: "No product or offer markup detected on this pricing page.", found: ["BreadcrumbList"],
+        needs: ["Price and currency for each plan"], jsonld: { "@context": "https://schema.org", "@type": "Product", name: "MockReal", url: pricing } },
+      { url: pricing, title: "Pricing", kind: "FAQPage", why: "No FAQ markup detected. 3 question headings found.", found: ["BreadcrumbList"],
+        needs: ["The answer shown on the page for each question"], jsonld: { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: [] } },
+      { url: "https://mockreal.com/", title: "MockReal", kind: "WebSite", why: "No WebSite markup detected.", found: [], needs: [],
+        jsonld: { "@context": "https://schema.org", "@type": "WebSite", name: "MockReal", url: "https://mockreal.com/" } },
+    ] } }));
+  await page.goto("/brand/mockreal/plan/schema");
+  await page.getByText("Structured data and internal links", { exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Structured data to add · 3 suggestions" })).toBeVisible();
+  const choice = page.getByLabel("Structured data suggestion");
+  await expect(choice.getByRole("option")).toHaveText(["Product · " + pricing, "FAQPage · " + pricing, "WebSite · https://mockreal.com/"]);
+  await expect(page.getByRole("note")).toContainText("Before publishing, add: Price and currency for each plan.");
+  await choice.selectOption({ label: "FAQPage · " + pricing });
+  await expect(page.getByRole("note")).toContainText("The answer shown on the page for each question");
+  await expect(page.getByText("No FAQ markup detected. 3 question headings found.")).toBeVisible();
+  await choice.selectOption({ label: "WebSite · https://mockreal.com/" });
+  await expect(page.getByRole("note")).toHaveCount(0);
+});
+
+test("repeating search patterns list their searches and draft a page only for uncovered ones", async ({ page }) => {
+  await mockGrowthPlan(page);
+  await planWith(page, [{ id: "patterns", title: "Create pages for repeated search patterns", key: "strategy:page_sets", code: 623,
+    section: "strategy", suggestions: { page_sets: [
+      { pattern: "mock interview for [audience]", url_pattern: "/mock-interview/for-[audience]", count: 14, keywords: [
+        { keyword: "mock interview for nurses", impressions: 320, covered_by: null },
+        { keyword: "mock interview for teachers", impressions: null, covered_by: null },
+        { keyword: "mock interview for engineers", impressions: 90, covered_by: "/engineers" }] },
+      { pattern: "[topic] interview questions", url_pattern: "/interview-questions/[topic]", count: 1, keywords: [
+        { keyword: "python interview questions", impressions: 40, covered_by: null }] },
+    ] } }]);
+  await page.goto("/brand/mockreal/plan/patterns");
+  await expect(page.getByRole("heading", { name: "Repeating search patterns" })).toBeVisible();
+  const first = page.locator("details").filter({ hasText: "mock interview for [audience]" });
+  await expect(first.locator("summary")).toContainText("· 14 searches");
+  await expect(first.locator("summary")).toContainText("Suggested URL: /mock-interview/for-[audience]");
+  await expect(page.locator("details").filter({ hasText: "[topic] interview questions" }).locator("summary")).toContainText("· 1 search");
+  await first.locator("summary").click();
+  await expect(first.getByText("Showing 3 of 14 searches.")).toBeVisible();
+  await expect(first.getByRole("row").filter({ hasText: "mock interview for engineers" }).getByRole("cell")).toHaveText(["mock interview for engineers", "90", "/engineers", ""]);
+  await expect(first.getByRole("button", { name: /^Draft a page for/ })).toHaveCount(2);
+  await first.getByRole("button", { name: "Draft a page for mock interview for nurses" }).click();
+  await expect(page.getByLabel("Draft type")).toHaveValue("page_copy");
+  await expect(page.getByLabel("Channel")).toHaveValue("landing_page");
+  await expect(page.getByLabel("Topic or goal")).toHaveValue("mock interview for nurses");
+  await expect(page.getByText(/do not publish near-duplicates/)).toBeVisible();
+});

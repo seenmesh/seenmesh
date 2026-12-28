@@ -1,11 +1,29 @@
 """High-level growth initiatives, grounded in the brand's available records."""
+import re
+from collections import Counter, defaultdict
+from urllib.parse import urlsplit
+
 from sqlalchemy import select
 
 from app.intelligence import data as D
-from app.models import PageSnapshot
+from app.models import Keyword, PageSnapshot
 from app.services.marketing import brief
 
 INITIATIVES = ("content_hub", "qa_library", "discovery")
+
+# A word that introduces the changing part of a search, and what to call that part.
+CONNECTORS = {"for": "audience", "near": "place", "in": "topic", "with": "feature", "without": "feature"}
+# Comparison and alternative pages belong to the comparison task.
+COMPARISON_WORDS = {"vs", "versus", "alternative", "alternatives", "compare", "compared", "comparison", "comparisons"}
+STOPWORDS = set("a an the and or of to for in on at by with without near from as is are was be do does did can could should "
+                "would will how what why who when where which that this these those it its my your our their i you we they me "
+                "vs not no about into over under than then so if but".split())
+# A page on the first two result pages already serves the search.
+RANKING_POSITION = 20
+# One fixed word is weak evidence of a template, so it must be a page type people search for by name.
+PAGE_TYPES = set("integration integrations template templates example examples meaning definition checklist calculator "
+                 "generator tutorial salary jobs statistics questions certification course courses api plugin extension "
+                 "pricing".split())
 
 
 def strategy_context(db, brand):
@@ -112,5 +130,142 @@ def drafts_from_context(context):
     ]
 
 
+def _tokens(text):
+    return re.findall(r"[^\W_]+(?:[.'’+#-][^\W_]+)*[+#]*", (text or "").casefold())
+
+
+def _singular(word):
+    return word[:-1] if len(word) > 3 and word.endswith("s") and not word.endswith("ss") else word
+
+
+def find_page_sets(phrases, pages=(), skip=(), limit=5, shown=12):
+    """Group searches that share fixed words and differ in one part. No request or model call is made.
+
+    `phrases` holds (text, impressions or None) with an optional third value: the path of a page that already
+    ranks for the search. `pages` holds (path, normalized title and H1). `skip` lists brand and competitor names.
+    A set needs three searches that no page already covers.
+    """
+    skip = [re.sub(r"[\W_]+", "", name.casefold()) for name in skip if name]
+    best = {}
+    for text, impressions, *ranking in phrases:
+        words = _tokens(text)
+        if not 2 <= len(words) <= 8 or COMPARISON_WORDS & set(words) or any(n and n in "".join(words) for n in skip):
+            continue
+        key = tuple(_singular(w) for w in words)
+        if key not in best or (impressions or 0) > (best[key][1] or 0):
+            best[key] = (" ".join(words), impressions, words, ranking[0] if ranking else None)
+
+    def varies(part):
+        return (part[0] not in STOPWORDS and part[-1] not in STOPWORDS and not CONNECTORS.keys() & set(part)
+                and not all(w.isdigit() for w in part))
+
+    groups = defaultdict(dict)
+    for key, (text, impressions, words, ranking) in best.items():
+        size = len(words)
+        for i in range(2, size):        # fixed words, a connector, then the part that changes
+            part = words[i:]
+            if (words[i - 1] in CONNECTORS and len(part) <= 3 and varies(part)
+                    and any(w not in STOPWORDS for w in words[:i - 1])):
+                groups[("after", key[:i])][key[i:]] = (text, impressions, words, part, ranking)
+        for j in range(1, min(3, size - 1) + 1):        # the part that changes, then fixed words
+            part, fixed = words[:j], words[j:]
+            if fixed[0] in STOPWORDS or not varies(part) or (len(fixed) == 1 and (j > 2 or fixed[0] not in PAGE_TYPES)):
+                continue
+            groups[("before", key[j:])][key[:j]] = (text, impressions, words, part, ranking)
+
+    ranked = []
+    for (side, fixed), members in groups.items():
+        need = 5 if len(fixed) == 1 else 3
+        if len(members) < need:
+            continue
+        # When most members share the word next to the fixed part, the longer pattern is the real one.
+        edge = Counter(m[3][0] if side == "after" else m[3][-1] for m in members.values() if len(m[3]) > 1)
+        if edge and edge.most_common(1)[0][1] * 2 > len(members):
+            continue
+        ranked.append((-len(members), -sum(m[1] or 0 for m in members.values()), -len(fixed), side, fixed, members, need))
+    ranked.sort(key=lambda row: row[:5])
+
+    used, found = set(), []
+    for *_, side, fixed, members, need in ranked:
+        free = [m for m in members.values() if m[0] not in used]
+        if len(free) < need:
+            continue
+        rows = [{"keyword": text, "impressions": impressions,
+                 "covered_by": ranking or next((path for path, heading in pages if f" {text} " in f" {heading} "), None)}
+                for text, impressions, _, _, ranking in free]
+        if sum(not row["covered_by"] for row in rows) < 3:
+            continue
+        used.update(m[0] for m in free)
+        # Show the fixed words the way most members spell them.
+        spellings = Counter(tuple(m[2][:len(fixed)] if side == "after" else m[2][len(m[2]) - len(fixed):]) for m in free)
+        words = list(max(spellings, key=lambda spelling: (spellings[spelling], spelling)))
+        if side == "after":
+            name = CONNECTORS[words[-1]]
+            pattern = f"{' '.join(words)} [{name}]"
+            path = f"/{_slug(' '.join(words[:-1]))}/{words[-1]}-[{name}]"
+        else:
+            pattern = f"[topic] {' '.join(words)}"
+            path = f"/{_slug(' '.join(words))}/[topic]"
+        rows.sort(key=lambda row: (bool(row["covered_by"]), -(row["impressions"] or 0), row["keyword"]))
+        found.append({"pattern": pattern, "url_pattern": path, "count": len(rows), "keywords": rows[:shown]})
+    found.sort(key=lambda s: (-s["count"], -sum(k["impressions"] or 0 for k in s["keywords"]), s["pattern"]))
+    return found[:limit]
+
+
+def _slug(text):
+    return re.sub(r"[^a-z0-9]+", "-", text.casefold()).strip("-") or "pages"
+
+
+def page_set_items(db, brand):
+    """Propose one page template per repeating pattern in the brand's keywords and Search Console queries."""
+    from app.intelligence.playbook import Draft
+
+    domains = D.primary_domains(db, brand.id)
+    if not domains:
+        return []
+    demand, pages, ranking = {}, [], {}
+    for domain in domains:
+        # Rows arrive with the most impressions first, so the first page seen for a search is its main page.
+        for row in D.gsc_query_page_rows(db, domain.id, 90, 1, 5000):
+            query = row["query"]
+            if query not in demand and 0 < row["position"] <= RANKING_POSITION:
+                ranking[query] = urlsplit(row["page"]).path or "/"
+            demand[query] = (demand.get(query) or 0) + row["impressions"]
+        run = D.latest_crawl_run(db, domain.id)
+        for page in (D.html_pages(db, run.id) if run else []):
+            pages.append((page.path, " ".join(_tokens(f"{page.title or ''} {page.h1 or ''}"))))
+    measured = bool(demand)
+    for text in db.scalars(select(Keyword.text).where(Keyword.brand_id == brand.id)):
+        demand.setdefault(text, None)
+    names = [brand.brand_name, *(brand.brand_aliases or []), *(c.name for c in D.competitors(db, brand.id))]
+    sets = find_page_sets(((text, seen, ranking.get(text)) for text, seen in demand.items()), pages, names)
+    if not sets:
+        return []
+    total = sum(s["count"] for s in sets)
+    open_keywords = [k["keyword"] for s in sets for k in s["keywords"] if not k["covered_by"]]
+    one = len(sets) == 1
+    return [Draft(
+        "strategy:page_sets", "strategy", "content",
+        f"{len(sets)} repeating search pattern{'' if one else 's'} could share a page template",
+        f"{total} of your keywords and searches follow {'a pattern' if one else 'patterns'} where only one part changes. "
+        "One template can give each search its own page. Pages that differ only by the swapped word are thin, "
+        "so this is a proposal to review, not a list to publish as is.",
+        ["Pick one pattern below. Skip any search an existing page already answers.",
+         "Plan one template, then give every page something only it has: its own data, examples, screenshots or quotes. "
+         "A swapped word is not enough.",
+         "Publish 3–5 pages first. Link them from a hub page and from related pages.",
+         "After 4–8 weeks, check impressions and clicks for each page. Expand the set only if the first pages earn "
+         "visits. Merge or remove near-duplicates."],
+        impact=min(80, 45 + 2 * total), effort=4, confidence=.6 if measured else .4, source="strategy",
+        suggestions={"page_sets": sets,
+                     "success_criteria": ["Three to five pages from one pattern are live, each with unique content, and linked from a hub page."],
+                     "measurement": "Compare impressions and clicks for the new pages in Search Console after 4–8 weeks. "
+                                    "Do not publish more pages from a pattern that earns none."},
+        evidence=[{"table": "search_observations" if measured else "keywords", "record_ids": [],
+                   "summary": f"{total} keyword(s) and search(es) in {len(sets)} repeating pattern(s)",
+                   "measurement_type": "first_party" if measured else "declared"}],
+        target_keywords=open_keywords[:50])]
+
+
 def strategy_items(db, brand):
-    return drafts_from_context(strategy_context(db, brand))
+    return drafts_from_context(strategy_context(db, brand)) + page_set_items(db, brand)

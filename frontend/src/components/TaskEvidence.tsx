@@ -71,3 +71,29 @@ export function ConversionEvidence({ pages, median, prepare }: { pages: LandingP
     <p className="text-xs text-muted-foreground">Start with the busiest page. Test one clearer call to action, then compare conversions per session after the change. To improve existing text, paste it into a Review copy draft below.</p>
   </section>;
 }
+
+interface PageSet {
+  pattern: string; url_pattern: string; count: number;
+  keywords: { keyword: string; impressions: number | null; covered_by: string | null }[];
+}
+export function PageSetEvidence({ sets, prepare }: { sets: PageSet[]; prepare?: (seed: DraftSeed) => void }) {
+  return <section className="space-y-2">
+    <h3 className="font-medium">Repeating search patterns</h3>
+    <div className="divide-y">
+      {sets.map(set => <details key={set.pattern} className="py-2" open={sets.length === 1 || undefined}>
+        <summary className="cursor-pointer">{set.pattern} <span className="text-xs text-muted-foreground">· {fmtInt(set.count)} {set.count === 1 ? "search" : "searches"}</span>
+          <span className="block text-xs text-muted-foreground break-all">Suggested URL: {set.url_pattern}</span></summary>
+        <Table><THead><TR><TH>Search</TH><TH className="text-right">Impressions</TH><TH>Existing page</TH>{prepare && <TH />}</TR></THead>
+          <TBody>{set.keywords.map(k => <TR key={k.keyword}>
+            <TD>{k.keyword}</TD><TD className="text-right tabular-nums">{fmtInt(k.impressions)}</TD>
+            <TD className="max-w-xs break-all">{k.covered_by ?? "—"}</TD>
+            {prepare && <TD className="text-right">{!k.covered_by && <Button size="sm" variant="outline" aria-label={"Draft a page for " + k.keyword}
+              onClick={() => prepare({ topic: k.keyword.slice(0, 400), kind: "page_copy" })}>Draft page</Button>}</TD>}
+          </TR>)}</TBody>
+        </Table>
+        {set.count > set.keywords.length && <p className="mt-1 text-xs text-muted-foreground">Showing {set.keywords.length} of {fmtInt(set.count)} searches.</p>}
+      </details>)}
+    </div>
+    <p className="text-xs text-muted-foreground">Impressions cover the last 90 days. Give every page something only it has, such as its own data, examples or screenshots. Start with a few pages and do not publish near-duplicates.</p>
+  </section>;
+}

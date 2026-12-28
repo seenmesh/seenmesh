@@ -30,7 +30,13 @@ class GenerateIn(BaseModel):
     plan_item_id: uuid.UUID | None = None
     notes: str | None = Field(None, max_length=4000)
     source_text: str | None = Field(None, max_length=20000)
+    target_url: str | None = Field(None, max_length=2000)
     provider_key: str | None = None
+
+    @field_validator("target_url")
+    @classmethod
+    def validate_target(cls, url):
+        return public_url(url) if url else None
 
 
 class DraftUpdate(BaseModel):
@@ -97,6 +103,8 @@ def generate_draft(body: GenerateIn, brand: Brand = Depends(get_editable_brand),
         raise HTTPException(422, "Paste the original text to review.")
     if body.channel not in CHANNELS:
         raise HTTPException(400, f"channel must be one of {CHANNELS}")
+    if body.kind == "pitch" and not body.target_url:
+        raise HTTPException(422, "Choose the website to contact.")
     item = None
     if body.plan_item_id:
         item = db.scalar(select(PlanItem).where(PlanItem.brand_id == brand.id, PlanItem.id == body.plan_item_id))

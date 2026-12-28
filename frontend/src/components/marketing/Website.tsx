@@ -7,7 +7,7 @@ import { Select } from "@/components/ui/input";
 import { ErrorBox, Loading } from "@/components/ui/misc";
 
 interface SchemaPage {
-  title: string; url: string; found: string[]; kind: string; why: string;
+  title: string; url: string; found: string[]; kind: string; why: string; needs?: string[];
   jsonld: Record<string, unknown>;
 }
 interface Suggestions {
@@ -21,17 +21,21 @@ export function WebsiteTools({ pid }: { pid: string }) {
   if (isLoading) return <Loading />;
   if (!data) return <ErrorBox error={error} />;
   if (!data.observed_at) return <p className="text-xs text-muted-foreground mt-2">Run a website audit to find public pages for structured data and link suggestions.</p>;
-  const page = data.pages.find(p => p.url === selected) ?? data.pages[0];
+  // One page can need several kinds of markup.
+  const id = (p: SchemaPage) => p.kind + " " + p.url;
+  const page = data.pages.find(p => id(p) === selected) ?? data.pages[0];
   const markup = page ? JSON.stringify(page.jsonld, null, 2).replaceAll("<", "\\u003c") : "";
   return <div className="text-sm mt-3 space-y-4">
     <p className="text-xs text-muted-foreground">Latest audit · {fmtDateTime(data.observed_at)} · Up to 250 pages</p>
     <section className="space-y-2">
-      <h3 className="font-medium">Structured data to add{!!data.pages.length && " · " + data.pages.length + " pages"}</h3>
-      {!page ? <p className="text-xs text-muted-foreground">No gaps found on the {data.audited ?? 0} pages checked. Organization and breadcrumb markup are already present where expected.</p> : <>
-        <Select aria-label="Audited page" value={page.url} onChange={e => setSelected(e.target.value)}>
-          {data.pages.map(p => <option key={p.url} value={p.url}>{p.kind} · {p.url}</option>)}
+      <h3 className="font-medium">Structured data to add{!!data.pages.length && " · " + data.pages.length + (data.pages.length === 1 ? " suggestion" : " suggestions")}</h3>
+      {!page ? <p className="text-xs text-muted-foreground">No gaps found on the {data.audited ?? 0} pages checked.</p> : <>
+        <Select aria-label="Structured data suggestion" value={id(page)} onChange={e => setSelected(e.target.value)}>
+          {data.pages.map(p => <option key={id(p)} value={id(p)}>{p.kind} · {p.url}</option>)}
         </Select>
         <p className="text-xs text-muted-foreground">{page.why}{!!page.found.length && " Already on this page · " + page.found.join(", ") + "."}</p>
+        {!!page.needs?.length && <p role="note" className="rounded border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950">
+          Before publishing, add: {page.needs.join(", ")}. The audit does not store {page.needs.length === 1 ? "this" : "these"}, so the markup below is incomplete.</p>}
         <div className="flex gap-2 items-start">
           <pre className="flex-1 min-w-0 bg-muted rounded p-3 overflow-x-auto text-xs">{markup}</pre>
           <CopyButton text={markup} label="Copy JSON-LD" copiedLabel="Copied" />

@@ -21,8 +21,8 @@ export function taskTool(item: Pick<PlanItem, "code" | "source">): Tool | undefi
   return (Object.keys(TOOLS) as Tool[]).find(tool => (TOOLS[tool] as readonly number[]).includes(item.code ?? 0));
 }
 
-/** Research and competitor evidence can start a draft, so those tasks also need the draft panel. */
-export const startsDrafts = (item: Pick<PlanItem, "code" | "source">) => ["research", "competitors"].includes(taskTool(item) ?? "");
+/** Research, competitor and outreach evidence can start a draft, so those tasks also need the draft panel. */
+export const startsDrafts = (item: Pick<PlanItem, "code" | "source">) => ["research", "competitors", "outreach"].includes(taskTool(item) ?? "");
 
 function Disclosure({ title, children }: { title: string; children: ReactNode }) {
   const [mounted, setMounted] = useState(false);
@@ -44,7 +44,7 @@ export function TaskTools({ pid, item, prepare }: { pid: string; item: PlanItem;
     case "profile": return <ProfileTask />;
     case "launch": return <LaunchPlan pid={pid} />;
     case "listings": return <Disclosure title="Where to submit"><DestinationsPanel pid={pid} suggestions={item.suggestions?.listings} /></Disclosure>;
-    case "outreach": return <Disclosure title="Track links and outreach"><PlacementTracker pid={pid} kind="outreach" /><div className="mt-3"><CampaignLink /></div></Disclosure>;
+    case "outreach": return <Disclosure title="Track links and outreach"><PlacementTracker pid={pid} kind="outreach" draft={prepare} /><div className="mt-3"><CampaignLink /></div></Disclosure>;
     case "website": return <Disclosure title="Structured data and internal links"><WebsiteTools pid={pid} /></Disclosure>;
     case "competitors": return <Disclosure title="Competitor profiles"><CompetitorProfiles pid={pid} draft={prepare} /></Disclosure>;
     case "research": return <Disclosure title="Customer research"><CustomerResearch pid={pid} draft={prepare} /></Disclosure>;

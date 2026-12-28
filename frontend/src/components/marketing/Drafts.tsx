@@ -18,15 +18,17 @@ import { Comparison } from "./Results";
 
 const kinds = {
   article: "Article", page_copy: "Page copy", copy_review: "Review copy",
-  lead_magnet: "Downloadable resource", social_post: "Social post", video_script: "Video script",
+  lead_magnet: "Downloadable resource", social_post: "Social post", video_script: "Video script", pitch: "Outreach email",
 };
 type Kind = keyof typeof kinds;
 const channels: Record<Kind, string[]> = {
   article: ["blog", "newsletter"], page_copy: ["landing_page", "homepage", "product_page"],
   copy_review: ["blog", "landing_page", "homepage", "product_page", "newsletter"], lead_magnet: ["landing_page"],
   social_post: ["linkedin", "x", "facebook", "instagram", "reddit", "newsletter"], video_script: ["youtube_short", "tiktok"],
+  pitch: ["email"],
 };
-export interface DraftSeed { topic: string; kind: Kind; source?: string }
+/** `target` is the page or site an outreach email is written for. */
+export interface DraftSeed { topic: string; kind: Kind; source?: string; target?: string }
 const contentPath = (pid: string) => "/brands/" + pid + "/content";
 function useRefreshDrafts(pid: string) {
   const qc = useQueryClient();
@@ -51,12 +53,12 @@ export function ContentPanel({ pid, item, seed }: { pid: string; item?: PlanItem
     .filter(Boolean);
   const initial = seed?.kind ?? (item?.category === "video" ? "video_script" : item?.code === 207 ? "lead_magnet" : "article");
   const [form, setForm] = useState({ kind: initial, channel: channels[initial][0], topic: seed?.topic ?? topics[0] ?? item?.title ?? "",
-    notes: "", provider_key: "", source_text: seed?.source ?? "" });
+    notes: "", provider_key: "", source_text: seed?.source ?? "", target_url: seed?.target ?? "" });
   const topicList = useId();
   const heading = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!seed || !item) return;
-    setForm(previous => ({ ...previous, kind: seed.kind, channel: channels[seed.kind][0], topic: seed.topic, source_text: "" }));
+    setForm(previous => ({ ...previous, kind: seed.kind, channel: channels[seed.kind][0], topic: seed.topic, source_text: "", target_url: seed.target ?? "" }));
     setOpen(true);
     heading.current?.scrollIntoView({ block: "nearest" });
   }, [seed, item?.id]);
@@ -64,7 +66,8 @@ export function ContentPanel({ pid, item, seed }: { pid: string; item?: PlanItem
   const drafts = useQuery({ queryKey: ["drafts", pid, item?.id ?? "all"],
     queryFn: () => api.get<ContentDraft[]>(contentPath(pid) + (item ? "?plan_item_id=" + item.id : "")) });
   const generate = useMutation({
-    mutationFn: () => api.post<Job>(contentPath(pid) + "/generate", { ...form, plan_item_id: item?.id, provider_key: form.provider_key || null }),
+    mutationFn: () => api.post<Job>(contentPath(pid) + "/generate", { ...form, plan_item_id: item?.id, provider_key: form.provider_key || null,
+      source_text: form.source_text || null, target_url: form.kind === "pitch" ? form.target_url.trim() : null }),
     onSuccess: job => { qc.invalidateQueries({ queryKey: ["jobs"] }); setWriting(job.id); },
   });
   const job = useQuery({ queryKey: ["draft-job", pid, writing], queryFn: () => api.get<Pick<Job, "status" | "error">>(contentPath(pid) + "/jobs/" + writing),
@@ -79,7 +82,7 @@ export function ContentPanel({ pid, item, seed }: { pid: string; item?: PlanItem
     }
   }, [status, writing, pid, qc]);
   const adapt = (seed: DraftSeed) => {
-    setForm({ ...form, topic: seed.topic, kind: seed.kind, source_text: seed.source ?? "", channel: channels[seed.kind][0], notes: "" });
+    setForm({ ...form, topic: seed.topic, kind: seed.kind, source_text: seed.source ?? "", target_url: seed.target ?? "", channel: channels[seed.kind][0], notes: "" });
     setOpen(true);
     heading.current?.scrollIntoView({ block: "start" });
   };
@@ -115,10 +118,13 @@ export function ContentPanel({ pid, item, seed }: { pid: string; item?: PlanItem
           <Textarea aria-label="Source text" rows={5} maxLength={20000} value={form.source_text} onChange={e => setForm({ ...form, source_text: e.target.value })} />
         </Field>}
       {form.kind === "lead_magnet" && <p className="text-xs text-muted-foreground">Create a practical resource, signup copy and a measurement plan.</p>}
+      {form.kind === "pitch" && <Field label="Website or page to contact" help="The email is written for this site, using AI answers that cite it and any mention of your brand there. Nothing is sent.">
+        <Input aria-label="Website or page to contact" type="url" required placeholder="https://example.com/article" maxLength={2000} value={form.target_url} onChange={e => setForm({ ...form, target_url: e.target.value })} />
+      </Field>}
       <Textarea aria-label="Writing instructions" maxLength={4000} rows={2} className="min-h-14" placeholder="Details to include (optional)" value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} />
       <p className="text-xs text-muted-foreground">The writer receives this material, approved brand facts and relevant evidence. Check claims and sources before publishing.</p>
       {noWriter && <p className="text-xs text-amber-700 dark:text-amber-300">Ask an administrator to configure a writing model.</p>}
-      <Button size="sm" onClick={() => generate.mutate()} disabled={busy || form.topic.trim().length < 3 || form.topic.length > 400 || noWriter || insufficient || (form.kind === "copy_review" && form.source_text.trim().length < 3)}>
+      <Button size="sm" onClick={() => generate.mutate()} disabled={busy || form.topic.trim().length < 3 || form.topic.length > 400 || noWriter || insufficient || (form.kind === "copy_review" && form.source_text.trim().length < 3) || (form.kind === "pitch" && !/^https?:\/\/\S+\.\S+/i.test(form.target_url.trim()))}>
         <Sparkles className="h-3 w-3" /> {busy ? "Writing…" : form.kind === "copy_review" ? "Suggest edits" : "Generate draft"}
         {draftCost != null && <> · {creditAmount(draftCost)}</>}
       </Button>
@@ -131,7 +137,7 @@ export function ContentPanel({ pid, item, seed }: { pid: string; item?: PlanItem
     {drafts.isLoading && <Loading />}
     {canEdit && !!drafts.data?.length && <><label className="inline-flex items-center gap-2 text-xs"><SelectAllRows />Select all</label> <BatchActions rows={drafts.data} actions={[
       { label: "Delete", confirm: true, run: async d => { await api.delete(contentPath(pid) + "/" + d.id); refresh(); } },
-      { label: "Mark published", allowed: d => d.status !== "published", run: async d => { await api.patch(contentPath(pid) + "/" + d.id, { status: "published" }); refresh(); } },
+      { label: "Mark published", allowed: d => d.status !== "published" && d.kind !== "pitch", run: async d => { await api.patch(contentPath(pid) + "/" + d.id, { status: "published" }); refresh(); } },
     ]} /></>}
     <div className="divide-y">{drafts.data?.map(d => <DraftCard key={d.id} pid={pid} draft={d} adapt={adapt} />)}</div>
     {!item && !drafts.isLoading && !drafts.data?.length && <p className="text-xs text-muted-foreground">This brand has no saved drafts yet.</p>}
@@ -190,14 +196,16 @@ function DraftCard({ pid, draft, adapt }: { pid: string; draft: ContentDraft; ad
           <Button size="sm" variant="outline" onClick={() => save.mutate({ ...update, ...(hasChanges && approved ? { status: "draft" } : {}) })} disabled={!hasChanges || save.isPending}>Save</Button>
           {hasChanges && <Button size="sm" variant="ghost" onClick={() => { setBody(draft.body); setDismissed(a.dismissed_edits ?? []); }}>Undo changes</Button>}
           {!approved && <Button size="sm" variant="outline" disabled={save.isPending} onClick={() => save.mutate({ ...update, status: "approved" })}>Approve</Button>}
-          {approved && !hasChanges && draft.kind !== "social_post" && body.length <= 20000 && <Button size="sm" variant="outline"
+          {approved && !hasChanges && draft.kind !== "social_post" && draft.kind !== "pitch" && body.length <= 20000 && <Button size="sm" variant="outline"
             onClick={() => adapt({ kind: "social_post", topic: draft.title || draft.topic, source: body })}>Adapt for social</Button>}
           <Button size="sm" variant="ghost" onClick={() => { if (window.confirm("Delete this draft?")) del.mutate(); }}>Delete</Button>
         </>}
         {a.srt && <CopyButton text={a.srt} label="Copy captions (SRT)" copiedLabel="Copied" />}
       </div>
       {hasChanges && <p className="text-muted-foreground">Save to keep your changes.{approved && " Saving will return this item to draft."}</p>}
-      {canEdit && <details>
+      {draft.kind === "pitch" && <p>{typeof a.target_url === "string" && /^https?:\/\//i.test(a.target_url) && <>For <a className="text-primary hover:underline break-all" href={a.target_url} target="_blank" rel="noreferrer">{a.target_url}</a> · </>}Send it yourself from your own mailbox. Seenmesh does not send email.</p>}
+      {typeof a.angle === "string" && <p><b>Why this site:</b> {a.angle}</p>}
+      {canEdit && draft.kind !== "pitch" && <details>
         <summary className="cursor-pointer font-medium text-sm">{draft.status === "published" ? "Publication details" : "Record publication"}</summary>
         <form className="mt-2 space-y-2" onSubmit={e => { e.preventDefault(); save.mutate({ ...update, status: "published", published_url: published.url, published_on: published.date || null }); }}>
           <Field label="Published URL"><Input aria-label="Published URL" type="url" required value={published.url} onChange={e => setPublished({ ...published, url: e.target.value })} /></Field>
@@ -215,7 +223,7 @@ function DraftCard({ pid, draft, adapt }: { pid: string; draft: ContentDraft; ad
           <div className="flex-1"><b>{name}</b><p className="whitespace-pre-line">{a[k]}</p></div>
           <CopyButton text={a[k]} label={"Copy " + name} copiedLabel="Copied" />
         </div>)}
-      {Array.isArray(a.checks) && <p>Check before publishing · {a.checks.join(" · ")}</p>}
+      {Array.isArray(a.checks) && <p>{draft.kind === "pitch" ? "Check before sending" : "Check before publishing"} · {a.checks.join(" · ")}</p>}
           {a.meta_description && <p><b>Meta description:</b> {a.meta_description}</p>}
           {a.key_takeaway && <p><b>Key takeaway:</b> {a.key_takeaway}</p>}
           {Array.isArray(a.posts) && a.posts.length > 1 && <div><b>Variants:</b>{a.posts.map((p: any, i: number) => <div key={i} className="mt-1 rounded bg-slate-50 dark:bg-slate-800/60 p-2"><div className="text-muted-foreground">{p.channel}</div>{p.text}</div>)}</div>}

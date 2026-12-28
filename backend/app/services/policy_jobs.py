@@ -84,23 +84,29 @@ def check_schedule(db, brand_id, task, params, interval, *, editing_id=None, sav
     return policy
 
 
+# Only the specialized endpoints may provide structured, bounded inputs. Every field the writing endpoint
+# accepts must be listed here, or managed accounts cannot request a draft.
+JOB_PARAMS = {
+    "sync_search_console": {"days"},
+    "run_ai_visibility": {"prompt_ids", "provider_keys", "samples"},
+    "generate_content": {"kind", "topic", "channel", "plan_item_id", "notes", "provider_key", "created_by",
+                         "source_text", "target_url"},
+}
+
+
 def check_job(db, brand_id, task, params, *, dispatch=False):
     policy = require_active(db, brand_id, lock_brand=not dispatch)
     if policy is None:
         return None
     validate_target(db, brand_id, task, params)
-    # Only the specialized endpoints may provide structured, bounded inputs.
-    extras = {
-        "sync_search_console": {"days"},
-        "run_ai_visibility": {"prompt_ids", "provider_keys", "samples"},
-        "generate_content": {"kind", "topic", "channel", "plan_item_id", "notes", "provider_key", "created_by"},
-    }
-    if set(params) - {"domain_id"} - extras.get(task, set()):
+    if set(params) - {"domain_id"} - JOB_PARAMS.get(task, set()):
         raise BudgetExceeded("Custom execution parameters are unavailable for this account.")
     if "days" in params and (type(params["days"]) is not int or not 1 <= params["days"] <= 90):
         raise BudgetExceeded("Select a range of up to 90 days.")
     if task == "generate_content" and len(params.get("notes") or "") > 8000:
         raise BudgetExceeded("Keep content instructions to 8,000 characters or fewer.")
+    if task == "generate_content" and (len(params.get("source_text") or "") > 20000 or len(params.get("target_url") or "") > 2000):
+        raise BudgetExceeded("Keep the source text to 20,000 characters or fewer.")
     if task == "run_ai_visibility":
         if (type(params.get("samples", 1)) is not int or not 1 <= params.get("samples", 1) <= 10
                 or len(params.get("prompt_ids") or []) > 1000 or len(params.get("provider_keys") or []) > 50):

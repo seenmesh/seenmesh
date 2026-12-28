@@ -10,10 +10,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
-CONTENT_KINDS = ("article", "social_post", "video_script", "page_copy", "copy_review", "lead_magnet")
+CONTENT_KINDS = ("article", "social_post", "video_script", "page_copy", "copy_review", "lead_magnet", "pitch")
 CONTENT_STATUSES = ("draft", "approved", "published", "discarded")
 CHANNELS = ("blog", "linkedin", "x", "facebook", "instagram", "youtube_short", "tiktok", "reddit", "newsletter",
-            "homepage", "landing_page", "product_page")
+            "homepage", "landing_page", "product_page", "email")
 
 
 class ContentDraft(UUIDPrimaryKeyMixin, TimestampMixin, Base):

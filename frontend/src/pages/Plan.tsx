@@ -4,7 +4,7 @@ import { CsvExportButton, type CsvColumn } from "@/components/ui/csv-export";
 import { RowSelection, SelectAllRows, SelectRow } from "@/components/ui/row-selection";
 import { AddPlanTask } from "@/components/AddPlanTask";
 import { PaidTrafficPlatforms } from "@/components/PaidTrafficPlatforms";
-import { CitationEvidence, ComparisonBriefs, ConversionEvidence } from "@/components/TaskEvidence";
+import { CitationEvidence, ComparisonBriefs, ConversionEvidence, PageSetEvidence } from "@/components/TaskEvidence";
 import { auditInProgress, completionEvidence, PlanItemResults, useTaskRecheck } from "@/components/PlanItemResults";
 import { useBrandAccess } from "@/hooks/useBrandAccess";
 import { creditAmount, useAccountUsage } from "@/hooks/useAccountUsage";
@@ -909,6 +909,7 @@ function Suggestions({ s, prepare }: { s: Record<string, any>; prepare?: (seed: 
         {queries.map((q, i) => <tr key={i} className="border-t"><td><SelectRow row={q} label={q.query} /></td><td className="py-1 pr-2">{q.query}</td><td className="max-w-[14rem] truncate"><a className="text-primary hover:underline" href={q.page} target="_blank" rel="noreferrer">{q.page?.replace(/^https?:\/\/[^/]+/, "")}</a></td><td className="text-right tabular-nums">{q.impressions}</td><td className="text-right tabular-nums">{q.position}</td><td className="pl-3 text-muted-foreground">{q.title_placeholder ?? "—"}</td></tr>)}</tbody></table></div></RowSelection>, "queries"));
   }
   if (s.pages_to_write?.length) blocks.push(<ComparisonBriefs prepare={prepare} pages={s.pages_to_write} key="comparisons" />);
+  if (Array.isArray(s.page_sets) && s.page_sets.length) blocks.push(<PageSetEvidence prepare={prepare} sets={s.page_sets} key="page-sets" />);
   if (s.prompts?.[0]?.cited_instead) {
     blocks.push(<CitationEvidence prepare={prepare} prompts={s.prompts} key="citations" />);
   } else if (Array.isArray(s.prompts) && s.prompts.length && typeof s.prompts[0] !== "string") {

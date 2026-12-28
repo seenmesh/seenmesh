@@ -343,11 +343,12 @@ def test_website_drafts_use_checked_content_and_respect_observed_links(db, site)
             signals={"checked": True, "link_paths": anchors, "logo_img": "https://external.test/logo"}))
     db.commit()
     result = marketing.website(brand, db)
-    assert len(result["pages"]) == 3 and result["discovery"] == "unknown"
+    assert [p["kind"] for p in result["pages"]] == ["Organization", "WebSite", "BreadcrumbList", "BreadcrumbList"]
+    assert result["discovery"] == "unknown"
     assert result["pages"][0]["jsonld"] == {"@context": "https://schema.org", "@type": "Organization", "name": "Star",
                                              "url": "https://star.test/"}
     assert result["audited"] == 3 and result["pages"][0]["why"] == "No Organization markup detected."
-    assert result["pages"][1]["jsonld"]["@type"] == result["pages"][1]["kind"] == "BreadcrumbList"
+    assert result["pages"][2]["jsonld"]["@type"] == "BreadcrumbList"
     assert {link["shared"][0] for link in result["links"]} == {"travel"}
     assert all(link["from"] != "https://star.test/" for link in result["links"])
 
@@ -470,8 +471,9 @@ def test_structured_data_drafts_only_add_missing_markup(db, site, monkeypatch):
                             content_type="html", status_code=200, path=path, h1=title, signals=signals))
     db.commit()
     result = marketing.website(brand, db)
-    assert result["audited"] == 5 and [p["url"] for p in result["pages"]] == ["https://star.test/guides/europe/paris-in-spring"]
-    crumb = result["pages"][0]
+    assert result["audited"] == 5 and [(p["kind"], p["url"]) for p in result["pages"]] == [
+        ("WebSite", "https://star.test/"), ("BreadcrumbList", "https://star.test/guides/europe/paris-in-spring")]
+    crumb = result["pages"][1]
     assert crumb["kind"] == "BreadcrumbList" and crumb["why"] == "No breadcrumb markup detected." and crumb["found"] == ["Article"]
     # /guides/europe was not audited, so the trail does not point at it.
     assert [(c["position"], c["name"], c["item"]) for c in crumb["jsonld"]["itemListElement"]] == [

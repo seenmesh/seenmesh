@@ -172,6 +172,25 @@ class Launch(BaseModel):
         return day
 
 
+# Folders that hold dated articles, and the listing pages inside them that are not articles.
+ARTICLE_FOLDERS = {"blog", "posts", "post", "articles", "article", "news", "insights", "stories"}
+ARTICLE_INDEXES = {"tag", "tags", "category", "categories", "author", "authors", "page", "archive", "feed"}
+PRICING_PAGES = {"pricing", "plans", "prices", "price"}
+# Most useful first. The response is capped, so breadcrumbs for a large site cannot crowd out the rest.
+SCHEMA_ORDER = ("Organization", "Product", "FAQPage", "BlogPosting", "WebSite", "BreadcrumbList")
+SCHEMA_LIMIT = 100
+
+
+def question_headings(structure: str | None) -> list[str]:
+    """Headings the audit stored as "<h2> text <h3> text". A quoted example question does not end in a question mark."""
+    found = []
+    for level, text in re.findall(r"<h([1-6])>(.*?)(?=<h[1-6]>|\Z)", structure or "", re.S):
+        text = compact(re.sub(r"\s*\[#[^\]]*\]\s*$", "", text.strip()), 300)
+        if level != "1" and 8 <= len(text) <= 200 and text.endswith(("?", "？")) and text.casefold() not in {q.casefold() for q in found}:
+            found.append(text)
+    return found
+
+
 def website_tools(db, brand):
     """Use successful pages in the latest first-party crawl. Produce suggestions without any new requests."""
     from app.services.placements import belongs, current_evidence, host, safe_link
@@ -205,10 +224,14 @@ def website_tools(db, brand):
         if not signals.get("checked") or signals.get("unrendered"):
             continue
         types = signals.get("jsonld_types") or []
+        # A type may be written as a full schema.org address or with a prefix.
+        have = {re.split(r"[/#:]", str(t))[-1] for t in types}
         heading = compact(page.h1 or page.title or "", 190)
         parts = urlsplit(page.url)
         root = f"{parts.scheme}://{parts.netloc}"
         segments = [seg for seg in page.path.strip("/").split("/") if seg]
+        folders = {seg.casefold() for seg in segments}
+        found = []  # (markup, reason, facts the audit did not store)
         if not segments:
             obj = {"@context": "https://schema.org", "@type": "Organization", "name": brand.brand_name, "url": page.url}
             logo = safe_link(signals.get("logo_img"))
@@ -217,8 +240,12 @@ def website_tools(db, brand):
                 obj["logo"] = logo
             if verified:
                 obj["sameAs"] = sorted(set(verified))
-            why = ("No Organization markup detected." if not {"Organization", "Corporation", "LocalBusiness"} & set(types) else
+            why = ("No Organization markup detected." if not {"Organization", "Corporation", "LocalBusiness"} & have else
                    "Adds your logo." if adds_logo else "Adds your verified profile links." if verified else None)
+            found.append((obj, why, []))
+            if "WebSite" not in have:
+                found.append(({"@context": "https://schema.org", "@type": "WebSite", "name": brand.brand_name, "url": page.url},
+                              "No WebSite markup detected.", []))
         else:
             trail = [("Home", root + "/")]
             # A crumb must lead to a page that exists. Skip folders the audit did not find.
@@ -229,10 +256,40 @@ def website_tools(db, brand):
             trail.append((compact(heading, 110) or label(segments[-1]), page.url))
             obj = {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
                 {"@type": "ListItem", "position": n, "name": name, "item": link} for n, (name, link) in enumerate(trail, 1)]}
-            why = None if "BreadcrumbList" in types else "No breadcrumb markup detected."
-        if why:
-            drafts.append({"url": page.url, "title": heading or page.path, "kind": obj["@type"], "why": why, "jsonld": obj,
-                           "found": types, "checked": True, "logo_in_schema": bool(signals.get("logo_in_schema"))})
+            found.append((obj, None if "BreadcrumbList" in have else "No breadcrumb markup detected.", []))
+            # The audit stores no price, publication date, author or answer text. Those stay out of the markup.
+            if (segments[-1].casefold() in PRICING_PAGES and len(segments) <= 2
+                    and not {"Product", "SoftwareApplication", "WebApplication", "MobileApplication", "Offer", "AggregateOffer"} & have):
+                found.append(({"@context": "https://schema.org", "@type": "Product", "name": brand.brand_name, "url": page.url},
+                              "No product or offer markup detected on this pricing page.", ["Price and currency for each plan"]))
+            # An article sits inside an article folder. The folder page and its tag, author and numbered pages do not count.
+            article = ({seg.casefold() for seg in segments[:-1]} & ARTICLE_FOLDERS and not folders & ARTICLE_INDEXES
+                       and not segments[-1].isdigit())
+            if article and heading and not {"Article", "BlogPosting", "NewsArticle", "TechArticle"} & have:
+                obj = {"@context": "https://schema.org", "@type": "BlogPosting", "headline": compact(heading, 110),
+                       "url": page.url, "mainEntityOfPage": page.url}
+                if (page.meta_description or "").strip():
+                    obj["description"] = compact(page.meta_description, 300)
+                image = safe_link((page.og or {}).get("ogImage"))
+                if image:
+                    obj["image"] = image
+                obj["publisher"] = {"@type": "Organization", "name": brand.brand_name}
+                found.append((obj, "No article markup detected.", ["Publication date", "Author"]))
+        # A list of question-titled posts is not an FAQ. The page must present itself as one.
+        is_faq = folders & {"faq", "faqs"} or re.search(
+            r"\b(faqs?|frequently asked|common questions|questions and answers)\b", page.headings_structure or "", re.I)
+        questions = question_headings(page.headings_structure) if is_faq else []
+        if len(questions) >= 3 and "FAQPage" not in have:
+            found.append(({"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
+                {"@type": "Question", "name": q} for q in questions[:20]]},
+                f"No FAQ markup detected. {len(questions)} question headings found.",
+                ["The answer shown on the page for each question"]))
+        for obj, why, needs in found:
+            if why:
+                drafts.append({"url": page.url, "title": heading or page.path, "kind": obj["@type"], "why": why, "jsonld": obj,
+                               "needs": needs, "found": types, "checked": True,
+                               "logo_in_schema": bool(signals.get("logo_in_schema"))})
+    drafts = sorted(drafts, key=lambda d: SCHEMA_ORDER.index(d["kind"]))[:SCHEMA_LIMIT]
 
     # An observed link is evidence of one route. Absence on a sampled hub is only a suggestion to investigate.
     def words(page):

@@ -52,19 +52,20 @@ Set a personal time zone under **Profile** or use the device default. This chang
 
 Brand **Settings** has four pages: **Brand**, **Marketing profile**, **Data sources** and **Revenue model**. The weekly summary email option is on the **Brand** page.
 
-Open **Settings → Marketing profile** as a brand owner or administrator, or follow task **#108**. You can fill empty fields from the latest homepage audit and market. Review the suggestions, add your audience, differentiators, evidence and exclusions, then choose **Approve and save**. Approving closes task #108. This profile belongs to one brand. Approved facts can be sent to the writing and analysis providers, so leave out personal or confidential data. Until a profile is approved, the submission kit uses your homepage heading and description.
+Open **Settings → Marketing profile** as a brand owner or administrator, or follow task **#108**. **Draft with AI** reads your audited pages and fills the empty fields in one AI call. It leaves what you typed alone, never fills goals, exclusions, proof links or the analytics event, and saves nothing. **Suggest from website** fills the tagline, benefits and market without AI. Review the suggestions, add your audience, differentiators, evidence and exclusions, then choose **Approve and save**. Approving closes task #108. This profile belongs to one brand. Approved facts can be sent to the writing and analysis providers, so leave out personal or confidential data. Until a profile is approved, the submission kit uses your homepage heading and description.
 
 Each tool opens inside the Growth Plan tasks it serves.
 
 | Tool | Tasks |
 | --- | --- |
 | Directory listings and submission kit | #401 |
-| Backlink and outreach tracker, campaign links | #400 |
+| Backlink and outreach tracker, outreach emails, campaign links | #400 |
 | Structured data and internal links | #324, #325, #327 |
 | Competitor profiles | #615, #706, #806 |
 | Customer research | #207, #502, #503, #504, #707 |
 | Conversion tracking and results | #802, #803, #804 |
 | Launch checklist | #808 |
+| Repeating search patterns | #623 |
 
 **Growth Plan → Drafts** lists every draft for the brand and lets you write one outside a task.
 
@@ -72,10 +73,12 @@ Each tool opens inside the Growth Plan tasks it serves.
 - **Track** saves an application. Add the actual submission date, cost, requirements and public URL. Profile verification and direct backlinks are separate. A citation or referring domain can suggest a site to investigate. It cannot establish that a profile is yours. The checker inspects the public HTML and reports link attributes.
 - Many large directories refuse automated checks. When a check reports that the site blocks it, set the placement to **Published** and tick **I have claimed this profile**. The listing then shows **Confirmed by you** and leaves the #401 list. If a site that was verified earlier refuses a later check, the last confirmed result is kept.
 - Each manual placement check uses one crawl URL. **Weekly checks** are off by default. Scheduled outcome jobs check up to three due placements per run, subject to the brand’s allowance. If a previously verified placement loses a link or disappears, look for an in-app notification. **Stop tracking** removes the private record and leaves the public site alone.
-- **#400** lists link opportunities from sites that AI answers cite. Competitor websites are left out.
+- **#400** lists link opportunities from sites that AI answers cite. Competitor websites are left out. **Mentions without a link** lists articles that name your brand on sites with no known backlink. Posts and videos are left out because they cannot carry an added link, so this list depends on news or RSS feeds in **Settings → Data sources**. Track a mention to check its page for a link.
+- **Draft email** on either list prepares a short outreach email for that site. The writer receives the AI answers that cite the site, any mention of your brand there and your approved profile. Check the listed facts and add the recipient’s name, then send it from your own mailbox. Seenmesh does not send email.
 - **Customer research** groups recent mentions about your brand and about competitors, plus search questions. Review the sources before adding claims to your profile. **Prepare resource** starts a downloadable resource draft in the same task. **Competitor profiles** shows watched pages and dated changes. A price seen in a change report may have changed again.
 - Drafts use the configured writing model and normal drafting credits. Choose a comparison from **#615**, an AI question from **#705** or a page from **#804** to carry its evidence into the editor. Check sources, accept or reject suggested edits, then save. You can adapt approved drafts for social channels. Publishing and outreach are manual.
-- **Structured data and internal links** uses the latest website audit. It lists only pages where markup is missing: Organization on the homepage and breadcrumbs on inner pages. Check the JSON-LD draft against your visible content. Link suggestions use shared terms and sampled links from recently audited pages. Confirm search indexing separately.
+- **Structured data and internal links** uses the latest website audit. It lists only markup that is missing: Organization and WebSite on the homepage, breadcrumbs on inner pages, BlogPosting on articles, FAQPage on pages that present an FAQ and Product on a pricing page. The audit does not store prices, publication dates, authors or answers, so those suggestions name what to add before publishing. Check the JSON-LD draft against your visible content. Link suggestions use shared terms and sampled links from recently audited pages. Confirm search indexing separately.
+- **#623** appears when at least three of your keywords or Search Console queries share fixed words and differ in one part, such as “crm for [audience]”. It proposes one page template per pattern and marks searches an existing page already covers. Give every page its own data or examples, publish a few first and expand only if they earn visits. Comparison and alternative searches stay with #615.
 - **#808** creates a timeline for one launch per brand when you set a date. It runs from two weeks before release to two weeks after. Each step links to the task or page where the work is done. Changing the date moves the checklist. Clearing it removes that comparison and keeps the recorded publications.
 - **Conversion tracking and results** checks the exact GA4 event saved in the marketing profile on demand. Complete one test and check the parameters in DebugView. The realtime count covers all users on the property. Historical conversions include all imported key events.
 

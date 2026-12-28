@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Sparkles } from "lucide-react";
 import { api } from "@/lib/api";
 import { fmtDateTime } from "@/lib/time";
 import { Button } from "@/components/ui/button";
@@ -50,6 +51,18 @@ export function MarketingProfileCard({ pid }: { pid: string }) {
       setEditing(false);
     },
   });
+  const [drafted, setDrafted] = useState<number>();
+  // An AI draft only fills fields the owner left empty, and nothing is saved until they approve.
+  const draft = useMutation({
+    mutationFn: () => api.post<{ fields: Fields; pages: string[] }>("/brands/" + pid + "/marketing/profile/draft"),
+    onSuccess: result => {
+      const blanks = Object.entries(result.fields).filter(([key]) => !form[key]?.trim());
+      setForm(current => ({ ...current, ...Object.fromEntries(blanks.filter(([key]) => !current[key]?.trim())) }));
+      setSuggested(keys => [...new Set([...keys, ...blanks.map(([key]) => key)])]);
+      setDrafted(blanks.length);
+      qc.invalidateQueries({ queryKey: ["account-usage"] });
+    },
+  });
   const suggest = () => {
     const blanks = Object.entries(data?.suggestions ?? {}).filter(([key]) => !form[key]?.trim());
     setForm({ ...form, ...Object.fromEntries(blanks) });
@@ -71,15 +84,22 @@ export function MarketingProfileCard({ pid }: { pid: string }) {
         </section>)}
         <div className="flex items-center gap-3 flex-wrap">
           {canManage && <Button size="sm" variant="outline" onClick={() => {
-            setForm(data.fields); setSuggested([]); setEditing(true); save.reset();
+            setForm(data.fields); setSuggested([]); setDrafted(undefined); setEditing(true); save.reset(); draft.reset();
           }}>{data.approved_at ? "Edit profile" : "Set up profile"}</Button>}
           {data.approved_at && <span className="text-xs text-muted-foreground">Approved {fmtDateTime(data.approved_at)}</span>}
         </div>
       </>}
       {editing && canManage && <form className="space-y-4" onSubmit={e => { e.preventDefault(); save.mutate(); }}>
-        <Button type="button" size="sm" variant="outline" disabled={!Object.keys(data?.suggestions ?? {}).some(k => !form[k]?.trim())}
-          onClick={suggest}>Suggest from website</Button>
-        {!!suggested.length && <p className="text-xs text-muted-foreground">Review the suggested fields before approving. They come from your market and latest homepage audit.</p>}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="outline" disabled={draft.isPending} onClick={() => draft.mutate()}>
+            <Sparkles className="h-3 w-3" /> {draft.isPending ? "Drafting…" : "Draft with AI"}</Button>
+          <Button type="button" size="sm" variant="ghost" disabled={!Object.keys(data?.suggestions ?? {}).some(k => !form[k]?.trim())}
+            onClick={suggest}>Suggest from website</Button>
+        </div>
+        <p className="text-xs text-muted-foreground">Draft with AI reads your audited pages and fills the empty fields. It uses one AI call and saves nothing until you approve.</p>
+        {drafted != null && <p role="status" className="text-xs">{drafted ? `Drafted ${drafted} ${drafted === 1 ? "field" : "fields"} from your website. Check each one before approving.` : "No empty fields to fill. Clear a field to draft it again."}</p>}
+        {!!suggested.length && drafted == null && <p className="text-xs text-muted-foreground">Review the suggested fields before approving. They come from your market and latest homepage audit.</p>}
+        <ErrorBox error={draft.error} />
         {groups.map(([heading, fields]) => <fieldset className="space-y-3" key={heading}>
           <legend className="font-medium text-sm">{heading}</legend>
           {fields.map(([key, name, help]) => {

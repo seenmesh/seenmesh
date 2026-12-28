@@ -25,7 +25,7 @@ def generate_content(ctx: TaskContext) -> dict[str, Any]:
     ctx.progress(20, f"Writing: {p['topic'][:60]}")
     result = generate(ctx.db, brand, kind=p["kind"], topic=p["topic"], channel=p.get("channel", "blog"),
                       plan_item=plan_item, notes=p.get("notes"), source_text=p.get("source_text"),
-                      provider_key=p.get("provider_key"), job_id=ctx.job.id)
+                      provider_key=p.get("provider_key"), target_url=p.get("target_url"), job_id=ctx.job.id)
     if plan_item:
         # The task may have been removed while the writer was working.
         plan_item = ctx.db.scalar(plan_query.with_for_update(read=True))

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.intelligence import data as D
 from app.models import PlanItem, Brand
 from app.services.marketing import brief as approved_brief, competitor_profiles
+from app.services.placements import outreach_context
 from app.services.policy import reserve
 from app.services.providers import ProviderNotConfigured, build_adapter, is_preferred_analyst, list_connections_for, record_usage, usage_tokens
 
@@ -33,6 +34,7 @@ CHANNEL_BRIEF = {
     "newsletter": "A short email. Subject line plus 150-250 words, one link, one call to action.",
     "youtube_short": "A 45-60 second vertical video script.",
     "tiktok": "A 30-45 second vertical video script in a casual, direct voice.",
+    "email": "A short plain-text email to one person.",
 }
 
 PAGE_SCHEMA = """Write a concise page in Markdown with a headline, audience, main benefit, concrete proof and
@@ -48,6 +50,15 @@ RESOURCE_SCHEMA = """Create a short practical checklist, worksheet or template t
 Write the actual resource in Markdown. Include concise opt-in copy explaining what the visitor will receive,
 a delivery message and a plan for measuring signup and use. Return ONLY JSON:
 {"title":"...","body_markdown":"...","signup_copy":"...","delivery":"...","measurement":"..."}"""
+
+PITCH_SCHEMA = """Write one outreach email to an editor or site owner, 90-150 words, plain text. Open with the
+specific page or topic from the outreach evidence, never with praise. Make one clear ask: correct or update the
+page, add the brand where it fits the page's readers, or add a link to an existing mention. Offer something the
+reader gains, such as current facts, a data point or an expert comment, using only approved brand facts. Do not
+claim a relationship, a previous conversation or results that the evidence does not show. Do not offer payment.
+Use [name] where the recipient's name is unknown. Return ONLY JSON:
+{"title":"email subject line","body_markdown":"...","angle":"why this site, in one sentence",
+ "checks":["fact, name or page to verify before sending"]}"""
 
 ARTICLE_SCHEMA = """Return ONLY valid JSON:
 {"title": "...", "meta_description": "<=155 chars", "slug": "url-slug",
@@ -129,12 +140,15 @@ def topic_context(db: Session, brand: Brand, topic: str, plan_item: PlanItem | N
 
 def _prompt(kind: str, channel: str, topic: str, ctx: dict[str, Any], notes: str | None) -> list[dict[str, str]]:
     schema = {"article": ARTICLE_SCHEMA, "social_post": SOCIAL_SCHEMA, "video_script": VIDEO_SCHEMA,
-              "page_copy": PAGE_SCHEMA, "copy_review": REVIEW_SCHEMA, "lead_magnet": RESOURCE_SCHEMA}[kind]
+              "page_copy": PAGE_SCHEMA, "copy_review": REVIEW_SCHEMA, "lead_magnet": RESOURCE_SCHEMA,
+              "pitch": PITCH_SCHEMA}[kind]
     brief = CHANNEL_BRIEF.get(channel, CHANNEL_BRIEF["blog"])
     if kind == "lead_magnet":
         brief = "A downloadable resource and opt-in copy."
     elif kind == "copy_review":
         brief = "Suggest precise edits. Preserve the source format."
+    elif kind == "pitch":
+        brief = CHANNEL_BRIEF["email"]
     system = (
         "You are a senior content writer for a B2B/B2C brand. You write specific, useful content that a knowledgeable "
         "reader respects: concrete examples, no filler, no hype, no invented statistics. If you do not know a fact, "
@@ -151,6 +165,7 @@ def _prompt(kind: str, channel: str, topic: str, ctx: dict[str, Any], notes: str
         f"TOPIC: {topic}\n"
         + (f"Approved brand facts: {json.dumps(ctx['approved_profile'])}\n" if ctx.get("approved_profile") else "")
         + (f"Comparison evidence: {json.dumps(ctx['comparison'])}\n" if ctx.get("comparison") else "")
+        + (f"Outreach evidence: {json.dumps(ctx['outreach'])}\n" if ctx.get("outreach") else "")
         + (f"Source text to edit or adapt: {json.dumps(ctx['source_text'])}\n" if ctx.get("source_text") else "")
         + (f"Why this topic matters: {ctx['why_this_topic']}\n" if ctx.get("why_this_topic") else "")
         + (f"Search demand: {json.dumps(ctx['search_demand'])}\n" if ctx.get("search_demand") else "")
@@ -206,12 +221,23 @@ def actionable_edits(source: str, edits: Any) -> list[dict[str, str]]:
 
 def generate(db: Session, brand: Brand, *, kind: str, topic: str, channel: str = "blog",
              plan_item: PlanItem | None = None, notes: str | None = None, provider_key: str | None = None,
-             source_text: str | None = None, job_id: uuid.UUID | None = None) -> dict[str, Any]:
+             source_text: str | None = None, target_url: str | None = None,
+             job_id: uuid.UUID | None = None) -> dict[str, Any]:
     conn = pick_generator(db, brand.id, provider_key)
     adapter = build_adapter(conn)
     built = topic_context(db, brand, topic, plan_item)
     if source_text:
         built["context"]["source_text"] = source_text
+    if kind == "pitch":
+        if not target_url:
+            raise ValueError("Choose the website to contact.")
+        facts = outreach_context(db, brand, target_url)
+        built["context"]["outreach"] = facts
+        if facts.get("ai_answers_citing_site"):
+            built["evidence"].append({"table": "ai_answer_observations", "summary":
+                                      f"{facts['site']} was cited in {facts['ai_answers_citing_site']} AI answers in the latest run"})
+        if facts.get("existing_mention"):
+            built["evidence"].append({"table": "brand_mentions", "summary": "Mentioned at " + facts["existing_mention"]["url"]})
     messages = _prompt(kind, channel, topic, built["context"], notes)
     with reserve(db, "ai_calls", 1, brand_id=brand.id, job_id=job_id, operation=f"content:{kind}"):
         turn = adapter.chat(messages)  # type: ignore[attr-defined]
@@ -228,10 +254,12 @@ def generate(db: Session, brand: Brand, *, kind: str, topic: str, channel: str =
     if kind == "copy_review":
         body = source_text or ""
         assets = {"edits": actionable_edits(body, payload.get("edits"))}
-    elif kind in ("page_copy", "lead_magnet"):
+    elif kind in ("page_copy", "lead_magnet", "pitch"):
         body = payload.get("body_markdown") or ""
-        assets = {k: payload[k] for k in ("meta_description", "checks", "signup_copy", "delivery", "measurement")
+        assets = {k: payload[k] for k in ("meta_description", "checks", "signup_copy", "delivery", "measurement", "angle")
                   if payload.get(k)}
+        if kind == "pitch":
+            assets["target_url"] = target_url
     elif kind == "article":
         body = payload.get("body_markdown") or ""
         assets = {k: payload.get(k) for k in ("meta_description", "slug", "key_takeaway", "faq", "internal_links", "keywords") if payload.get(k)}

@@ -14,10 +14,12 @@ from app.intelligence import data as D
 from app.models import Brand, Placement, PlanItem
 from app.services import marketing as M
 from app.services import placements as P
+from app.services import profile_draft
 from app.services.marketing_results import analytics_summary, compare_publication
 from app.services.plan_verification import verify_plan_completions
 from app.services.policy import require_active
 from app.services.providers import ProviderNotConfigured, record_usage, website_adapter
+from app.services.usage import BudgetExceeded, check_budget
 
 router = APIRouter(prefix="/brands/{brand_id}/marketing", tags=["marketing"])
 
@@ -42,6 +44,22 @@ def approve_profile(body: M.Profile, brand: Brand = Depends(get_admin_brand), db
             verify_plan_completions(db, brand.id, [task])
     db.commit()
     return M.profile_data(db, brand)
+
+
+@router.post("/profile/draft")
+def draft_profile(brand: Brand = Depends(get_admin_brand), db: Session = Depends(get_db)):
+    """Suggest profile fields from the brand's own pages. The owner reviews and approves them separately."""
+    try:
+        check_budget(db, brand)
+        return profile_draft.draft_profile(db, brand)
+    except ProviderNotConfigured as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except BudgetExceeded as exc:
+        raise HTTPException(429, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except (ProviderError, httpx.HTTPError) as exc:
+        raise HTTPException(502, "The writing model could not draft the profile. Try again.") from exc
 
 
 @router.get("/research")
@@ -94,7 +112,8 @@ def placements(brand: Brand = Depends(get_brand), db: Session = Depends(get_db))
         if any(P.belongs(site, rival) for rival in rivals):
             continue
         leads.append({"name": name, "site_url": site, "citations": citations[name], "referring": name in linked})
-    return {"placements": records, "opportunities": leads[:25], "has_referrals": bool(linked)}
+    return {"placements": records, "opportunities": leads[:25], "has_referrals": bool(linked),
+            "mentions": P.link_requests(db, brand, own, linked, rivals, tracked)}
 
 
 @router.put("/placements")

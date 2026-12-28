@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus, RefreshCw } from "lucide-react";
+import { Mail, Pencil, Plus, RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
 import { fmtDate, fmtDateTime } from "@/lib/time";
 import { useBrandAccess } from "@/hooks/useBrandAccess";
@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { ErrorBox, Loading } from "@/components/ui/misc";
+import { BrandLink } from "@/components/BrandLink";
+import type { DraftSeed } from "./Drafts";
 import { Comparison } from "./Results";
 
 type Kind = "listing" | "outreach";
@@ -23,8 +25,9 @@ interface RecordRow extends Form {
   evidence: { status?: string; reason?: string; retry?: string; profile?: boolean; linked?: boolean; link?: { href: string; rel: string[] } };
 }
 interface Lead { name: string; site_url: string; citations: number; referring: boolean }
-interface Tracker { placements: RecordRow[]; opportunities: Lead[]; has_referrals: boolean }
-interface Seed { kind: Kind; name?: string; site_url?: string; cost?: string; requirements?: string }
+interface Mention { name: string; site_url: string; url: string; title: string; at: string; mentions: number }
+interface Tracker { placements: RecordRow[]; opportunities: Lead[]; has_referrals: boolean; mentions?: Mention[] }
+interface Seed { kind: Kind; name?: string; site_url?: string; public_url?: string | null; cost?: string; requirements?: string }
 const statuses: Record<string, string> = { planned: "Planned", submitted: "Submitted", published: "Published", rejected: "Rejected", skipped: "Skipped" };
 const path = (pid: string) => "/brands/" + pid + "/marketing/placements";
 
@@ -60,7 +63,7 @@ function PlacementForm({ pid, seed, record, close }: { pid: string; seed: Seed; 
   const refresh = useRefresh(pid);
   const [form, setForm] = useState<Form>(() => ({
     kind: record?.kind ?? seed.kind, name: record?.name ?? seed.name ?? "", site_url: record?.site_url ?? seed.site_url ?? "",
-    public_url: record?.public_url ?? null, claimed: record?.claimed ?? false, monitor: record?.monitor ?? false,
+    public_url: record?.public_url ?? seed.public_url ?? null, claimed: record?.claimed ?? false, monitor: record?.monitor ?? false,
     status: record?.status ?? "planned", cost: record?.cost ?? seed.cost?.slice(0, 80) ?? "",
     submitted_on: record?.submitted_on ?? null, published_on: record?.published_on ?? null,
     note: record?.note ?? "", requirements: record?.requirements ?? seed.requirements?.slice(0, 1000) ?? "",
@@ -146,7 +149,14 @@ function PlacementRow({ pid, row }: { pid: string; row: RecordRow }) {
   </div>;
 }
 
-export function PlacementTracker({ pid, kind }: { pid: string; kind?: Kind }) {
+function PitchButton({ draft, site, target }: { draft?: (seed: DraftSeed) => void; site: string; target: string }) {
+  const { canEdit } = useBrandAccess();
+  if (!draft || !canEdit) return null;
+  return <Button size="sm" variant="ghost" aria-label={"Draft an outreach email to " + site}
+    onClick={() => draft({ kind: "pitch", topic: "Outreach to " + site, target })}><Mail className="h-3 w-3" />Draft email</Button>;
+}
+
+export function PlacementTracker({ pid, kind, draft }: { pid: string; kind?: Kind; draft?: (seed: DraftSeed) => void }) {
   const { data, error, isLoading } = useTracker(pid);
   const records = (data?.placements ?? []).filter(row => !kind || row.kind === kind);
   return <section className="space-y-1 mt-3">
@@ -164,7 +174,17 @@ export function PlacementTracker({ pid, kind }: { pid: string; kind?: Kind }) {
       <div className="divide-y">{data.opportunities.map(lead => <div key={lead.name} className="flex items-center gap-2 flex-wrap py-1.5">
         <a className="text-primary hover:underline break-all" href={lead.site_url} target="_blank" rel="noreferrer">{lead.name}</a>
         <span className="text-xs text-muted-foreground">{lead.citations} cited answers{lead.referring ? " · Known referring site" : ""}</span>
-        <span className="ml-auto"><TrackButton pid={pid} seed={{ ...lead, kind: "outreach" }} /></span>
+        <span className="ml-auto flex items-center"><PitchButton draft={draft} site={lead.name} target={lead.site_url} /><TrackButton pid={pid} seed={{ ...lead, kind: "outreach" }} /></span>
+      </div>)}</div>
+    </details>}
+    {kind !== "listing" && data && <details className="pt-2 text-sm">
+      <summary className="font-medium cursor-pointer">Mentions without a link · {data.mentions?.length ?? 0}</summary>
+      <p className="text-xs text-muted-foreground mt-2">Articles that name your brand on sites with no known backlink. Track one to check its page for a link, or ask the author to add one.</p>
+      {!data.mentions?.length && <p className="text-xs text-muted-foreground mt-1">No article mentions found yet. Posts and videos are left out because they cannot carry an added link. <BrandLink className="text-primary hover:underline" to="/settings/data-sources">Add news or RSS feeds</BrandLink> to find more.</p>}
+      <div className="divide-y">{data.mentions?.map(m => <div key={m.name} className="flex items-center gap-2 flex-wrap py-1.5">
+        <a className="text-primary hover:underline break-all" href={m.url} target="_blank" rel="noreferrer">{m.title || m.name}</a>
+        <span className="text-xs text-muted-foreground">{m.name} · {fmtDate(m.at)}{m.mentions > 1 ? " · " + m.mentions + " mentions" : ""}</span>
+        <span className="ml-auto flex items-center"><PitchButton draft={draft} site={m.name} target={m.url} /><TrackButton pid={pid} seed={{ kind: "outreach", name: m.name, site_url: m.site_url, public_url: m.url }} /></span>
       </div>)}</div>
     </details>}
   </section>;

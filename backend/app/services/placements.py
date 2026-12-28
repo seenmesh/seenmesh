@@ -16,8 +16,8 @@ from sqlalchemy import func, or_, select
 
 from app.core.safe_http import safe_get, validate_url
 from app.intelligence import data as D
-from app.models import (AIAnswerObservation, Brand, Domain, Placement, PlanItem,
-                        ReferringDomain)
+from app.models import (AIAnswerObservation, Brand, BrandMention, Domain, Placement, PlanItem,
+                        PromptDefinition, ReferringDomain)
 from app.services.notify import notify_brand
 from app.services.plan_activity import record_activity
 from app.services.policy import reserve
@@ -308,3 +308,72 @@ def placements(db, brand):
 def competitor_hosts(db, brand_id) -> set[str]:
     return {h.lower().removeprefix("www.") for h in db.scalars(select(Domain.hostname).where(
         Domain.brand_id == brand_id, Domain.competitor_id.is_not(None))) if h}
+
+
+# A post or video cannot be edited to carry a link. Replying there belongs to the mentions task.
+SOCIAL_HOSTS = ("youtube.com", "youtu.be", "linkedin.com", "x.com", "twitter.com", "bsky.app", "reddit.com",
+                "news.ycombinator.com", "tiktok.com", "facebook.com", "instagram.com", "threads.net", "threads.com",
+                "mastodon.social", "t.me", "discord.com", "pinterest.com", "news.google.com")
+
+
+def link_requests(db, brand, own: str, linked: set[str], rivals: set[str], tracked: set[str]) -> list[dict]:
+    """Articles that name the brand on sites with no known backlink. The page itself is unread, so a link there
+    is unconfirmed until the owner tracks it and runs a check."""
+    m = BrandMention
+    since = datetime.now(UTC) - timedelta(days=180)
+    sites: dict[str, dict] = {}
+    for row in db.scalars(select(m).where(
+            m.brand_id == brand.id, m.entity_type == "brand", m.is_relevant.is_(True), m.source_url.is_not(None),
+            m.collected_at >= since).order_by(func.coalesce(m.published_at, m.collected_at).desc()).limit(500)):
+        page = safe_link(row.source_url)
+        name = host(page) if page else ""
+        if (not name or name in linked or name in tracked or belongs(page, own)
+                or any(belongs(page, site) for site in (*SOCIAL_HOSTS, *rivals))):
+            continue
+        seen = sites.setdefault(name, {"name": name, "site_url": "https://" + name, "url": page,
+                                       "title": " ".join((row.title or row.content_excerpt or "").split())[:200],
+                                       "at": row.published_at or row.collected_at, "mentions": 0})
+        seen["mentions"] += 1
+    return sorted(sites.values(), key=lambda site: (-site["mentions"], site["name"]))[:15]
+
+
+def outreach_context(db, brand, url: str) -> dict:
+    """What the latest AI run and collected mentions show about one site. Used to ground an outreach draft."""
+    site = host(url)
+    own = primary_host(db, brand.id)
+    if not site or belongs(url, own):
+        raise ValueError("Choose an external website to contact.")
+    facts: dict = {"site": site, "already_links_to_brand": site in referring_hosts(db, brand.id)}
+    latest = D.latest_runs(db, brand.id, 1)
+    cited: dict[str, dict] = {}
+    answers = named = 0
+    if latest:
+        o = AIAnswerObservation
+        for citations, mentioned, prompt in db.execute(
+                select(o.citations, o.brand_mentioned, PromptDefinition.text)
+                .join(PromptDefinition, PromptDefinition.id == o.prompt_id)
+                .where(o.brand_id == brand.id, o.run_id == latest[0], o.error.is_(None))):
+            pages = [c for c in citations or [] if isinstance(c, dict)
+                     and (host(c.get("url") or "") or (c.get("domain") or "").lower().removeprefix("www.")) == site]
+            if not pages:
+                continue
+            answers += 1
+            named += bool(mentioned)
+            for c in pages:
+                link = safe_link(c.get("url"))
+                if link and len(cited) < 4:
+                    cited.setdefault(link, {"url": link, "title": " ".join(str(c.get("title") or "").split())[:160],
+                                            "asked": " ".join(prompt.split())[:200]})
+    if answers:
+        facts["ai_answers_citing_site"] = answers
+        facts["of_which_name_the_brand"] = named
+        facts["cited_pages"] = list(cited.values())
+    m = BrandMention
+    mention = db.scalars(select(m).where(
+        m.brand_id == brand.id, m.entity_type == "brand", m.is_relevant.is_(True), m.source_url.is_not(None))
+        .order_by(func.coalesce(m.published_at, m.collected_at).desc()).limit(500))
+    match = next((row for row in mention if row.source_url == url), None) if urlsplit(url).path.strip("/") else None
+    if match:
+        facts["existing_mention"] = {"url": match.source_url, "title": " ".join((match.title or "").split())[:200],
+                                     "excerpt": " ".join((match.content_excerpt or "").split())[:400]}
+    return facts
