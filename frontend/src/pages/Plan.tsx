@@ -637,18 +637,22 @@ function ItemWorking({ item, pid, members, schedules, onDeleted }: ItemDetailPro
   const editResult = canEdit && done && manualResult;
   const canAddNote = canEdit && !done && !item.verification_source;
   const recorded = routine ? item.completions?.at(-1)?.note ?? item.note : item.note;
+  // Open tasks read as description then steps. Finished tasks lead with their results.
+  const stepsFirst = !done && item.status !== "skipped";
   const noteLabel = editResult ? (item.note ? "Edit result" : "Add result") : "Result note";
   const noteValue = draft ?? (editResult ? item.note ?? "" : "");
   return (
     <div className="space-y-4 text-sm">
       <TaskSummary text={item.summary || item.why} />
       {!journey && sugg.page && !sugg.pages && <div className="!mt-1 text-xs"><PathLink url={String(sugg.page)} showHost /></div>}
+      {!journey && stepsFirst && <TaskSteps item={item} />}
       {journey ? <JourneyReview item={item} pid={pid} canEdit={canEdit} />
         : <PlanItemResults item={item} pid={pid} schedules={schedules} />}
       {item.section === "manual" && !done && (item.target_urls?.length > 0 || item.target_keywords?.length > 0) && (
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">Targets · {[...item.target_urls, ...item.target_keywords].join(", ")}</p>
       )}
-      {!journey && <TaskDetails item={item} />}
+      {!journey && !stepsFirst && <TaskSteps item={item} />}
+      {!journey && <TaskBackground item={item} />}
       {item.key === "strategy:paid_traffic" && <PaidTrafficPlatforms />}
       <TaskTools pid={pid} item={item} prepare={writable && canEdit ? setDraftSeed : undefined} />
       {!journey && <Suggestions s={sugg} prepare={writable && canEdit ? setDraftSeed : undefined} />}
@@ -717,63 +721,67 @@ function TaskSummary({ text }: { text?: string }) {
   </p>;
 }
 
-function TaskDetails({ item }: { item: PlanItem }) {
-  const ev = item.evidence || [];
-  const explanation = item.summary && item.why !== item.summary ? item.why : null;
+function TaskSteps({ item }: { item: PlanItem }) {
   const steps = item.quick_steps?.length ? item.quick_steps : item.steps ?? [];
-  const originalSteps = item.quick_steps?.length ? item.steps ?? [] : [];
-  const { success_criteria: criteria, measurement } = item.suggestions || {};
-  const targets = item.section === "manual" && item.status !== "done" ? [] : [...(item.target_urls ?? []), ...(item.target_keywords ?? [])];
-  const background = explanation || originalSteps?.length || ev.length || criteria?.length ||
-    measurement || targets.length || item.affects?.length || item.original_title;
+  if (!steps.length) return null;
   const instructions = <ol className="mt-2 list-decimal space-y-1.5 pl-5">
     {steps.map((step, i) => <li key={i}><TaskText text={step} step /></li>)}
   </ol>;
   const heading = `How to do it (${steps.length} ${steps.length === 1 ? "step" : "steps"})`;
-  return <>
-    {steps.length > 0 && (item.quick_steps?.length ? (
-      <section>
-        <h2 className="font-medium">{heading}</h2>
-        {instructions}
-      </section>
-    ) : (
-      <details>
-        <summary className="cursor-pointer font-medium">{heading}</summary>
-        {instructions}
-      </details>
-    ))}
-    {Boolean(background) && (
-      <details className="text-xs [overflow-wrap:anywhere]">
-        <summary className="cursor-pointer font-medium text-muted-foreground">Background and evidence</summary>
-        <div className="mt-2 space-y-3">
-          {item.original_title && <p className="font-medium">{item.original_title}</p>}
-          {explanation && <div className="text-muted-foreground"><TaskText text={explanation} /></div>}
-          {originalSteps?.length > 0 && <ol className="list-decimal space-y-1 pl-5">
-            {originalSteps.map((step, i) => <li key={i}><TaskText text={step} step /></li>)}
-          </ol>}
-          {Array.isArray(criteria) && criteria.length > 0 && <div><b>Done when</b>
-            <ul className="list-disc pl-5">{criteria.map((v: string, i: number) => <li key={i}><TaskText text={v} /></li>)}</ul></div>}
-          {measurement && <div><b>How to measure</b><TaskText text={measurement} /></div>}
-          {item.affects?.length > 0 && <p className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Target className="h-3 w-3" /> Related indices · {item.affects.map(a => a.label).join(", ")}</p>}
-          {ev.length > 0 && (
-            <div>
-              <div className="font-medium mb-1">Evidence ({ev.length})</div>
-              <ul className="space-y-1">{ev.map((e: any, i: number) => (
-                <li key={i} className="py-1">
-                  <div className="flex gap-2 items-center">
-                    <Badge variant={e.measurement_type === "first_party" ? "success" : "muted"}>{String(e.measurement_type || "observed").replace("_", " ")}</Badge>
-                    <span className="text-muted-foreground">{e.table} · {(e.record_ids || []).length} record(s)</span>
-                  </div>
-                  {e.summary && <div className="mt-1"><TaskText text={e.summary} /></div>}
-                </li>))}</ul>
-            </div>
-          )}
-          {targets.length > 0 && <p className="text-xs text-muted-foreground">Targets · {targets.join(", ")}</p>}
-        </div>
-      </details>
-    )}
-  </>;
+  return item.quick_steps?.length ? (
+    <section>
+      <h2 className="font-medium">{heading}</h2>
+      {instructions}
+    </section>
+  ) : (
+    <details>
+      <summary className="cursor-pointer font-medium">{heading}</summary>
+      {instructions}
+    </details>
+  );
+}
+
+function TaskBackground({ item }: { item: PlanItem }) {
+  const ev = item.evidence || [];
+  const explanation = item.summary && item.why !== item.summary ? item.why : null;
+  // Setup instructions only name the screen to open, which the short steps already do.
+  const originalSteps = item.quick_steps?.length && item.section !== "setup" ? item.steps ?? [] : [];
+  const { success_criteria: criteria, measurement } = item.suggestions || {};
+  const targets = item.section === "manual" && item.status !== "done" ? [] : [...(item.target_urls ?? []), ...(item.target_keywords ?? [])];
+  const background = explanation || originalSteps?.length || ev.length || criteria?.length ||
+    measurement || targets.length || item.affects?.length || item.original_title;
+  if (!background) return null;
+  return (
+    <details className="text-xs [overflow-wrap:anywhere]">
+      <summary className="cursor-pointer font-medium text-muted-foreground">Background and evidence</summary>
+      <div className="mt-2 space-y-3">
+        {item.original_title && <p className="font-medium">{item.original_title}</p>}
+        {explanation && <div className="text-muted-foreground"><TaskText text={explanation} /></div>}
+        {originalSteps?.length > 0 && <ol className="list-decimal space-y-1 pl-5">
+          {originalSteps.map((step, i) => <li key={i}><TaskText text={step} step /></li>)}
+        </ol>}
+        {Array.isArray(criteria) && criteria.length > 0 && <div><b>Done when</b>
+          <ul className="list-disc pl-5">{criteria.map((v: string, i: number) => <li key={i}><TaskText text={v} /></li>)}</ul></div>}
+        {measurement && <div><b>How to measure</b><TaskText text={measurement} /></div>}
+        {item.affects?.length > 0 && <p className="flex items-center gap-1 text-xs text-muted-foreground">
+          <Target className="h-3 w-3" /> Related indices · {item.affects.map(a => a.label).join(", ")}</p>}
+        {ev.length > 0 && (
+          <div>
+            <div className="font-medium mb-1">Evidence ({ev.length})</div>
+            <ul className="space-y-1">{ev.map((e: any, i: number) => (
+              <li key={i} className="py-1">
+                <div className="flex gap-2 items-center">
+                  <Badge variant={e.measurement_type === "first_party" ? "success" : "muted"}>{String(e.measurement_type || "observed").replace("_", " ")}</Badge>
+                  <span className="text-muted-foreground">{e.table} · {(e.record_ids || []).length} record(s)</span>
+                </div>
+                {e.summary && <div className="mt-1"><TaskText text={e.summary} /></div>}
+              </li>))}</ul>
+          </div>
+        )}
+        {targets.length > 0 && <p className="text-xs text-muted-foreground">Targets · {targets.join(", ")}</p>}
+      </div>
+    </details>
+  );
 }
 
 /** A link that never widens its container: one line, ellipsis, full URL on hover. */

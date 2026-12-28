@@ -2886,6 +2886,8 @@ test("email signup shows a compact task with optional evidence and a searchable 
   await expect(drawer.getByText(task.quick_steps[1])).toBeVisible();
   await expect(drawer.getByText(task.why)).toBeHidden();
   await expect(drawer.getByText(task.steps[0])).toBeHidden();
+  const stepsY = (await drawer.getByRole("heading", { name: "How to do it (2 steps)" }).boundingBox())!.y;
+  expect(stepsY).toBeLessThan((await drawer.getByText(/Next check/).boundingBox())!.y);
   await drawer.getByText("Background and evidence").click();
   await expect(drawer.getByText(task.steps[0])).toBeVisible();
   await drawer.getByRole("button", { name: "Expand", exact: true }).click();

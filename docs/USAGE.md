@@ -111,7 +111,7 @@ Website includes technical SEO. Tasks previously numbered **601–611** now use 
 
 Custom tasks share a code by type. **900** is manual, **901** is a one-off AI recommendation, **902** is an imported action and **999** is other. Deleting a task leaves its code in activity history.
 
-Open **How to do it** for the short steps. Expand **Background and evidence** for the original instructions, supporting data and history.
+**How to do it** follows the task description with the short steps. The verification status and next check come after the steps while a task is open, and first once it is done. Expand **Background and evidence** for the original instructions, supporting data and history. Setup tasks show only the short steps.
 
 ## Re-check a Growth Plan task
 
