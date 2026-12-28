@@ -52,17 +52,6 @@ class BrandAssignment(BaseModel):
     role: str = "viewer"
 
 
-class UserCreate(BaseModel):
-    email: EmailStr
-    password: str | None = Field(default=None, min_length=8, max_length=200)
-    name: str | None = None
-    role: str = "member"
-    must_change_password: bool = False
-    brand_ids: list[uuid.UUID] = Field(default_factory=list)
-    brand_role: str = "editor"
-    brand_assignments: list[BrandAssignment] = Field(default_factory=list)
-
-
 class InvitationIn(BaseModel):
     email: EmailStr
     role: str = "member"

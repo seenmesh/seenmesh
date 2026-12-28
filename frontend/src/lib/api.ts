@@ -16,7 +16,7 @@ async function request<T>(method: string, path: string, body?: unknown, init?: R
   const headers: Record<string, string> = { Accept: responseType === "stream" ? "text/event-stream" : "application/json" };
   if (token) headers["X-Auth-Token"] = token;
   const { accountId, preferredAccounts, user } = useAppStore.getState();
-  if (!organizationId && path === "/auth/accounts") {
+  if (!organizationId && path === "/auth/workspaces") {
     // A preference is a hint for the directory, never a grant of access.
     const preferred = accountId || (user && preferredAccounts[user.id]);
     if (preferred) headers["X-Preferred-Account-ID"] = preferred;

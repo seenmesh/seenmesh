@@ -39,18 +39,18 @@ async function mockApp(page: Page, options: { empty?: boolean; viewer?: boolean;
     else if (path === "/auth/logout") { await route.fulfill({ status: 204 }); return; }
     else if (path.endsWith("/chat/conversations") && method === "POST") data = { id: "conversation-1", title: "New chat", updated_at: admin.created_at };
     else if (path === "/auth/login") data = { token: "viewer-token", user: person };
-    else if (path === "/account") {
+    else if (path === "/workspace") {
       if (method === "PATCH") displayName = body.display_name;
       data = { display_name: displayName };
     }
-    else if (path === "/usage/account") data = {
+    else if (path === "/usage/workspace") data = {
       managed: false, enabled: true, limits: {}, used: { brands: brands.length, checks: 37 }, reserved: {}, schedules: {},
     };
-    else if (path === "/auth/accounts" && request.headers()["x-auth-token"] === "viewer-token") {
+    else if (path === "/auth/workspaces" && request.headers()["x-auth-token"] === "viewer-token") {
       data = [{ id: "viewer", is_own: true, role: person.role, name: person.name, can_manage_system_settings: false }];
     }
-    else if (path === "/auth/accounts" && !options.viewer && !options.owner && !options.role) {
-      data = [{ id: "own", is_own: true, role: "admin", name: admin.name, can_provision_password: true, can_manage_system_settings: true }];
+    else if (path === "/auth/workspaces" && !options.viewer && !options.owner && !options.role) {
+      data = [{ id: "own", is_own: true, role: "admin", name: admin.name, can_manage_system_settings: true }];
     }
     else if (path === "/auth/me") data = options.viewer || options.owner || options.role ? person : admin;
     else if (path === "/brands") {
@@ -155,7 +155,7 @@ test("entry pages remain available with no brands", async ({ page }, testInfo) =
   await expect(page.getByRole("heading", { name: /^Workspace/, level: 1 })).toBeVisible();
   await expect(page.getByLabel("Workspace name")).toHaveValue("Test account");
   await expect(page.getByText("Workspace usage", { exact: true })).toHaveCount(0);
-  expect(requests.some(r => r.path === "/usage/account")).toBe(false);
+  expect(requests.some(r => r.path === "/usage/workspace")).toBe(false);
   await expect(page.getByRole("link", { name: "Billing" })).toHaveCount(0);
   expect(requests.filter((r) => r.path.startsWith("/brands/") && r.path !== "/brands/deleted")).toEqual([]);
 });
@@ -1871,14 +1871,14 @@ test("switching accounts shows only that account's brands and survives refresh",
   const own = { id: "own", name: "Gary", email: admin.email, is_own: true, role: "admin" };
   const client = { id: "client", name: "Client", email: "client@example.com", is_own: false, role: "member" };
   let joined = true;
-  await page.route("**/api/auth/accounts", route => {
+  await page.route("**/api/auth/workspaces", route => {
     const accounts = joined ? [own, client] : [own];
     const preferred = route.request().headers()["x-preferred-account-id"];
     const selected = accounts.find(a => a.id === preferred) ?? own;
     return route.fulfill({ json: accounts.map(a => ({ ...a, is_selected: a.id === selected.id })) });
   });
   await page.route("**/api/auth/login", route => route.fulfill({ json: { token: "new-login", user: admin } }));
-  await page.route("**/api/auth/accounts/client/membership", route => {
+  await page.route("**/api/auth/workspaces/client/membership", route => {
     expect(route.request().method()).toBe("DELETE");
     joined = false;
     return route.fulfill({ status: 204 });
@@ -2003,7 +2003,7 @@ test("the notification bell opens the paginated feed and updates its unread coun
 
 test("personal account ownership alone does not expose provider status", async ({ page }) => {
   const requests = await mockApp(page);
-  await page.route("**/api/auth/accounts", r => r.fulfill({ json: [
+  await page.route("**/api/auth/workspaces", r => r.fulfill({ json: [
     { id: "own", role: "admin", is_own: true, can_manage_system_settings: false },
   ] }));
   await page.goto("/integrations/data-provider-status");
@@ -2565,7 +2565,7 @@ test("retired installation links open Data providers and account names remain ed
 
 test("account administrators without system access cannot open installation settings", async ({ page }) => {
   const requests = await mockApp(page);
-  await page.route("**/api/auth/accounts", route => route.fulfill({ json: [
+  await page.route("**/api/auth/workspaces", route => route.fulfill({ json: [
     { id: "own", is_own: true, role: "admin", name: admin.name, can_manage_system_settings: false },
   ] }));
   await page.goto("/system-settings/installation");

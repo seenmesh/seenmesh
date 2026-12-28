@@ -59,7 +59,7 @@ def test_invited_people_join_only_after_accepting_as_the_invited_email(monkeypat
     stale, link = path(invite(existing_email)), path(invite(existing_email))
     assert len([i for i in client.get("/invitations", headers=admin).json() if i["email"] == existing_email]) == 1
     assert client.get(stale).status_code == 404
-    assert client.get(link).json() == {"email": existing_email, "workspace": client.get("/account", headers=admin).json()["display_name"], "registered": True}
+    assert client.get(link).json() == {"email": existing_email, "workspace": client.get("/workspace", headers=admin).json()["display_name"], "registered": True}
     with session_scope() as db:
         assert db.get(AccountMembership, (account, existing_id)) is None
     # An existing login must be the one signed in.
@@ -83,7 +83,7 @@ def test_invited_people_join_only_after_accepting_as_the_invited_email(monkeypat
     session = {"X-Auth-Token": joined.json()["token"]}
     assert joined.json()["user"]["email"] == email
     assert client.post("/auth/login", json={"email": email, "password": "A-long-passphrase-91"}).status_code == 200
-    workspaces = {a["id"]: a["role"] for a in client.get("/auth/accounts", headers=session).json()}
+    workspaces = {a["id"]: a["role"] for a in client.get("/auth/workspaces", headers=session).json()}
     assert workspaces[str(account)] == "admin" and len(workspaces) == 2
     assert client.post(link + "/accept", json={}, headers=session).status_code == 404
 

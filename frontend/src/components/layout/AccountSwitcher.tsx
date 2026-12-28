@@ -15,7 +15,6 @@ interface Account {
   role: string;
   is_own: boolean;
   is_selected?: boolean;
-  can_provision_password: boolean;
   can_manage_system_settings: boolean;
 }
 
@@ -23,7 +22,7 @@ export function useAccounts() {
   const user = useAppStore(s => s.user);
   return useQuery({
     queryKey: ["accounts", user?.id],
-    queryFn: () => api.get<Account[]>("/auth/accounts"),
+    queryFn: () => api.get<Account[]>("/auth/workspaces"),
     enabled: !!user && !cloudPage,
   });
 }
@@ -39,7 +38,7 @@ export function AccountSwitcher() {
   const user = useAppStore(s => s.user);
   const { data: settings } = useQuery({
     queryKey: ["account-settings", user?.id, selected],
-    queryFn: () => api.get<{ display_name: string }>("/account"),
+    queryFn: () => api.get<{ display_name: string }>("/workspace"),
     enabled: !user && !cloudPage,
   });
   const [open, setOpen] = useState(false);
@@ -48,7 +47,7 @@ export function AccountSwitcher() {
   const queryClient = useQueryClient();
   const own = accounts?.find(a => a.is_own);
   const leave = useMutation({
-    mutationFn: (id: string) => api.delete(`/auth/accounts/${id}/membership`),
+    mutationFn: (id: string) => api.delete(`/auth/workspaces/${id}/membership`),
     onSuccess: async (_, id) => {
       if (id === selected && own) {
         useAppStore.getState().selectAccount(own.id, own.role);
@@ -126,8 +125,8 @@ function CloudAccountSwitcher({ name }: { name: string }) {
     queryKey: ["cloud-accounts"],
     enabled: open,
     staleTime: 0,
-    queryFn: async (): Promise<{ accounts: { id: string; name: string }[]; csrf_token: string }> => {
-      const response = await fetch("/api/auth/cloud/accounts", {
+    queryFn: async (): Promise<{ workspaces: { id: string; name: string }[]; csrf_token: string }> => {
+      const response = await fetch("/api/auth/cloud/workspaces", {
         headers: { Accept: "application/json" }, cache: "no-store", redirect: "error",
       });
       if (!response.ok) throw new Error("Could not load your workspaces.");
@@ -144,7 +143,7 @@ function CloudAccountSwitcher({ name }: { name: string }) {
       <DialogContent title="Switch workspace">
         {isLoading && <p>Loading workspaces…</p>}
         <ErrorBox error={error || select.error} />
-        {data && <ul>{data.accounts.map(org => <li key={org.id}>
+        {data && <ul>{data.workspaces.map(org => <li key={org.id}>
             <button type="button" disabled={select.isPending} onClick={() => select.mutate(org.id)}
               className="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left hover:bg-accent"
               aria-current={org.id === organizationId}>

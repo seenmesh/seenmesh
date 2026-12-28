@@ -18,6 +18,17 @@ from app.models import Base, GoogleLoginState
 pytestmark = pytest.mark.skipif(os.environ.get("RUN_DB_TESTS") != "1", reason="requires PostgreSQL")
 
 
+def add_member(client, admin, guest, email, role="member", brands=()):
+    """Invite an email and accept as that login. `client` paths are relative to its base URL."""
+    prefix = "" if str(client.base_url).rstrip("/").endswith("/api") else "/api"
+    invited = client.post(prefix + "/invitations", headers=admin, json={
+        "email": email, "role": role, "brand_assignments": [{"brand_id": str(b), "role": r} for b, r in brands]})
+    assert invited.status_code == 201, invited.text
+    link = prefix + "/auth" + urlsplit(invited.json()["link"]).path.replace("/invite/", "/invitations/")
+    accepted = client.post(link + "/accept", json={}, headers=guest)
+    assert accepted.status_code == 200, accepted.text
+
+
 def test_signup_and_authenticated_email_verification(monkeypatch):
     Base.metadata.create_all(get_engine())
     app = FastAPI()
@@ -39,14 +50,14 @@ def test_signup_and_authenticated_email_verification(monkeypatch):
     assert not user["email_verification_pending"] and user["is_account_owner"]
     assert user["name"] == "Taylor Smith"
     local = {"X-Auth-Token": response.json()["token"]}
-    personal, = client.get("/api/auth/accounts", headers=local).json()
+    personal, = client.get("/api/auth/workspaces", headers=local).json()
     assert personal["is_own"] and client.get("/api/brands", headers=local).json() == []
     assert client.post("/api/auth/signup", json=signup).status_code == 409
 
     invite = {"email": address, "role": "member"}
     owner = client.post("/api/auth/signup", json={**signup, "email": f"{uuid4()}@example.com"}).json()
     admin = {"X-Auth-Token": owner["token"]}
-    assert client.post("/api/users", headers=admin, json=invite).status_code == 201
+    add_member(client, admin, local, invite["email"])
     subject = str(uuid4())
     verifier = []
     def exchange(*args, **kwargs):
@@ -87,4 +98,4 @@ def test_signup_and_authenticated_email_verification(monkeypatch):
     assert callback(flow["state"][0]) == "/#gauth_error=expired"
     assert not client.get("/api/auth/me", headers=local).json()["google_link_required"]
     assert ordinary_sign_in().startswith("/#gauth=")
-    assert len(client.get("/api/auth/accounts", headers=local).json()) == 2
+    assert len(client.get("/api/auth/workspaces", headers=local).json()) == 2

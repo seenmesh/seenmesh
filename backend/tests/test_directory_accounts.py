@@ -115,7 +115,7 @@ def test_directory_account_switch_survives_new_clients(monkeypatch):
     assert returning.get("/api/brands", headers=old_tab).status_code == 200
     assert returning.get("/api/auth/cloud/context").json()["account_id"] == shared
     assert set(
-        a["id"] for a in returning.get("/api/auth/cloud/accounts").json()["accounts"]
+        a["id"] for a in returning.get("/api/auth/cloud/workspaces").json()["workspaces"]
     ) == {shared, personal}
     settings = returning.get(f"/console/{shared}/settings/").json()
     assert settings["can_manage"] is False and "plans" not in settings

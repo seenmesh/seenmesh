@@ -43,7 +43,7 @@ def test_google_signup_and_return(monkeypatch):
     for location in redirects:
         assert location.startswith("/#gauth=")
         headers = {"X-Auth-Token": location.split("=")[1]}
-        account, = client.get("/api/auth/accounts", headers=headers).json()
+        account, = client.get("/api/auth/workspaces", headers=headers).json()
         assert account["id"] != str(INITIAL_ACCOUNT) and account["is_own"] and account["role"] == "admin"
         assert client.get("/api/brands", headers=headers).json() == []
     with session_scope() as db:

@@ -390,11 +390,10 @@ def google_callback(request: Request, state: str, code: str = "", db=Depends(dat
     return new_session(request, db, user, google_target(flow["target"]))
 
 
-@router.get("/dashboard/accounts")
-@router.get("/api/auth/cloud/accounts")
+@router.get("/api/auth/cloud/workspaces")
 def list_accounts(user=Depends(signed_in), db=Depends(database)):
     return {
-        "accounts": [
+        "workspaces": [
             {"id": a["id"], "name": a["name"]} for a in accounts(db, user["id"])
         ]
     }

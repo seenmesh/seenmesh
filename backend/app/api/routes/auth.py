@@ -27,7 +27,7 @@ from app.models.user import MEMBER_ROLES, ROLES, USER_ROLES, split_role, unified
 from app.models import Invitation
 from app.services import invitations
 from app.schemas.auth import (InvitationAccept, InvitationIn, InvitationOut, InvitationPreview, AccountSettings, LoginChallenge, LoginIn, MemberIn, MemberOut, PasswordChange, ProfileOut, ProfileUpdate, RoleIn, SessionOut, SignupIn,
-                              UserCreate, UserOut, UserUpdate)
+                              UserOut, UserUpdate)
 
 router = APIRouter(tags=["auth"])
 identity_router = APIRouter(tags=["auth"])
@@ -268,7 +268,7 @@ def _user_out(user: User, role: str, active: bool = True, *, owner: bool = False
                                                     "is_account_owner": owner})
 
 
-@router.get("/auth/accounts")
+@router.get("/auth/workspaces")
 def accounts(request: Request, db: Session = Depends(get_db), principal: Principal = Depends(get_principal),
              system_access: bool = Depends(can_manage_system_settings)):
     if not principal.user:
@@ -276,16 +276,16 @@ def accounts(request: Request, db: Session = Depends(get_db), principal: Princip
     user = principal.user
     def option(owner, role, own):
         return {"id": owner.personal_account_id, "email": owner.email, "name": owner.account_display_name,
-                "role": role, "is_own": own, "can_provision_password": user.personal_account_id == INITIAL_ACCOUNT,
+                "role": role, "is_own": own,
                 "can_manage_system_settings": system_access, "can_view_provider_status": system_access}
     if get_settings().shared_cloud:
         organization = db.get(Organization, user.organization_id)
         return [{"id": principal.account_id, "email": user.email, "name": organization.name,
-                 "role": principal.account_role, "is_own": True, "can_provision_password": False,
+                 "role": principal.account_role, "is_own": True,
                  "can_manage_system_settings": system_access, "can_view_provider_status": system_access}]
     if get_settings().cloud_client_id:
         owner = _account_owner(db, principal)
-        return [dict(option(owner, principal.account_role, True), can_provision_password=False,
+        return [dict(option(owner, principal.account_role, True),
                      organization_switch_url=get_settings().cloud_console_url)]
     guests = db.execute(select(User, AccountMembership.role).join(
         AccountMembership, AccountMembership.account_id == User.personal_account_id
@@ -309,12 +309,12 @@ def _workspace_name(db: Session, principal: Principal) -> str:
     return owner.account_display_name or owner.email
 
 
-@router.get("/account")
+@router.get("/workspace")
 def account_settings(db: Session = Depends(get_db), principal: Principal = Depends(get_principal)):
     return {"display_name": _workspace_name(db, principal)}
 
 
-@router.patch("/account", response_model=AccountSettings)
+@router.patch("/workspace", response_model=AccountSettings)
 def update_account_settings(body: AccountSettings, db: Session = Depends(get_db), principal: Principal = Depends(require_admin)):
     if get_settings().shared_cloud:
         raise HTTPException(409, "Manage the workspace name in Workspace settings")
@@ -396,6 +396,8 @@ def invite(body: InvitationIn, db: Session = Depends(get_db), principal: Princip
     for assignment in body.brand_assignments if body.role != "admin" else []:
         if assignment.role not in MEMBER_ROLES:
             raise HTTPException(400, f"Brand role must be one of {MEMBER_ROLES}")
+        if str(assignment.brand_id) in brand_roles:
+            raise HTTPException(400, "Each brand can only be assigned once")
         brand = db.get(Brand, assignment.brand_id)
         if brand is None or brand.deleted_at is not None:
             raise HTTPException(404, "Brand not found")
@@ -488,57 +490,6 @@ def list_users(db: Session = Depends(get_db), principal: Principal = Depends(req
             for user, member in rows]
 
 
-@router.post("/users", response_model=UserOut, status_code=201)
-def create_user(body: UserCreate, db: Session = Depends(get_db), principal: Principal = Depends(require_admin)):
-    if body.role in MEMBER_ROLES:          # unified role: owner/editor/viewer implies a non-admin account
-        account_role, brand_role = "member", body.role
-    elif body.role in USER_ROLES:
-        account_role, brand_role = body.role, body.brand_role
-    else:
-        raise HTTPException(400, f"role must be one of {ROLES}")
-    if brand_role not in MEMBER_ROLES:
-        raise HTTPException(400, f"brand_role must be one of {MEMBER_ROLES}")
-    assignments = {pid: brand_role for pid in body.brand_ids}
-    for assignment in body.brand_assignments:
-        if assignment.role not in MEMBER_ROLES:
-            raise HTTPException(400, f"Brand role must be one of {MEMBER_ROLES}")
-        if assignment.brand_id in assignments:
-            raise HTTPException(400, "Each brand can only be assigned once")
-        assignments[assignment.brand_id] = assignment.role
-    for pid in assignments:
-        brand = db.get(Brand, pid)
-        if brand is None or brand.deleted_at is not None:
-            raise HTTPException(404, "Brand not found")
-    account = principal.account_id or INITIAL_ACCOUNT
-    user = db.scalar(select(User).where(func.lower(User.email) == body.email.lower()))
-    if user is None:
-        # Only the installation owner provisions password logins. Other accounts can add existing
-        # people or onboard a new email through verified Google sign-in.
-        provision = principal.is_system or (principal.user and principal.user.personal_account_id == INITIAL_ACCOUNT)
-        if not provision and not get_settings().google_login_enabled:
-            raise HTTPException(400, "This email needs a SeenMesh login first. Contact the installation administrator.")
-        if provision and not body.password and not get_settings().google_login_enabled:
-            raise HTTPException(400, "Enter a temporary password for this new login.")
-        password = body.password if provision else None
-        user = User(email=body.email.lower(), name=body.name, password_hash=hash_password(password or secrets.token_urlsafe(32)),
-                    role="member", must_change_password=bool(password and body.must_change_password))
-        if principal.is_system and not db.scalar(select(User.id).where(User.personal_account_id == INITIAL_ACCOUNT)):
-            user.personal_account_id = INITIAL_ACCOUNT
-        db.add(user)
-        db.flush()
-    elif user.personal_account_id == account or db.get(AccountMembership, (account, user.id)):
-        raise HTTPException(409, "This person already belongs to this workspace")
-    if user.personal_account_id != account:
-        db.add(AccountMembership(account_id=account, user_id=user.id, role=account_role))
-    else:
-        account_role = "admin"
-    for pid, assigned_role in assignments.items():
-        db.add(BrandMember(brand_id=pid, user_id=user.id, role=assigned_role))
-    db.commit()
-    db.refresh(user)
-    return _user_out(user, account_role)
-
-
 @router.patch("/users/{user_id}", response_model=UserOut)
 def update_user(user_id: uuid.UUID, body: UserUpdate, db: Session = Depends(get_db), principal: Principal = Depends(require_admin)):
     member = db.get(AccountMembership, (principal.account_id, user_id))
@@ -560,7 +511,7 @@ def delete_user(user_id: uuid.UUID, db: Session = Depends(get_db), principal: Pr
     _remove_membership(db, principal.account_id, user_id)
 
 
-@router.delete("/auth/accounts/{account_id}/membership", status_code=204)
+@router.delete("/auth/workspaces/{account_id}/membership", status_code=204)
 def leave_account(account_id: uuid.UUID, db: Session = Depends(get_db), principal: Principal = Depends(get_principal)):
     if principal.user is None:
         raise HTTPException(403, "Sign in to leave a workspace")

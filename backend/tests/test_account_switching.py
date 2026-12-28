@@ -1,6 +1,7 @@
 """A single session can switch accounts without inheriting its personal administrator privileges."""
 import os
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest
@@ -14,6 +15,17 @@ from app.core.security import hash_token
 from app.models import AccountMembership, Base, Brand, BrandMember, ProviderConnection, User, UserSession
 
 pytestmark = pytest.mark.skipif(os.environ.get("RUN_DB_TESTS") != "1", reason="requires test PostgreSQL")
+
+
+def add_member(client, admin, guest, email, role="member", brands=()):
+    """Invite an email and accept as that login. `client` paths are relative to its base URL."""
+    prefix = "" if str(client.base_url).rstrip("/").endswith("/api") else "/api"
+    invited = client.post(prefix + "/invitations", headers=admin, json={
+        "email": email, "role": role, "brand_assignments": [{"brand_id": str(b), "role": r} for b, r in brands]})
+    assert invited.status_code == 201, invited.text
+    link = prefix + "/auth" + urlsplit(invited.json()["link"]).path.replace("/invite/", "/invitations/")
+    accepted = client.post(link + "/accept", json={}, headers=guest)
+    assert accepted.status_code == 200, accepted.text
 
 
 def test_account_selection_memberships_and_connections():
@@ -42,12 +54,9 @@ def test_account_selection_memberships_and_connections():
     client.headers["X-Auth-Token"] = guest_token
     shared_headers = {"X-Account-ID": str(owner.personal_account_id)}
 
-    assert len(client.get("/auth/accounts").json()) == 1
+    assert len(client.get("/auth/workspaces").json()) == 1
     assert client.get("/brands", headers=shared_headers).status_code == 403
-    result = client.post("/users", headers=owner_headers, json={"email": guest.email, "role": "viewer",
-                                                        "brand_ids": [str(shared.id)]})
-    assert result.status_code == 201, result.text
-    assert "timezone" not in result.json()
+    add_member(client, owner_headers, {}, guest.email, brands=[(shared.id, "viewer")])
     assert client.get("/auth/me").json()["timezone"] is None
     assert client.patch("/auth/me", json={"timezone": "Asia/Dubai"}).json()["timezone"] == "Asia/Dubai"
     assert client.get("/auth/me", headers=shared_headers).json()["timezone"] == "Asia/Dubai"
@@ -56,12 +65,12 @@ def test_account_selection_memberships_and_connections():
         assert client.patch("/auth/me", json={"timezone": invalid}).status_code == 422
     assert client.get("/auth/me").json()["timezone"] == "Asia/Dubai"
     assert client.patch("/auth/me", json={"timezone": None}).json()["timezone"] is None
-    assert client.patch("/account", headers=shared_headers, json={"display_name": "Denied"}).status_code == 403
-    options = client.get("/auth/accounts").json()
+    assert client.patch("/workspace", headers=shared_headers, json={"display_name": "Denied"}).status_code == 403
+    options = client.get("/auth/workspaces").json()
     assert [(a["is_own"], a["role"]) for a in options] == [(True, "admin"), (False, "member")]
     assert [a["id"] for a in options if a["is_selected"]] == [str(guest.personal_account_id)]
     preferred = {"X-Preferred-Account-ID": str(owner.personal_account_id)}
-    options = client.get("/auth/accounts", headers=preferred).json()
+    options = client.get("/auth/workspaces", headers=preferred).json()
     assert [a["id"] for a in options if a["is_selected"]] == [str(owner.personal_account_id)]
     # Passing a directory preference never changes a product request's selected account.
     assert client.get(f"/brands/{shared.id}", headers=preferred).status_code == 404
@@ -74,17 +83,17 @@ def test_account_selection_memberships_and_connections():
 
     assert client.patch(f"/users/{guest.id}", headers=owner_headers, json={"role": "admin"}).status_code == 200
     renamed = {"display_name": "Shared account"}
-    assert client.patch("/account", headers=shared_headers, json=renamed).json() == renamed
-    assert client.get("/account", headers=owner_headers).json() == renamed
-    assert client.get("/account").json() == {"display_name": guest.email}
-    assert client.get("/auth/accounts").json()[1]["name"] == "Shared account"
+    assert client.patch("/workspace", headers=shared_headers, json=renamed).json() == renamed
+    assert client.get("/workspace", headers=owner_headers).json() == renamed
+    assert client.get("/workspace").json() == {"display_name": guest.email}
+    assert client.get("/auth/workspaces").json()[1]["name"] == "Shared account"
     assert client.get("/auth/me", headers=owner_headers).json()["name"] == owner.name
     assert len(client.get("/brands", headers=shared_headers).json()) == 2
     assert client.get("/integrations/connections", headers=shared_headers).json()[0]["id"] == str(connection.id)
     assert client.get(f"/brands/{personal.id}", headers=shared_headers).status_code == 404
     assert client.delete(f"/users/{guest.id}", headers=owner_headers).status_code == 204
     assert client.get("/brands", headers=shared_headers).status_code == 403
-    remaining = client.get("/auth/accounts", headers=preferred).json()
+    remaining = client.get("/auth/workspaces", headers=preferred).json()
     assert [(a["id"], a["is_selected"]) for a in remaining] == [(str(guest.personal_account_id), True)]
     assert client.get(f"/brands/{personal.id}").status_code == 200
     with session_scope() as db:
@@ -95,16 +104,15 @@ def test_account_selection_memberships_and_connections():
         db.add(other)
         db.flush()
         db.add(AccountMembership(account_id=other.personal_account_id, user_id=guest.id, role="admin"))
-    assert client.delete(f"/auth/accounts/{guest.personal_account_id}/membership").status_code == 400
+    assert client.delete(f"/auth/workspaces/{guest.personal_account_id}/membership").status_code == 400
     for role in ("viewer", "admin"):
-        assert client.post("/users", headers=owner_headers, json={
-            "email": guest.email, "role": role, "brand_ids": [str(shared.id)]
-        }).status_code == 201
+        add_member(client, owner_headers, {}, guest.email, "admin" if role == "admin" else "member",
+                   [(shared.id, "viewer")])
         # Leave a specific account from the switcher, including while a different account is open.
         active_headers = shared_headers if role == "admin" else {"X-Account-ID": str(other.personal_account_id)}
-        assert client.delete(f"/auth/accounts/{owner.personal_account_id}/membership", headers=active_headers).status_code == 204
+        assert client.delete(f"/auth/workspaces/{owner.personal_account_id}/membership", headers=active_headers).status_code == 204
         assert client.get("/brands", headers=shared_headers).status_code == 403
-        assert {a["id"] for a in client.get("/auth/accounts").json()} == {
+        assert {a["id"] for a in client.get("/auth/workspaces").json()} == {
             str(guest.personal_account_id), str(other.personal_account_id)}
         with session_scope() as db:
             assert db.scalar(select(BrandMember).where(BrandMember.user_id == guest.id, BrandMember.brand_id == shared.id)) is None

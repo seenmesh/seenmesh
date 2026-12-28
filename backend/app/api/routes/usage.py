@@ -13,7 +13,7 @@ from app.services.policy import account_usage
 router = APIRouter(tags=["usage"])
 
 
-@router.get("/usage/account")
+@router.get("/usage/workspace")
 def get_account_usage(db: Session = Depends(get_db)):
     return account_usage(db)
 

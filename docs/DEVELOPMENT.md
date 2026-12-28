@@ -52,7 +52,7 @@ use the existing sign-in options when `CLOUD_CLIENT_ID` is empty.
 
 ## Account usage and optional limits
 
-The authenticated `GET /api/usage/account` endpoint reports usage across the selected account. By default it shows the current UTC calendar month. Standalone installations need no plan, payment service or external account policy. Per-brand AI token budgets remain available under Settings.
+The authenticated `GET /api/usage/workspace` endpoint reports usage across the selected account. By default it shows the current UTC calendar month. Standalone installations need no plan, payment service or external account policy. Per-brand AI token budgets remain available under Settings.
 
 A deployment can provision an `account_policies` row for an account. It supplies an enabled flag, an inclusive `starts_at`, an exclusive `ends_at` and a limits object. The numeric fields are `brands`, `jobs`, `concurrent_jobs`, `checks`, `ai_calls`, `provider_requests`, `crawl_urls`, `max_crawl_urls` and `storage_bytes`. The `schedule_intervals` object maps task names to allowed intervals in minutes. The `auto_start_tasks` array selects enabled defaults for new brands. Installations that require limits on every account should provision the rows and set `REQUIRE_ACCOUNT_POLICY=true` for the API and all workers. Missing policies then block new work.
 

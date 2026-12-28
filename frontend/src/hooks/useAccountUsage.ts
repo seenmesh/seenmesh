@@ -65,7 +65,7 @@ export function useAccountUsage(enabled = hostedDashboard) {
   const account = useAppStore(s => s.accountId);
   const query = useQuery({
     queryKey: ["account-usage", organizationId ?? account],
-    queryFn: () => api.get<AccountUsage>("/usage/account"),
+    queryFn: () => api.get<AccountUsage>("/usage/workspace"),
     enabled,
     refetchInterval: 30_000,
     staleTime: 5_000,

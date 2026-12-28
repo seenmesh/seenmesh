@@ -39,7 +39,7 @@ export function AccountPage() {
   const client = useQueryClient();
   const key = ["account-settings", user?.id, accountId];
   const local = useQuery({ queryKey: key, enabled: !organizationId,
-    queryFn: () => api.get<{ display_name: string }>("/account") });
+    queryFn: () => api.get<{ display_name: string }>("/workspace") });
   const directory = useDirectorySettings();
   const settings = organizationId ? directory : local;
   const name = directory.data?.name ?? local.data?.display_name;
@@ -51,7 +51,7 @@ export function AccountPage() {
       client.setQueryData(directoryKey(), { ...directory.data, ...updated });
       await client.invalidateQueries({ queryKey: ["cloud-accounts"] });
     } else {
-      const updated = await api.patch<{ display_name: string }>("/account", { display_name: value });
+      const updated = await api.patch<{ display_name: string }>("/workspace", { display_name: value });
       client.setQueryData(key, updated);
     }
     await client.invalidateQueries({ queryKey: ["accounts"] });

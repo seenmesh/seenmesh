@@ -18,7 +18,7 @@ test("account switching persists at the root while an open form stays scoped to 
     const account = accounts.find(a => marker(a.id) === header);
     const user = { id: preferred.id, name: "Demo User", email: "demo@example.com", role: "admin", must_change_password: false };
     if (path === "/api/auth/cloud/context") return route.fulfill({ json: { account_id: preferred.id, user } });
-    if (path === "/api/auth/cloud/accounts") return route.fulfill({ json: { accounts } });
+    if (path === "/api/auth/cloud/workspaces") return route.fulfill({ json: { workspaces: accounts } });
     if (path === "/api/auth/cloud/select") {
       expect(route.request().method()).toBe("POST");
       if (!account || !allowSwitch) return route.fulfill({ status: 403 });
@@ -26,8 +26,8 @@ test("account switching persists at the root while an open form stays scoped to 
       return route.fulfill({ json: user });
     }
     expect(account).toBeDefined();
-    if (path === "/api/auth/accounts") return route.fulfill({ json: [{ ...account, role: "admin", is_own: true }] });
-    if (path === "/api/usage/account") return route.fulfill({ json: {
+    if (path === "/api/auth/workspaces") return route.fulfill({ json: [{ ...account, role: "admin", is_own: true }] });
+    if (path === "/api/usage/workspace") return route.fulfill({ json: {
       managed: true, enabled: true, limits: { brands: 1 }, used: { brands: 0 }, reserved: {}, schedules: {},
     } });
     if (path === "/api/brands" && route.request().method() === "POST") {
