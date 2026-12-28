@@ -28,7 +28,7 @@ import { SystemSettingsPage } from "@/pages/SystemSettings";
 import { NotificationsPage } from "@/pages/Notifications";
 import { ProfilePage, useProfile } from "@/pages/Profile";
 import { recentlyDeletedPath, useBrandPath, useBrands } from "@/hooks/useBrand";
-import { useBrandAccess } from "@/hooks/useBrandAccess";
+import { useBrandAccess, useTeamAccess } from "@/hooks/useBrandAccess";
 import { EmptyState, Loading } from "@/components/ui/misc";
 import { useEffect, useState } from "react";
 
@@ -114,9 +114,13 @@ function Gate() {
         <Route index element={<BrandsPage />} />
         <Route path={recentlyDeletedPath} element={<RecentlyDeletedBrandsPage />} />
         <Route path="/signup" element={<Navigate to="/" replace />} />
-        <Route path="/team" element={<TeamPage />} />
+        <Route element={<TeamOnly />}>
+          <Route path="/team" element={<TeamPage />} />
+        </Route>
         <Route element={<AccountAdminOnly />}>
           <Route path="/setup" element={<Setup />} />
+          <Route path="/workspace" element={<AccountPage />} />
+          {accountPages.map(({ to, Page }) => <Route key={to} path={to} element={<Page />} />)}
         </Route>
         <Route path="/integrations" element={<IntegrationsPage />} />
         <Route path={integrationPaths.accounts} element={<IntegrationsPage tab="accounts" />} />
@@ -131,8 +135,6 @@ function Gate() {
         <Route path="/connections" element={<IntegrationsPage />} />
         <Route path="/providers" element={<IntegrationsPage tab="providers" />} />
         <Route path="/notifications" element={hostedDashboard ? <PersonalRedirect to="/notifications" /> : <NotificationsPage />} />
-        <Route path="/workspace" element={<AccountPage />} />
-        {accountPages.map(({ to, Page }) => <Route key={to} path={to} element={<Page />} />)}
         <Route path="/profile" element={hostedDashboard ? <PersonalRedirect to="/profile" /> : <ProfilePage />} />
       </Route>
       <Route path="/brand/:brandSlug" element={<BrandGate />}>
@@ -170,6 +172,12 @@ function PersonalRedirect({ to }: { to: string }) {
 function AccountAdminOnly() {
   const user = useAppStore((s) => s.user);
   return !user || user.role === "admin" ? <Outlet /> : <Navigate to="/" replace />;
+}
+
+function TeamOnly() {
+  const { allowed, isLoading } = useTeamAccess();
+  if (isLoading) return <Loading />;
+  return allowed ? <Outlet /> : <Navigate to="/" replace />;
 }
 
 function BrandAdminOnly() {

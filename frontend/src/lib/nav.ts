@@ -78,7 +78,7 @@ export const ENTRY_NAV: NavItem[] = [
   { to: "/integrations", label: "Integrations", icon: Plug, adminOnly: true },
   { to: systemSettingsPath, label: "System settings", icon: Settings, tabs: Object.values(systemSections) },
   { to: "/team", label: "Team", icon: UserCog, dividerBefore: true },
-  { to: "/workspace", label: "Workspace settings", icon: UserRound },
+  { to: "/workspace", label: "Workspace settings", icon: UserRound, adminOnly: true },
 ];
 
 // Each page reads its own tab ids from the same list the menu is built from, so the two cannot drift apart.

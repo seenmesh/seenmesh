@@ -8,7 +8,7 @@ import { api } from "@/lib/api";
 import { systemSettingsPath } from "@/lib/integrationPaths";
 import { samePageUnder, useBrandId, useBrandPath, useBrands } from "@/hooks/useBrand";
 import { useAppStore } from "@/store/app";
-import { ADMIN_PAGES, useBrandAccess } from "@/hooks/useBrandAccess";
+import { ADMIN_PAGES, useBrandAccess, useTeamAccess } from "@/hooks/useBrandAccess";
 import { AccountSwitcher, useSystemSettingsAccess } from "./AccountSwitcher";
 import { BrandChat } from "../BrandChat";
 import { RunJobsButton } from "@/components/run-jobs";
@@ -88,8 +88,11 @@ export function AppShell({ entry = false, children }: { entry?: boolean; childre
   const user = useAppStore((s) => s.user);
   const accountAdmin = cloudPage ? !!cloudPage.dataset.owner : !user || user.role === "admin";
   const { allowed: systemAdmin } = useSystemSettingsAccess();
+  const team = useTeamAccess(!!entry);
   const menu = entry
-    ? [...ENTRY_NAV, ...accountPages].filter(item => item.to === systemSettingsPath ? systemAdmin : accountAdmin || !item.adminOnly)
+    // Billing, usage and workspace settings belong to workspace administrators; Team also serves brand Admins.
+    ? [...ENTRY_NAV, ...accountPages.map(item => ({ ...item, adminOnly: true }))].filter(item =>
+      item.to === systemSettingsPath ? systemAdmin : item.to === "/team" ? accountAdmin || team.allowed : accountAdmin || !item.adminOnly)
     : NAV.filter(item => item.to === "/jobs" ? canEdit : canManage || !ADMIN_PAGES.has(item.to));
   const [navOpen, setNavOpen] = useState(false);
 

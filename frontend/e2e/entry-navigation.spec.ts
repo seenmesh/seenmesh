@@ -888,13 +888,35 @@ test("one invitation form sends independent brand assignments and lists the pend
   expect(requests.some((r) => r.path === "/invitations/invite-new@example.com" && r.method === "DELETE")).toBe(true);
 });
 
-test("viewers can view Team without account-management controls", async ({ page }) => {
+test("people without admin rights see no Team or workspace pages and cannot open them", async ({ page }) => {
   const requests = await mockApp(page, { viewer: true });
-  await page.goto("/team");
-  await expect(page.getByRole("row").filter({ hasText: "alex@example.com" })).toContainText("Viewer");
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Brands", exact: true })).toBeVisible();
+  await expect(page.locator("aside nav").getByRole("link")).toHaveText(["Brands"]);
+  for (const path of ["/team", "/workspace"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole("heading", { name: "Brands", exact: true })).toBeVisible();
+  }
+  expect(requests.some((r) => r.path === "/users" || r.path === "/invitations" || r.path === "/workspace")).toBe(false);
+});
+
+test("a brand Admin without workspace admin rights keeps Team but not workspace settings", async ({ page }) => {
+  await mockApp(page, { role: "owner" });
+  await page.goto("/");
+  await expect(page.locator("aside nav").getByRole("link")).toHaveText(["Brands", "Team"]);
+  await page.getByRole("link", { name: "Team", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /^Team/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Invite" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Manage access" })).toHaveCount(0);
-  expect(requests.some((r) => r.path === "/users" || r.path === "/invitations")).toBe(false);
+  await page.goto("/workspace");
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test("editors see no Team or workspace pages", async ({ page }) => {
+  await mockApp(page, { role: "editor" });
+  await page.goto("/team");
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator("aside nav").getByRole("link")).toHaveText(["Brands"]);
 });
 
 test("table header filters fit a narrow workspace across pages and restore keyboard focus", async ({ page }) => {
@@ -1041,11 +1063,11 @@ test("switching accounts clears the brand and team visibility from the previous 
   await page.locator('input[type="email"]').fill(person.email);
   await page.locator('input[autocomplete="current-password"]').fill("test-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("row").filter({ hasText: "alex@example.com" })).toBeVisible();
+  // A member without admin rights is sent from Team to the brand list.
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("row").filter({ hasText: "gary@example.com" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "System settings" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Integrations" })).toHaveCount(0);
-  await page.getByRole("link", { name: "Brands", exact: true }).click();
+  await expect(page.locator("aside nav").getByRole("link")).toHaveText(["Brands"]);
   await expect(page.getByRole("link", { name: "Open Hirelala", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open MockReal", exact: true })).toHaveCount(0);
 });
