@@ -71,6 +71,18 @@ Visibility scores describe the answers you sampled. [How Seenmesh measures visib
 
 [Back up your installation](docs/BACKUP_RESTORE.md) and check the [upgrade instructions](docs/SELF_HOSTING.md#upgrading-an-existing-deployment) before rebuilding. Keep your existing `.env`, Compose project name and volumes.
 
+## Acknowledgments
+
+Seenmesh builds on these open-source projects.
+
+- [SiteOne Crawler](https://github.com/janreges/siteone-crawler)
+- [Marketing Skills](https://github.com/coreyhaines31/marketingskills)
+- [Awesome Submitlist](https://github.com/alvinunreal/awesome-submitlist)
+- [Model2Vec](https://github.com/MinishLab/model2vec)
+- [potion-base-8M](https://huggingface.co/minishlab/potion-base-8M)
+- [Trafilatura](https://github.com/adbar/trafilatura)
+- [Lucide](https://github.com/lucide-icons/lucide)
+
 ## License
 
-Seenmesh is licensed under [Apache 2.0](LICENSE). The bundled [SiteOne Crawler](https://github.com/janreges/siteone-crawler) uses the MIT license.
+Seenmesh is licensed under [Apache 2.0](LICENSE).
