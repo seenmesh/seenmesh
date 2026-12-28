@@ -1,4 +1,4 @@
-"""Regression tests for brand-scoped Plan tools. No network calls or real providers."""
+"""Regression tests for brand-scoped marketing tools. No network calls or real providers."""
 import os
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -20,6 +20,7 @@ from app.core.safe_http import SafeResponse
 from app.models import (AIAnswerObservation, AnalyticsEvent, Base, Brand, BrandMention, Competitor,
                         CompetitorObservation, ContentDraft, CrawlRun, Domain, PageSnapshot, Placement,
                         PlanItem, PromptDefinition, SubmissionTarget)
+from app.intelligence import playbook
 from app.services import content_studio, directory_sources as catalogs, placements as P
 from app.services.marketing import Launch, Profile, brief
 from app.services.marketing_results import compare_publication
@@ -77,8 +78,11 @@ def test_separate_product_identity_from_direct_link_and_owner_claim():
     text = check(page("<h1>Star</h1><p>Website · star.test</p>"))
     assert text["profile"] and not text["linked"]
     assert not check(page("<h1>Star</h1><script>star.test</script>"))["profile"]
-    assert check(page(HTML, status=403))["status"] == "unknown"
+    for refused in (page(HTML, status=403), page("", status=429), page("<title>Just a moment...</title>", status=503)):
+        assert check(refused) == {"status": "blocked", "reason": "This site blocks automated checks. Confirm the profile yourself."}
+    assert check(page(HTML, status=500))["status"] == check(page("Maintenance", status=503))["status"] == "unknown"
     assert check(page("", status=404))["status"] == "missing"
+    assert "link" in P.inspect_page(form(kind="outreach"), brand, "star.test", page("", status=403))["reason"]
     assert P.inspect_page(form(kind="outreach"), brand, "star.test", page(HTML.replace("Star", "Other")))["linked"]
 
 
@@ -172,8 +176,17 @@ def test_brand_boundaries_profile_approval_and_launch(db, site, monkeypatch):
     db.add(PageSnapshot(brand_id=brand.id, domain_id=domain.id, crawl_run_id=run.id, url=domain.base_url,
                         path="/", h1="Start a trip", status_code=200, meta_description="Plan travel"))
     db.commit()
-    assert marketing.profile(brand, db)["suggestions"]["tagline"] == "Start a trip"
+    draft = marketing.profile(brand, db)
+    assert draft["suggestions"] == {"markets": "US", "tagline": "Start a trip", "benefits": "Plan travel"}
+    # An unapproved kit quotes the owner's homepage before the short description in Brand settings.
+    assert draft["kit"]["Tagline"] == "Start a trip" and draft["kit"]["Short description"] == "Plan travel"
+    assert draft["kit_source"] == "website"
     assert not brief(brand)
+    assert "setup:marketing_profile" in {d.key for d in playbook.setup_items(db, brand)}
+    task = PlanItem(brand_id=brand.id, key="setup:marketing_profile", title="Complete your marketing profile", why="Facts",
+                    category="setup", section="setup", source="playbook", seq=108)
+    db.add(task)
+    db.commit()
     app = FastAPI()
     app.include_router(marketing.router)
     app.include_router(content.router)
@@ -190,6 +203,7 @@ def test_brand_boundaries_profile_approval_and_launch(db, site, monkeypatch):
         assert client.post(base + "/event").status_code == 403
         monkeypatch.setattr("app.api.deps.member_role", lambda *_: "editor")
         assert client.put(base + "/profile", json=body).status_code == 403
+        assert task.status == "todo"
         assert client.get(base + "/launch").json() is None
         schedule = client.put(base + "/launch", json={"name": "Release", "day": "2027-01-15"}).json()
         assert schedule["steps"][0]["due"] == "2027-01-01"
@@ -197,8 +211,10 @@ def test_brand_boundaries_profile_approval_and_launch(db, site, monkeypatch):
         assert client.delete(base + "/launch").status_code == 204
         monkeypatch.setattr("app.api.deps.member_role", lambda *_: "owner")
         response = client.put(base + "/profile", json=body)
-        assert response.json()["kit"]["Tagline"] == "Plan trips"
+        assert response.json()["kit"]["Tagline"] == "Plan trips" and response.json()["kit_source"] == "profile"
         assert brief(brand) == {"audience": "Teams", "tagline": "Plan trips"}
+        assert task.status == "done" and task.history[-1]["evidence"] == "The marketing profile was approved."
+        assert "setup:marketing_profile" not in {d.key for d in playbook.setup_items(db, brand)}
         assert client.post(base + "/event").status_code == 422
         assert client.get(base + "/results").json()["conversions"] is None
         assert client.get(base + "/research").json() == {"groups": [], "questions": []}
@@ -252,7 +268,28 @@ def test_research_sources_and_comparison_context(db, site):
     db.add(CompetitorObservation(brand_id=brand.id, competitor_id=competitor.id, url="https://orbit.test/pricing",
                                  status_code=200, changed=True, diff_summary={"added": ["Travel planner"], "prices_added": ["$20"]}))
     db.commit()
-    assert marketing.research(brand, db)["groups"][0]["count"] == 2
+    for n in range(3):
+        db.add(BrandMention(brand_id=brand.id, provider_key="example", source_id="rival" + str(n), competitor_id=competitor.id,
+                            source_url="https://forum.test/" + str(n), title="Orbit is too expensive",
+                            entity_type="competitor", entity_name="Orbit", intent="complaint", topics=["Pricing"]))
+    db.add(BrandMention(brand_id=brand.id, provider_key="example", source_id="noise", title="Orbit launch", is_relevant=False,
+                        entity_type="competitor", entity_name="Orbit", topics=["News"]))
+    rival = Domain(brand_id=brand.id, competitor_id=competitor.id, role="competitor", hostname="www.orbit.test", base_url="https://orbit.test")
+    prompt = PromptDefinition(brand_id=brand.id, text="Best planner")
+    db.add_all([rival, prompt])
+    db.flush()
+    db.add(AIAnswerObservation(brand_id=brand.id, prompt_id=prompt.id, run_id=uuid4(), observed_at=datetime.now(UTC),
+        provider_key="example", model="a", language="en", country="US", answer_text="A", brand_mentioned=False,
+        own_domain_cited=False, citations=[
+            {"url": "https://orbit.test/pricing"}, {"url": "https://blog.orbit.test/post"}, {"url": "https://news.test/review"},
+            {"url": "https://star.test/"}, {"url": "https://notorbit.test/list"}]))
+    db.commit()
+    groups = marketing.research(brand, db)["groups"]
+    assert [(g["about"], g["topic"], g["intent"], g["count"]) for g in groups] == [
+        ("brand", "Trips", "question", 2), ("competitors", "Pricing", "complaint", 3)]
+    assert groups[1]["examples"][0]["entity"] == "Orbit" and groups[0]["examples"][0]["entity"] == "Star"
+    # A competitor's own website is never a link prospect.
+    assert sorted(lead["name"] for lead in marketing.placements(brand, db)["opportunities"]) == ["news.test", "notorbit.test"]
     topic = "Star vs Orbit"
     page = {"title": topic, "outline": ["Pricing", "Who each tool helps"], "url_suggestion": "/compare/orbit"}
     context = content_studio.topic_context(db, brand, topic, PlanItem(suggestions={"pages_to_write": [page]}))["context"]
@@ -309,7 +346,8 @@ def test_website_drafts_use_checked_content_and_respect_observed_links(db, site)
     assert len(result["pages"]) == 3 and result["discovery"] == "unknown"
     assert result["pages"][0]["jsonld"] == {"@context": "https://schema.org", "@type": "Organization", "name": "Star",
                                              "url": "https://star.test/"}
-    assert result["pages"][1]["jsonld"]["@type"] == "WebPage"
+    assert result["audited"] == 3 and result["pages"][0]["why"] == "No Organization markup detected."
+    assert result["pages"][1]["jsonld"]["@type"] == result["pages"][1]["kind"] == "BreadcrumbList"
     assert {link["shared"][0] for link in result["links"]} == {"travel"}
     assert all(link["from"] != "https://star.test/" for link in result["links"])
 
@@ -381,3 +419,95 @@ def test_directory_embedding_backfill_never_includes_research(db, monkeypatch):
     assert d.backfill_embeddings(db, limit=10000)["embedded"] > 0
     assert "Sundial Travel Planning" in captured and "Research only" not in captured
     assert eligible.embedding == [0.2, 0.8] and deferred.embedding is None
+
+
+def test_blocked_sites_accept_a_claimed_published_profile(db, site, monkeypatch):
+    brand, domain = site
+    notify = Mock()
+    monkeypatch.setattr(P, "notify_brand", notify)
+    monkeypatch.setattr(P, "safe_get", Mock(return_value=page(HTML)))
+    row = P.save_placement(db, brand, form(monitor=True), "owner")
+    assert P.check_placement(db, brand, row, domain.hostname, "system", uuid4())["status"] == "verified"
+    assert P.placements(db, brand)[0]["confirmed"]
+    monkeypatch.setattr(P, "safe_get", Mock(return_value=page("Forbidden", status=403)))
+    # A refused request is no evidence of a lost link. The last confirmed result stands and nobody is alerted.
+    kept = P.check_placement(db, brand, row, domain.hostname, "system", uuid4())
+    assert kept["status"] == "verified" and kept["profile"] and kept["retry"].startswith("This site blocks")
+    assert row.status == "published" and not notify.called
+    assert P.verified_listing_hosts(db, brand, domain.hostname) == {"directory.test"}
+    # A profile that was never read successfully needs the owner's claim.
+    P.save_placement(db, brand, form(public_url="https://directory.test/products/moved", monitor=True), "owner")
+    assert not row.evidence
+    assert P.check_placement(db, brand, row, domain.hostname, "system", uuid4())["status"] == "blocked"
+    assert not P.verified_listing_hosts(db, brand, domain.hostname) and not notify.called
+    P.save_placement(db, brand, form(public_url="https://directory.test/products/moved", status="published", claimed=True, monitor=True), "owner")
+    assert row.evidence["status"] == "blocked"
+    assert P.verified_listing_hosts(db, brand, domain.hostname) == {"directory.test"}
+    assert P.placements(db, brand)[0]["confirmed"] and not P.placements(db, brand)[0]["evidence"].get("profile")
+    submitted = P.save_placement(db, brand, form(status="submitted", claimed=True), "owner")
+    assert submitted.id == row.id and not P.verified_listing_hosts(db, brand, domain.hostname)
+    outreach = P.save_placement(db, brand, P.PlacementIn(kind="outreach", name="Post", site_url="https://blog.test/a",
+                                public_url="https://blog.test/a", status="published"), "owner")
+    assert P.check_placement(db, brand, outreach, domain.hostname, "owner")["status"] == "blocked"
+    assert not P.confirmed(outreach, brand, domain.hostname)
+    brand.brand_name = "Renamed"
+    P.save_placement(db, brand, form(status="published", claimed=True), "owner")
+    assert not P.verified_listing_hosts(db, brand, domain.hostname)
+
+
+def test_structured_data_drafts_only_add_missing_markup(db, site, monkeypatch):
+    brand, domain = site
+    run = CrawlRun(brand_id=brand.id, domain_id=domain.id, provider_key="siteone", finished_at=datetime.now(UTC))
+    db.add(run)
+    db.flush()
+    logo = "https://star.test/logo.png"
+    for path, title, signals in (
+            ("/", "Trip planner", {"checked": True, "jsonld_types": ["FAQPage", "Organization"], "logo_img": logo, "logo_in_schema": True}),
+            ("/guides", "Travel guides", {"checked": True, "jsonld_types": ["BreadcrumbList"]}),
+            ("/guides/europe/paris-in-spring", "", {"checked": True, "jsonld_types": ["Article"]}),
+            ("/pricing", "Pricing", {"checked": True, "unrendered": True}), ("/about", "About", {})):
+        db.add(PageSnapshot(brand_id=brand.id, domain_id=domain.id, crawl_run_id=run.id, url=domain.base_url + path,
+                            content_type="html", status_code=200, path=path, h1=title, signals=signals))
+    db.commit()
+    result = marketing.website(brand, db)
+    assert result["audited"] == 5 and [p["url"] for p in result["pages"]] == ["https://star.test/guides/europe/paris-in-spring"]
+    crumb = result["pages"][0]
+    assert crumb["kind"] == "BreadcrumbList" and crumb["why"] == "No breadcrumb markup detected." and crumb["found"] == ["Article"]
+    # /guides/europe was not audited, so the trail does not point at it.
+    assert [(c["position"], c["name"], c["item"]) for c in crumb["jsonld"]["itemListElement"]] == [
+        (1, "Home", "https://star.test/"), (2, "Travel guides", "https://star.test/guides"),
+        (3, "Paris in spring", "https://star.test/guides/europe/paris-in-spring")]
+    home = db.scalar(select(PageSnapshot).where(PageSnapshot.crawl_run_id == run.id, PageSnapshot.path == "/"))
+    home.signals = home.signals | {"logo_in_schema": False}
+    listing = P.save_placement(db, brand, form(status="published", claimed=True), "owner")
+    monkeypatch.setattr(P, "safe_get", Mock(return_value=page("", status=403)))
+    P.check_placement(db, brand, listing, domain.hostname, "owner")
+    db.commit()
+    first = marketing.website(brand, db)["pages"][0]
+    # An owner-confirmed profile on a blocking site clears the task but is never published as sameAs.
+    assert P.confirmed(listing, brand, domain.hostname) and first["why"] == "Adds your logo."
+    assert first["jsonld"]["logo"] == logo and "sameAs" not in first["jsonld"]
+    monkeypatch.setattr(P, "safe_get", Mock(return_value=page(HTML)))
+    P.check_placement(db, brand, listing, domain.hostname, "owner")
+    home.signals = home.signals | {"logo_in_schema": True}
+    db.commit()
+    first = marketing.website(brand, db)["pages"][0]
+    assert first["why"] == "Adds your verified profile links." and first["jsonld"]["sameAs"] == ["https://directory.test/products/star"]
+    assert marketing.website(Brand(id=uuid4(), brand_name="None"), db) == {"pages": [], "links": [], "audited": 0, "hubs": 0}
+
+
+def test_results_list_published_work_that_cannot_be_compared(db, site):
+    brand, _ = site
+    P.save_placement(db, brand, form(status="published"), "owner")
+    P.save_placement(db, brand, form(site_url="https://dated.test", public_url="https://dated.test/star", status="published",
+                                     published_on=datetime.now(UTC).date()), "owner")
+    db.add_all([ContentDraft(brand_id=brand.id, title="No link", topic="Trip", kind="article", body="Text", status="published",
+                             published_at=datetime.now(UTC)),
+                ContentDraft(brand_id=brand.id, title="Linked", topic="Trip", kind="article", body="Text", status="published",
+                             published_at=datetime.now(UTC), published_url="https://star.test/trip"),
+                ContentDraft(brand_id=brand.id, title="Unpublished", topic="Trip", kind="article", body="Text")])
+    db.commit()
+    summary = marketing.results(brand, db)
+    assert sorted(summary["undated"], key=lambda r: r["kind"]) == [
+        {"name": "No link", "kind": "draft", "missing": "url"}, {"name": "Directory", "kind": "placement", "missing": "date"}]
+    assert {p["name"] for p in summary["publications"]} == {"Directory", "Linked"}

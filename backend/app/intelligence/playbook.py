@@ -127,6 +127,13 @@ def setup_items(db: Session, brand: Brand) -> list[Draft]:
     if not list_connections_for(db, brand.id, "ai"):
         out.append(Draft("setup:ai_provider", "setup", "ai_visibility", "Connect an AI provider (OpenAI or Gemini)",
                          "Needed to run AI visibility prompts and the AI analyst.", ["Ask your administrator to choose an analysis and visibility model"], impact=75, effort=1))
+    if not (getattr(brand, "marketing_profile", None) or {}).get("fields"):
+        out.append(Draft("setup:marketing_profile", "setup", "setup", "Complete your marketing profile",
+                         "Drafts, chat answers, analysis and directory descriptions use only the facts you approve. "
+                         "Without a profile they fall back to your brand description and homepage.",
+                         ["Settings → Marketing profile → review the fields suggested from your website",
+                          "Add your audience, what sets you apart and claims you can support, then approve"],
+                         impact=65, effort=1))
     return out
 
 

@@ -13,6 +13,7 @@ import { BrandLink } from "@/components/BrandLink";
 type Fields = Record<string, string>;
 interface Profile {
   fields: Fields; approved_at: string | null; suggestions: Fields; sources: string[]; kit: Fields; has_logo: boolean;
+  kit_source?: "profile" | "website" | "settings";
 }
 
 const groups: [string, [string, string, string?][]][] = [
@@ -45,7 +46,7 @@ export function MarketingProfileCard({ pid }: { pid: string }) {
     mutationFn: () => api.put<Profile>("/brands/" + pid + "/marketing/profile", form),
     onSuccess: next => {
       qc.setQueryData(["marketing-profile", pid], next);
-      for (const group of ["plan-listings", "marketing-results"]) qc.invalidateQueries({ queryKey: [group, pid] });
+      for (const group of ["plan-listings", "marketing-results", "plan"]) qc.invalidateQueries({ queryKey: [group, pid] });
       setEditing(false);
     },
   });
@@ -59,9 +60,15 @@ export function MarketingProfileCard({ pid }: { pid: string }) {
     <CardContent className="space-y-3">
       <p className="text-sm text-muted-foreground">Use approved facts in Plan recommendations, AI drafts, chat and directory descriptions. Keep private information out of this profile.</p>
       {isLoading && <Loading />}
-      <ErrorBox error={error || save.error} />
+      <ErrorBox error={error} />
       {data && !editing && <>
-        {data.fields.tagline && <p className="text-sm">{data.fields.tagline}</p>}
+        {!data.approved_at && <p className="text-sm">No profile approved yet. Drafts and the submission kit use your brand description and homepage until you approve one.</p>}
+        {groups.map(([heading, fields]) => fields.some(([key]) => data.fields[key]) && <section key={heading} className="space-y-1">
+          <h3 className="text-sm font-medium">{heading}</h3>
+          <dl className="divide-y text-sm">{fields.map(([key, name]) => data.fields[key] && <div key={key} className="grid gap-1 py-2 sm:grid-cols-[12rem_1fr]">
+            <dt className="text-xs text-muted-foreground">{name}</dt><dd className="whitespace-pre-line break-words">{data.fields[key]}</dd>
+          </div>)}</dl>
+        </section>)}
         <div className="flex items-center gap-3 flex-wrap">
           {canManage && <Button size="sm" variant="outline" onClick={() => {
             setForm(data.fields); setSuggested([]); setEditing(true); save.reset();
@@ -71,8 +78,8 @@ export function MarketingProfileCard({ pid }: { pid: string }) {
       </>}
       {editing && canManage && <form className="space-y-4" onSubmit={e => { e.preventDefault(); save.mutate(); }}>
         <Button type="button" size="sm" variant="outline" disabled={!Object.keys(data?.suggestions ?? {}).some(k => !form[k]?.trim())}
-          onClick={suggest}>Suggest from website and keywords</Button>
-        {!!suggested.length && <p className="text-xs text-muted-foreground">Review the suggested fields before approving. Sources include your market, keywords and latest homepage audit when available.</p>}
+          onClick={suggest}>Suggest from website</Button>
+        {!!suggested.length && <p className="text-xs text-muted-foreground">Review the suggested fields before approving. They come from your market and latest homepage audit.</p>}
         {groups.map(([heading, fields]) => <fieldset className="space-y-3" key={heading}>
           <legend className="font-medium text-sm">{heading}</legend>
           {fields.map(([key, name, help]) => {
@@ -102,8 +109,9 @@ export function ListingKit({ pid }: { pid: string }) {
   const fields = Object.entries(data.kit);
   return <div className="text-sm mt-2">
     <div className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
-      <span>{data.has_logo ? "Logo available" : "Add a logo in Settings"} · {data.approved_at ? "Profile approved" : "Using brand settings"}</span>
-      {canManage && <BrandLink className="text-primary hover:underline" to="/settings#marketing-profile">Review profile</BrandLink>}
+      <span>{data.has_logo ? "Logo available" : "Add a logo in Settings"} · {data.approved_at ? "Profile approved"
+        : data.kit_source === "website" ? "Using your homepage until you approve a profile" : "Using brand settings until you approve a profile"}</span>
+      {canManage && <BrandLink className="text-primary hover:underline" to="/settings/marketing-profile">Review profile</BrandLink>}
       <CopyButton text={fields.map(([k, v]) => k + "\n" + v).join("\n\n")} label="Copy submission kit" copiedLabel="Copied" />
     </div>
     <dl className="divide-y">{fields.map(([name, text]) => <div key={name} className="flex gap-2 py-2 items-start">

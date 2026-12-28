@@ -7,7 +7,7 @@ export function BrandLink({ to, ...props }: LinkProps) {
   const path = useBrandPath();
   const { canManage } = useBrandAccess();
   const pathname = typeof to === "string" ? to.split(/[?#]/)[0] : to.pathname;
-  if (pathname && ADMIN_PAGES.has(pathname) && !canManage) return <span>{props.children}</span>;
+  if (pathname && !canManage && [...ADMIN_PAGES].some(page => pathname === page || pathname.startsWith(page + "/"))) return <span>{props.children}</span>;
   if (pathname === "/integrations" || pathname?.startsWith("/integrations/") || pathname === "/account") {
     return canManage ? <Link to={to} {...props} /> : <span>{props.children}</span>;
   }

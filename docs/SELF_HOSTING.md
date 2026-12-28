@@ -89,7 +89,7 @@ Under **Integrations → Website data sources**, connect Google Search Console f
 
 In Bing Webmaster Tools, open **Settings → API Access → OAuth Client**. Register Seenmesh with the exact redirect URI shown on its Bing connection card, `<PUBLIC_BASE_URL>/api/integrations/bing/oauth/callback`.
 Set `BING_OAUTH_CLIENT_ID` and `BING_OAUTH_CLIENT_SECRET` in `.env`, then run `docker compose up -d`.
-Use **New Connect** for read-only OAuth access. In the brand’s **Settings → Website data sources**, choose a verified Bing site. Each option shows its connection ID. Use Reload properties to refresh the cached list. Seenmesh encrypts the OAuth tokens and refreshes access automatically. [Microsoft’s Bing Webmaster OAuth guide](https://learn.microsoft.com/en-us/bingwebmaster/oauth2)
+Use **New Connect** for read-only OAuth access. In the brand’s **Settings → Data sources**, choose a verified Bing site. Each option shows its connection ID. Use Reload properties to refresh the cached list. Seenmesh encrypts the OAuth tokens and refreshes access automatically. [Microsoft’s Bing Webmaster OAuth guide](https://learn.microsoft.com/en-us/bingwebmaster/oauth2)
 
 ## Upgrading an existing deployment
 

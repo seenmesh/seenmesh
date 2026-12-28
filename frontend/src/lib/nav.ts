@@ -53,6 +53,14 @@ const competitors: NavTab[] = [
   { id: "page-changes", label: "Page changes", hidden: true },
 ];
 
+const settings: NavTab[] = [
+  { id: "brand", label: "Brand", base: true },
+  { id: "marketing-profile", label: "Marketing profile" },
+  { id: "data-sources", label: "Data sources" },
+  { id: "revenue", label: "Revenue model" },
+  { id: "usage", label: "Usage and budget" },
+];
+
 /** The whole left-hand menu. Sections with `tabs` render as collapsible sub-menus; there is no second grouping level. */
 export const NAV: NavItem[] = [
   { to: "/overview", label: "Overview", icon: LayoutDashboard, end: true },
@@ -62,7 +70,7 @@ export const NAV: NavItem[] = [
   { to: "/brand", label: "Brand Monitoring", icon: Megaphone, tabs: brandMonitoring },
   { to: "/competitors", label: "Competitors", icon: Users, tabs: competitors },
   { to: "/jobs", label: jobView.title, icon: ListTodo, dividerBefore: true },
-  { to: "/settings", label: "Settings", icon: Settings },
+  { to: "/settings", label: "Settings", icon: Settings, tabs: settings },
 ];
 
 export const ENTRY_NAV: NavItem[] = [
@@ -79,6 +87,7 @@ export const SEO_TABS = ids(seo);
 export const GEO_TABS = ids(geo);
 export const BRAND_TABS = ids(brandMonitoring);
 export const COMPETITOR_TABS = ids(competitors);
+export const SETTINGS_TABS = settings;
 
 /** Where a sub-page lives. A `base` tab sits at the section root rather than under a child segment. */
 export const tabHref = (item: NavItem, tab: NavTab) => (tab.base ? item.to : `${item.to}/${tab.id}`);

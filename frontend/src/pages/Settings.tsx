@@ -1,10 +1,12 @@
 import { MarketingProfileCard } from "@/components/marketing/Profile";
 import { LocaleSelect } from "@/components/LocaleSelect";
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Brand } from "@/lib/api";
-import { confirmBrandDeletion, deletionNotice, useDomains, useBrand, useBrandId, useDeleteBrand } from "@/hooks/useBrand";
+import { confirmBrandDeletion, deletionNotice, useDomains, useBrand, useBrandId, useBrandPath, useDeleteBrand } from "@/hooks/useBrand";
+import { useActiveTab } from "@/hooks/useTabRoute";
+import { SETTINGS_TABS } from "@/lib/nav";
 import { ErrorBox, Loading, PageHeader } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,38 +27,48 @@ export function SettingsPage() {
   const save = useMutation({ mutationFn: () => api.patch<Brand>(`/brands/${pid}`, { website_url: f.website && f.website !== primary?.base_url ? f.website : undefined, name: f.brand_name, brand_name: f.brand_name, description: f.description, default_country: f.default_country, default_language: f.default_language, brand_aliases: (f.aliases ?? "").split(",").map((s) => s.trim()).filter(Boolean) }), onSuccess: async () => { await qc.invalidateQueries({ queryKey: ["domains", pid] }); setForm(null); qc.invalidateQueries({ queryKey: ["brand-rss", pid] }); qc.invalidateQueries({ queryKey: ["brand", pid] }); qc.invalidateQueries({ queryKey: ["brands"] }); } });
   const navigate = useNavigate();
   const delBrand = useDeleteBrand(deleted => navigate("/", { replace: true, state: { deletedBrandId: deleted.id } }));
+  const tab = useActiveTab(SETTINGS_TABS.map(t => t.id), "brand");
+  const { hash } = useLocation();
+  const path = useBrandPath();
+  // Links saved before Settings had sub-pages pointed at a card on one long page.
+  const moved = { "#website-sources": "data-sources", "#marketing-profile": "marketing-profile" }[hash];
+  if (moved) return <Navigate replace to={path("/settings/" + moved)} />;
   if (domainsError) return <ErrorBox error={domainsError} />;
   if (isLoading || !brand || !domains) return <Loading />;
   return (
     <div>
-      <PageHeader title="Settings" />
-      <div className="grid gap-8 lg:grid-cols-2">
-        <Card><CardHeader><CardTitle>Brand</CardTitle></CardHeader><CardContent className="space-y-5">
-          <Field label="Logo"><BrandLogoEditor brand={brand} /></Field>
-          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-            <Field label="Name"><Input required value={f.brand_name ?? ""} onChange={(e) => setForm({ ...f, brand_name: e.target.value })} /></Field>
-            <Field label="Website URL"><Input type="url" required={!!primary} placeholder="https://example.com" value={f.website ?? ""} onChange={e => setForm({ ...f, website: e.target.value })} /></Field>
-            <Field label="Aliases" help="Separate alternate names or spellings with commas."><Input value={f.aliases ?? ""} onChange={(e) => setForm({ ...f, aliases: e.target.value })} /></Field>
-            <Field label="Description" help="Used by the AI analyst."><Textarea rows={3} value={f.description ?? ""} onChange={(e) => setForm({ ...f, description: e.target.value })} /></Field>
-            <div className="grid grid-cols-2 gap-3"><LocaleSelect kind="country" value={f.default_country} onChange={value => setForm({ ...f, default_country: value })} /><LocaleSelect kind="language" value={f.default_language} onChange={value => setForm({ ...f, default_language: value })} /></div>
-            <ErrorBox error={save.error} /><Button type="submit" disabled={save.isPending}>Save</Button>
-          </form>
-        </CardContent></Card>
-        <PropertyBindingsCard key={primary?.id ?? pid} pid={pid} domain={primary} />
-        <MarketingProfileCard key={"profile-" + pid} pid={pid} />
-        <BrandMonitoringCard key={`rss-${pid}`} pid={pid} />
-        <RevenueModelCard pid={pid} />
-        <UsageBudgetCard pid={pid} settings={brand.settings as Record<string, any>} />
-        <Card>
-          <CardHeader><CardTitle>Danger zone</CardTitle></CardHeader>
-          <CardContent className="space-y-3">
-            <p className="text-sm text-muted-foreground">{deletionNotice}</p>
-            {delBrand.error && <div role="alert"><ErrorBox error={delBrand.error} /></div>}
-            <Button variant="destructive" disabled={delBrand.isPending} onClick={() => {
-              if (window.confirm(confirmBrandDeletion([brand]))) delBrand.mutate(brand);
-            }}>{delBrand.isPending ? "Deleting…" : "Delete brand"}</Button>
-          </CardContent>
-        </Card>
+      <PageHeader title={tab === "brand" ? "Settings" : SETTINGS_TABS.find(t => t.id === tab)!.label} />
+      <div className={tab === "marketing-profile" ? "max-w-3xl" : "grid items-start gap-8 lg:grid-cols-2"}>
+        {tab === "brand" && <>
+          <Card><CardHeader><CardTitle>Brand</CardTitle></CardHeader><CardContent className="space-y-5">
+            <Field label="Logo"><BrandLogoEditor brand={brand} /></Field>
+            <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+              <Field label="Name"><Input required value={f.brand_name ?? ""} onChange={(e) => setForm({ ...f, brand_name: e.target.value })} /></Field>
+              <Field label="Website URL"><Input type="url" required={!!primary} placeholder="https://example.com" value={f.website ?? ""} onChange={e => setForm({ ...f, website: e.target.value })} /></Field>
+              <Field label="Aliases" help="Separate alternate names or spellings with commas."><Input value={f.aliases ?? ""} onChange={(e) => setForm({ ...f, aliases: e.target.value })} /></Field>
+              <Field label="Description" help="Used by the AI analyst."><Textarea rows={3} value={f.description ?? ""} onChange={(e) => setForm({ ...f, description: e.target.value })} /></Field>
+              <div className="grid grid-cols-2 gap-3"><LocaleSelect kind="country" value={f.default_country} onChange={value => setForm({ ...f, default_country: value })} /><LocaleSelect kind="language" value={f.default_language} onChange={value => setForm({ ...f, default_language: value })} /></div>
+              <ErrorBox error={save.error} /><Button type="submit" disabled={save.isPending}>Save</Button>
+            </form>
+          </CardContent></Card>
+          <Card>
+            <CardHeader><CardTitle>Danger zone</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-sm text-muted-foreground">{deletionNotice}</p>
+              {delBrand.error && <div role="alert"><ErrorBox error={delBrand.error} /></div>}
+              <Button variant="destructive" disabled={delBrand.isPending} onClick={() => {
+                if (window.confirm(confirmBrandDeletion([brand]))) delBrand.mutate(brand);
+              }}>{delBrand.isPending ? "Deleting…" : "Delete brand"}</Button>
+            </CardContent>
+          </Card>
+        </>}
+        {tab === "marketing-profile" && <MarketingProfileCard key={"profile-" + pid} pid={pid} />}
+        {tab === "data-sources" && <>
+          <PropertyBindingsCard key={primary?.id ?? pid} pid={pid} domain={primary} />
+          <BrandMonitoringCard key={`rss-${pid}`} pid={pid} />
+        </>}
+        {tab === "revenue" && <RevenueModelCard pid={pid} />}
+        {tab === "usage" && <UsageBudgetCard pid={pid} settings={brand.settings as Record<string, any>} />}
       </div>
     </div>
   );

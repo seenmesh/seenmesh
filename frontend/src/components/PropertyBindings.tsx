@@ -1,6 +1,5 @@
 import { integrationPaths } from "@/lib/integrationPaths";
-import { useEffect } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useAppStore } from "@/store/app";
 import { useBrands } from "@/hooks/useBrand";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -45,12 +44,8 @@ function bingDomain(site: string) {
 export function PropertyBindingsCard({ pid, domain }: { pid: string; domain?: Domain }) {
   const user = useAppStore(s => s.user);
   const canAssign = !user || user.role === "admin";
-  const { hash } = useLocation();
   const { data: brands } = useBrands();
   const sources = brands?.find(b => b.id === pid)?.website_sources;
-  useEffect(() => {
-    if (hash === "#website-sources") document.getElementById("website-sources")?.scrollIntoView({ block: "start" });
-  }, [hash, pid]);
   const qc = useQueryClient();
   const { data, isLoading, error } = useQuery({
     queryKey: ["property-bindings", domain?.id],
@@ -68,7 +63,7 @@ export function PropertyBindingsCard({ pid, domain }: { pid: string; domain?: Do
       .map(queryKey => qc.invalidateQueries({ queryKey }))),
   });
   const d = data?.domains.find(row => row.id === domain?.id);
-  return <Card id="website-sources" className="scroll-mt-4">
+  return <Card id="website-sources">
     <CardHeader>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <CardTitle>Website data sources</CardTitle>

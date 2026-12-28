@@ -14,7 +14,7 @@ def context():
 
 def test_sparse_data_produces_proposals_without_inventing_topics():
     drafts = drafts_from_context(context())
-    assert [d.key for d in drafts] == ['strategy:content_hub', 'strategy:qa_library', 'strategy:discovery', 'strategy:paid_traffic']
+    assert [d.key for d in drafts] == ['strategy:content_hub', 'strategy:qa_library', 'strategy:discovery', 'strategy:paid_traffic', 'strategy:launch']
     assert all(d.section == 'strategy' and d.confidence < .5 for d in drafts)
     assert all(d.suggestions['success_criteria'] and d.suggestions['measurement'] for d in drafts)
     assert drafts[0].suggestions['topics'] == []
@@ -40,6 +40,13 @@ def test_paid_traffic_is_one_optional_task_without_organic_search_targets():
     task, = [d for d in drafts_from_context(c) if d.key == "strategy:paid_traffic"]
     assert task.cadence == "once" and "optional" in task.title.lower()
     assert "pay the platform directly" in task.why
+    assert not task.target_keywords and not task.target_urls
+
+
+def test_launch_checklist_is_one_optional_task_that_schedules_nothing():
+    task, = [d for d in drafts_from_context(context()) if d.key == "strategy:launch"]
+    assert task.cadence == "once" and task.section == "strategy" and "optional" in task.title.lower()
+    assert "No jobs, posts or messages are scheduled" in task.why
     assert not task.target_keywords and not task.target_urls
 
 

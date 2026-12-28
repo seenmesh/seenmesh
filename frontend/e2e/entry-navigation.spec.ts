@@ -152,7 +152,7 @@ test("a brand token budget is preserved until an explicit zero removes it", asyn
   await page.route("**/api/brands/mockreal-id/usage", route => route.fulfill({ json: {
     tokens_this_month: 250, budget: requests.some(r => r.method === "PUT") ? 0 : 5000,
   } }));
-  await page.goto("/brand/mockreal/settings");
+  await page.goto("/brand/mockreal/settings/usage");
   const budget = page.getByLabel("Monthly brand token budget");
   const save = budget.locator("xpath=ancestor::form").getByRole("button", { name: "Save" });
   await expect(budget).toHaveValue("5000");
@@ -1128,9 +1128,9 @@ for (const role of ["viewer", "editor", "owner"] as const) {
     await expect.poll(() => requests.some((r) => r.path === `/brands/${mockreal.id}/members`)).toBe(true);
     if (role !== "viewer") await expect(sidebar.getByRole("button", { name: "Run", exact: true })).toBeVisible();
     else await expect(sidebar.getByRole("button", { name: "Run", exact: true })).toHaveCount(0);
-    for (const name of ["Jobs", "Settings"]) {
-      await expect(sidebar.getByRole("link", { name, exact: true })).toHaveCount(role === "owner" ? 1 : 0);
-    }
+    await expect(sidebar.getByRole("link", { name: "Jobs", exact: true })).toHaveCount(role === "owner" ? 1 : 0);
+    // Settings folds open into its sub-pages, so it is a button like the report sections.
+    await expect(sidebar.getByRole("button", { name: "Settings", exact: true })).toHaveCount(role === "owner" ? 1 : 0);
     // Brand permissions never grant system or account settings access.
     await expect(sidebar.getByRole("link", { name: /^(Integrations|Team|Account settings)$/ })).toHaveCount(0);
     await expect(sidebar.getByRole("button", { name: "System settings" })).toHaveCount(0);
@@ -1179,7 +1179,7 @@ test("brand switching recalculates permissions and hides Run for a viewer", asyn
   await page.getByRole("combobox", { name: "Current brand" }).selectOption(hirelala.id);
   await expect(page).toHaveURL(/\/brand\/hirelala\/overview$/);
   await expect(page.getByRole("button", { name: "Run", exact: true })).toHaveCount(0);
-  await expect(page.locator("aside").getByRole("link", { name: "Settings", exact: true })).toHaveCount(0);
+  await expect(page.locator("aside").getByRole("button", { name: "Settings", exact: true })).toHaveCount(0);
 });
 
 test("The up arrow follows the logo and the Run icon sits at the right of Jobs on desktop and mobile", async ({ page }, testInfo) => {
@@ -1401,8 +1401,8 @@ test("RSS URLs and Google News belong to each brand while article limits stay in
   await page.route("**/api/integrations/providers", route => route.fulfill({ json: {
     categories: { brand: "Brand" }, planned: [], providers: [rss, bing],
   } }));
-  await page.goto("/brand/mockreal/settings");
-  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  await page.goto("/brand/mockreal/settings/data-sources");
+  await expect(page.getByRole("heading", { name: "Data sources", exact: true })).toBeVisible();
   await expect(page.getByText("Website data sources", { exact: true })).toBeVisible();
   await expect(page.getByText("AI analyst", { exact: true })).toHaveCount(0);
   const urls = page.getByLabel("RSS / Atom feed URLs");
@@ -1419,10 +1419,10 @@ test("RSS URLs and Google News belong to each brand while article limits stay in
   await expect(page.getByText("Feeds saved")).toBeVisible();
   expect(requests.find(r => r.path === "/brands/mockreal-id/rss" && r.method === "PUT")?.body)
     .toEqual({ feeds: ["https://example.org/blog"], google_news: true });
-  await page.goto("/brand/hirelala/settings");
+  await page.goto("/brand/hirelala/settings/data-sources");
   await expect(urls).toHaveValue("");
   await expect(googleNews).not.toBeChecked();
-  await page.goto("/brand/mockreal/settings");
+  await page.goto("/brand/mockreal/settings/data-sources");
   await expect(urls).toHaveValue("https://example.org/blog");
   await expect(googleNews).toBeChecked();
   expect(requests.some(r => r.path === "/integrations/connections")).toBe(false);
@@ -1489,13 +1489,13 @@ test("brand rows highlight configured sources and warn only for GA4 and GSC", as
   await expect(brands.getByRole("img", { name: "Bing Webmaster Tools · Configured" })).not.toHaveClass(/grayscale/);
   expect(requests.some(r => r.path.startsWith("/integrations/"))).toBe(false);
   await brands.getByRole("link", { name: "Check GSC for MockReal" }).click();
-  await expect(page).toHaveURL(/mockreal\/settings#website-sources$/);
+  await expect(page).toHaveURL(/mockreal\/settings\/data-sources$/);
   const card = page.locator("#website-sources");
   await expect(card.getByRole("link", { name: /Connect GSC/ })).toHaveAttribute("href", "/integrations/website-data-sources#google_search_console");
   await expect(card.getByRole("link", { name: /Connect GA4/ })).toBeVisible();
   await expect(card.getByRole("link", { name: /Connect Bing/ })).toBeVisible();
-  const headings = page.getByRole("heading", { name: /Website data sources|Revenue model/ });
-  await expect(headings).toHaveText(["Website data sources", "Revenue model"]);
+  const headings = page.getByRole("heading", { name: /Website data sources|Brand monitoring/ });
+  await expect(headings).toHaveText(["Website data sources", "Brand monitoring"]);
 });
 
 test("administrators manage website logins separately from the shared analyst", async ({ page }) => {
@@ -1642,7 +1642,7 @@ test("administrators manage website logins separately from the shared analyst", 
   await expect(form.getByText("chat-only", { exact: true })).toBeVisible();
   await expect(form.getByText("custom-analysis", { exact: true })).toBeVisible();
   await expect(form.getByText("second-model", { exact: true })).toBeVisible();
-  await page.goto("/brand/mockreal/settings");
+  await page.goto("/brand/mockreal/settings/data-sources");
   const sources = page.locator("#website-sources");
   await expect(sources.getByRole("combobox").first()).toHaveAccessibleName("Analytics property for mockreal.com");
   const ga4 = page.getByRole("combobox", { name: "Analytics property for mockreal.com" });
@@ -1655,7 +1655,7 @@ test("administrators manage website logins separately from the shared analyst", 
   await expect(page.getByRole("option", { name: "mockreal.com grant-on", exact: true })).toBeVisible();
   await page.getByRole("option", { name: "mockreal.com grant-tw", exact: true }).click();
   await expect.poll(() => grant).toBe("grant-two");
-  await page.goto("/brand/mockreal/settings");
+  await page.goto("/brand/mockreal/settings/data-sources");
   await expect(sources).toContainText("grant-tw");
   expect(reloads).toBe(0);
   await page.getByRole("button", { name: "Reload properties" }).click();
@@ -2311,7 +2311,7 @@ test("Bing supports separate accounts and opens OAuth in a new tab", async ({ pa
   await expect(logins.getByRole("listitem").first()).toContainText("Login ID unavailable");
   await expect(logins).not.toContainText("https://example.com/");
   await expect(page.getByRole("table")).toHaveCount(0);
-  await page.goto("/brand/mockreal/settings");
+  await page.goto("/brand/mockreal/settings/data-sources");
   await expect(page.locator("#website-sources")).toContainText("Not set");
   await page.getByRole("combobox", { name: "Bing site for example.com" }).click();
   await page.getByRole("option", { name: "example.com second-b", exact: true }).click();
@@ -3059,6 +3059,10 @@ async function mockGrowthPlan(page: Page, viewer = false) {
       suggestions: { site_median_conversion_rate: 0.05, pages: [{ landing_page: "https://mockreal.com/plans", sessions: 500, conversions: 0, conversion_rate: 0 }] } },
     { ...base, id: "directory", title: "Claim profiles", key: "business:listings", source: "business:listings", category: "business", code: 401,
       suggestions: { listings: [{ name: "G2", domain: "g2.com", for: "B2B software" }] } },
+    { ...base, id: "mentions", title: "Reply to brand mentions", key: "routine:respond", code: 503, category: "brand", suggestions: {} },
+    { ...base, id: "tracking", title: "Track a conversion event", key: "fix:no_conversion_event", code: 803, category: "conversion", suggestions: {} },
+    { ...base, id: "launch", title: "Plan a product launch", key: "strategy:launch", code: 808, category: "growth", suggestions: {} },
+    { ...base, id: "profile", title: "Complete your marketing profile", key: "setup:marketing_profile", code: 108, category: "setup", suggestions: {} },
   ];
   await page.route("**/api/brands/mockreal-id/plan", route => route.fulfill({ json: {
     summary: { total: fix.length }, setup: [], business: [], strategy: [], fix, routine: [], manual: [], members: [],
@@ -3078,10 +3082,13 @@ test("plan evidence opens the selected comparison, distinguishes citations and s
   await expect(page.getByText(/Missed AI mentions/)).toHaveCount(0);
   await page.goto("/brand/mockreal/plan/conversions");
   await expect(page.getByText(/Site median 5.00%/)).toBeVisible();
-  await expect(page.getByRole("row").filter({ hasText: "mockreal.com/plans" }).getByRole("cell")).toHaveText(["https://mockreal.com/plans", "500", "0", "0.00%"]);
+  await expect(page.getByRole("row").filter({ hasText: "mockreal.com/plans" }).getByRole("cell")).toHaveText(["https://mockreal.com/plans", "500", "0", "0.00%", "Draft copy"]);
+  await page.getByRole("button", { name: "Draft page copy for /plans" }).click();
+  await expect(page.getByLabel("Draft type")).toHaveValue("page_copy");
+  await expect(page.getByLabel("Topic or goal")).toHaveValue("Clearer offer and call to action for /plans");
 });
 
-test("plan tools approve suggestions without replacing entered facts and reuse a customer question", async ({ page }) => {
+test("the marketing profile keeps entered facts, and a research task reuses a customer question", async ({ page }) => {
   await mockGrowthPlan(page);
   let approved: any;
   await page.route("**/api/brands/mockreal-id/marketing/profile", async route => {
@@ -3090,27 +3097,40 @@ test("plan tools approve suggestions without replacing entered facts and reuse a
       approved_at: approved ? "2026-12-01T12:00:00Z" : null } });
   });
   await page.route("**/api/brands/mockreal-id/marketing/research", route => route.fulfill({ json: {
-    groups: [], questions: [{ query: "How do I practice interviews?", impressions: 120, page: "https://mockreal.com" }],
+    groups: [{ about: "competitors", topic: "Pricing", intent: "complaint", count: 3,
+      examples: [{ text: "Too expensive for a small team", url: "https://forum.test/a", at: "2026-12-01T12:00:00Z", entity: "MockPro" }] }],
+    questions: [{ query: "How do I practice interviews?", impressions: 120, page: "https://mockreal.com" }],
   } }));
-  await page.goto("/brand/mockreal/settings");
+  await page.goto("/brand/mockreal/plan/profile");
+  await page.getByRole("link", { name: "Open the marketing profile" }).click();
+  await expect(page).toHaveURL(/\/brand\/mockreal\/settings\/marketing-profile$/);
+  await expect(page.getByRole("heading", { name: "Marketing profile", level: 1 })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete brand" })).toHaveCount(0);
   await page.getByText("Set up profile", { exact: true }).click();
   await page.getByLabel("Tagline").fill("My own headline");
-  await page.getByText("Suggest from website and keywords").click();
+  await page.getByText("Suggest from website").click();
   await expect(page.getByLabel("Benefits")).toHaveValue("Practice interviews");
   await expect(page.getByLabel("Tagline")).toHaveValue("My own headline");
   expect(approved).toBeUndefined();
   await page.getByRole("button", { name: "Approve and save" }).click();
   await expect(page.getByRole("button", { name: "Edit profile" })).toBeVisible();
   expect(approved).toEqual({ tagline: "My own headline", benefits: "Practice interviews" });
+  // The approved profile is readable without opening the form.
+  await expect(page.getByRole("definition").filter({ hasText: "Practice interviews" })).toBeVisible();
   await page.goto("/brand/mockreal/plan");
-  await page.getByRole("button", { name: "Plan tools" }).click();
-  await page.getByLabel("Plan tool", { exact: true }).selectOption("research");
+  await expect(page.getByRole("link", { name: "Drafts", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Plan tools" })).toHaveCount(0);
+  await page.goto("/brand/mockreal/plan/mentions");
+  await page.getByText("Customer research", { exact: true }).click();
+  await expect(page.getByRole("heading", { name: "What people say about competitors" })).toBeVisible();
+  await page.getByText("Pricing · complaint").click();
+  await expect(page.getByText("MockPro ·")).toBeVisible();
   await page.getByRole("button", { name: "Prepare resource" }).click();
   await expect(page.getByLabel("Draft type")).toHaveValue("lead_magnet");
   await expect(page.getByLabel("Topic or goal")).toHaveValue("How do I practice interviews?");
 });
 
-test("plan tools show per-brand directory decisions and require an explicit public link check", async ({ page }) => {
+test("the listings task shows per-brand directory decisions and requires an explicit public link check", async ({ page }) => {
   await mockGrowthPlan(page);
   const placements: any[] = [];
   let checks = 0;
@@ -3150,7 +3170,7 @@ test("plan tools show per-brand directory decisions and require an explicit publ
   expect(checks).toBe(1);
 });
 
-test("plan tools let an editor review a draft without applying or publishing changes automatically", async ({ page }) => {
+test("the Drafts page reviews a draft without applying or publishing changes automatically", async ({ page }) => {
   await mockGrowthPlan(page);
   let draft = { id: "draft", kind: "copy_review", title: "Suggested edits", topic: "Homepage", channel: "homepage", body: "Try this thing today.",
     created_at: "2026-12-01T12:00:00Z", status: "draft", assets: { edits: [{ original: "this thing", replacement: "MockReal", reason: "Say which product." }] } };
@@ -3160,8 +3180,9 @@ test("plan tools let an editor review a draft without applying or publishing cha
     await route.fulfill({ json: draft });
   });
   await page.goto("/brand/mockreal/plan");
-  await page.getByRole("button", { name: "Plan tools" }).click();
-  const dialog = page.getByRole("dialog", { name: "Plan tools" });
+  await page.getByRole("link", { name: "Drafts", exact: true }).click();
+  await expect(page).toHaveURL(/\/brand\/mockreal\/plan\/drafts$/);
+  const dialog = page.locator("main");
   await dialog.getByRole("button", { name: "Suggested edits" }).click();
   await expect(dialog.getByLabel("Draft text")).toHaveValue("Try this thing today.");
   await dialog.getByRole("button", { name: "Accept" }).click();
@@ -3170,7 +3191,8 @@ test("plan tools let an editor review a draft without applying or publishing cha
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => draft.body).toBe("Try MockReal today.");
   expect(draft.status).toBe("draft");
-  await dialog.getByLabel("Plan tool", { exact: true }).selectOption("results");
+  await page.goto("/brand/mockreal/plan/tracking");
+  await page.getByText("Conversion tracking and results", { exact: true }).click();
   await expect(dialog.getByText(/No analytics rows yet/)).toBeVisible();
   await dialog.getByText("Campaign link", { exact: true }).click();
   await dialog.getByLabel("Landing page URL").fill("https://mockreal.com/pricing?ref=spring");
@@ -3178,4 +3200,47 @@ test("plan tools let an editor review a draft without applying or publishing cha
     await dialog.getByLabel("utm_" + field).fill(value);
   }
   await expect(dialog.getByText(/ref=spring&utm_source=directory.test/)).toBeVisible();
+});
+
+test("Settings opens as sub-pages and old card links land on the right one", async ({ page }) => {
+  await mockApp(page, { owner: true });
+  await page.goto("/brand/mockreal/settings");
+  const menu = page.locator("aside").getByRole("group", { name: "Settings" });
+  await expect(menu.getByRole("link")).toHaveText(["Brand", "Marketing profile", "Data sources", "Revenue model", "Usage and budget"]);
+  await expect(page.getByRole("button", { name: "Delete brand", exact: true })).toBeVisible();
+  await expect(page.getByText("Website data sources", { exact: true })).toHaveCount(0);
+  await menu.getByRole("link", { name: "Usage and budget" }).click();
+  await expect(page).toHaveURL(/\/brand\/mockreal\/settings\/usage$/);
+  await expect(page.getByLabel("Monthly brand token budget")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete brand", exact: true })).toHaveCount(0);
+  await page.goto("/brand/mockreal/settings#website-sources");
+  await expect(page).toHaveURL(/\/brand\/mockreal\/settings\/data-sources$/);
+  await expect(page.getByText("Website data sources", { exact: true })).toBeVisible();
+  await page.goto("/brand/mockreal/settings#marketing-profile");
+  await expect(page).toHaveURL(/\/brand\/mockreal\/settings\/marketing-profile$/);
+});
+
+test("the launch checklist lives in its task and links each step to where the work is done", async ({ page }) => {
+  await mockGrowthPlan(page);
+  let launch: any = null;
+  await page.route("**/api/brands/mockreal-id/marketing/launch", async route => {
+    if (route.request().method() === "PUT") {
+      const body = route.request().postDataJSON();
+      launch = { ...body, steps: [{ key: "destinations", task: "Choose directories and check their launch rules", due: "2026-12-08" },
+        { key: "posts", task: "Prepare channel drafts and tracking links", due: "2026-12-13" }] };
+    }
+    await route.fulfill({ json: launch });
+  });
+  await page.route("**/api/brands/mockreal-id/marketing/results/launch", route => route.fulfill({ json: { ready: false, available_on: "2026-12-25" } }));
+  await page.goto("/brand/mockreal/plan/launch");
+  await page.getByLabel("Launch name").fill("Version 2");
+  await page.getByLabel("Launch date").fill("2026-12-15");
+  await page.getByRole("button", { name: "Create checklist" }).click();
+  await expect(page.getByText("Choose directories and check their launch rules")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Drafts", exact: true })).toHaveAttribute("href", "/brand/mockreal/plan/drafts");
+  await page.getByText("Results since launch").click();
+  await expect(page.getByText(/First comparison available/)).toBeVisible();
+  await page.getByRole("link", { name: "Directories" }).click();
+  // A task code in the URL opens that task.
+  await expect(page).toHaveURL(/\/brand\/mockreal\/plan\?item=directory$/);
 });

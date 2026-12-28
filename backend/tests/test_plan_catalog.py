@@ -49,6 +49,8 @@ def test_codes_are_stable_and_separate_from_custom_tasks():
     assert plan_code("fix:social_links") == 500
     assert plan_code("routine:ai_check") == 702
     assert plan_code("fix:tracking") == 802
+    assert plan_code("setup:marketing_profile") == 108
+    assert plan_code("strategy:launch") == 808
     assert {plan_code(f"fix:{uuid4()}:missing_title") for _ in range(2)} == {316}
     assert {plan_code(f"manual:{uuid4()}") for _ in range(201)} == {900}
     assert plan_code("ai:custom") == 901

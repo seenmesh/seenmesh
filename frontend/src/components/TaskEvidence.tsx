@@ -53,16 +53,21 @@ export function ComparisonBriefs({ pages, prepare }: { pages: Comparison[]; prep
   </section>;
 }
 
-interface LandingPage { landing_page: string; sessions: number; conversions: number; conversion_rate: number }
-export function ConversionEvidence({ pages, median }: { pages: LandingPage[]; median: number }) {
+interface LandingPage { landing_page: string; sessions: number; conversions: number | null; conversion_rate: number | null }
+function pagePath(url: string) {
+  try { return new URL(url).pathname; } catch { return url; }
+}
+export function ConversionEvidence({ pages, median, prepare }: { pages: LandingPage[]; median: number; prepare?: (seed: DraftSeed) => void }) {
   return <section className="space-y-2">
     <h3 className="font-medium">Low-converting pages <span className="text-xs text-muted-foreground font-normal">· Last 28 days · Site median {fmtPct(median, 2)}</span></h3>
-    <Table><THead><TR><TH>Landing page</TH><TH className="text-right">Sessions</TH><TH className="text-right">Conversions</TH><TH className="text-right">Rate</TH></TR></THead>
+    <Table><THead><TR><TH>Landing page</TH><TH className="text-right">Sessions</TH><TH className="text-right">Conversions</TH><TH className="text-right">Rate</TH>{prepare && <TH />}</TR></THead>
       <TBody>{pages.map(p => <TR key={p.landing_page}>
         <TD className="max-w-xs break-all">{external(p.landing_page) ? <a href={p.landing_page} className="text-primary hover:underline" target="_blank" rel="noreferrer">{p.landing_page}</a> : p.landing_page}</TD>
         <TD className="text-right tabular-nums">{fmtInt(p.sessions)}</TD><TD className="text-right tabular-nums">{fmtInt(p.conversions)}</TD><TD className="text-right tabular-nums">{fmtPct(p.conversion_rate, 2)}</TD>
+        {prepare && <TD className="text-right"><Button size="sm" variant="outline" aria-label={"Draft page copy for " + pagePath(p.landing_page)}
+          onClick={() => prepare({ topic: ("Clearer offer and call to action for " + pagePath(p.landing_page)).slice(0, 400), kind: "page_copy" })}>Draft copy</Button></TD>}
       </TR>)}</TBody>
     </Table>
-    <p className="text-xs text-muted-foreground">Start with the busiest page. Test one clearer call to action, then compare conversions per session after the change.</p>
+    <p className="text-xs text-muted-foreground">Start with the busiest page. Test one clearer call to action, then compare conversions per session after the change. To improve existing text, paste it into a Review copy draft below.</p>
   </section>;
 }

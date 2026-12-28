@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from app.core.safe_http import validate_url
 from app.intelligence import data as D
-from app.models import Brand, CompetitorObservation, Keyword, PageSnapshot
+from app.models import Brand, BrandMention, CompetitorObservation, Keyword, PageSnapshot
 
 
 class Profile(BaseModel):
@@ -57,7 +57,7 @@ def profile_data(db, brand):
     domain = next(iter(D.primary_domains(db, brand.id)), None)
     keywords = list(db.scalars(select(Keyword.text).where(Keyword.brand_id == brand.id)
                                .order_by(Keyword.importance.desc(), Keyword.text).limit(12)))
-    suggestions = {"markets": brand.default_country, "use_cases": ", ".join(keywords)[:800]}
+    suggestions = {"markets": brand.default_country}
     sources = []
     if domain:
         run = D.latest_crawl_run(db, domain.id)
@@ -70,17 +70,22 @@ def profile_data(db, brand):
             sources.append(home.url)
     name = brand.brand_name
     facts = brief(brand)
-    tagline = facts.get("tagline") or brand.description or name
-    desc = " ".join(dict.fromkeys(s for s in (brand.description, facts.get("benefits"), facts.get("features"),
-                                                facts.get("differentiators")) if s))
-    # Use only reviewed text and values the owner already entered in Brand settings.
+    # Reviewed text first, then the owner's published homepage, then Brand settings.
+    approved = [facts[k] for k in ("benefits", "features", "differentiators") if facts.get(k)]
+    tagline = facts.get("tagline") or suggestions.get("tagline") or brand.description or name
+    if approved:
+        desc = " ".join(dict.fromkeys(s for s in (brand.description, *approved) if s))
+    else:
+        desc = suggestions.get("benefits") or brand.description or tagline
+    origin = ("profile" if approved or facts.get("tagline") else
+              "website" if suggestions.get("tagline") or suggestions.get("benefits") else "settings")
     kit = {"Name": name, "Website": domain.base_url if domain else "", "Tagline": compact(tagline, 60),
-           "Short description": compact(desc or tagline, 160), "Full description": compact(desc or tagline, 1000),
+           "Short description": compact(desc, 160), "Full description": compact(desc, 1000),
            "Audience": facts.get("audience"), "Use cases": facts.get("use_cases"), "Evidence": facts.get("proof_urls"),
            "Keywords": ", ".join(keywords[:8])}
     return {"fields": profile.get("fields", {}), "approved_at": profile.get("approved_at"),
             "suggestions": {k: v for k, v in suggestions.items() if v}, "sources": sources,
-            "kit": {k: v for k, v in kit.items() if v}, "has_logo": bool(brand.logo_version)}
+            "kit": {k: v for k, v in kit.items() if v}, "kit_source": origin, "has_logo": bool(brand.logo_version)}
 
 
 def competitor_profiles(db, brand):
@@ -112,20 +117,26 @@ def competitor_profiles(db, brand):
 
 def customer_research(db, brand):
     """Group distinct public conversations. No author or account identity goes into the brief."""
-    buckets = defaultdict(dict)
-    for m in D.recent_mentions(db, brand.id, 90, 500):
-        if not m.is_relevant or m.entity_type == "competitor":
-            continue
-        excerpt = compact(m.title or m.content_excerpt or "", 240)
-        if not excerpt:
-            continue
-        intent = m.intent if m.intent != "none" else ("question" if "?" in excerpt else "mention")
-        for topic in (m.topics or ["General"])[:3]:
-            buckets[(topic, intent)].setdefault(m.source_url or excerpt.casefold(), {
-                "text": excerpt, "url": m.source_url, "at": m.published_at or m.collected_at,
-            })
-    groups = [{"topic": k[0], "intent": k[1], "count": len(v), "examples": list(v.values())[:4]}
-              for k, v in sorted(buckets.items(), key=lambda t: -len(t[1]))[:15]]
+    m = BrandMention
+    since = datetime.now(UTC) - timedelta(days=90)
+    rival = m.entity_type == "competitor"
+    groups = []
+    # Query each side separately so a heavily discussed competitor cannot crowd out the brand's own mentions.
+    for about, side in (("brand", ~rival), ("competitors", rival)):
+        buckets = defaultdict(dict)
+        for row in db.scalars(select(m).where(m.brand_id == brand.id, m.collected_at >= since, m.is_relevant.is_(True), side)
+                              .order_by(m.published_at.desc()).limit(500)):
+            excerpt = compact(row.title or row.content_excerpt or "", 240)
+            if not excerpt:
+                continue
+            intent = row.intent if row.intent != "none" else ("question" if "?" in excerpt else "mention")
+            for topic in (row.topics or ["General"])[:3]:
+                buckets[(topic, intent)].setdefault(row.source_url or excerpt.casefold(), {
+                    "text": excerpt, "url": row.source_url, "at": row.published_at or row.collected_at,
+                    "entity": row.entity_name,
+                })
+        groups += [{"about": about, "topic": k[0], "intent": k[1], "count": len(v), "examples": list(v.values())[:4]}
+                   for k, v in sorted(buckets.items(), key=lambda t: -len(t[1]))[:10]]
     questions = []
     domain = next(iter(D.primary_domains(db, brand.id)), None)
     if domain:
@@ -170,7 +181,7 @@ def website_tools(db, brand):
     domain = next(iter(D.primary_domains(db, brand.id)), None)
     run = D.latest_crawl_run(db, domain.id) if domain else None
     if not run:
-        return {"pages": [], "links": []}
+        return {"pages": [], "links": [], "audited": 0, "hubs": 0}
     site = host(domain.base_url)
     rows = db.scalars(select(PageSnapshot).where(
         PageSnapshot.crawl_run_id == run.id, PageSnapshot.brand_id == brand.id, PageSnapshot.domain_id == domain.id,
@@ -182,25 +193,46 @@ def website_tools(db, brand):
     profiles = db.scalars(select(Placement).where(Placement.brand_id == brand.id, Placement.kind == "listing",
                        Placement.status == "published", Placement.claimed.is_(True)))
     verified = [p.public_url for p in profiles if current_evidence(p, brand, site).get("profile") and safe_link(p.public_url)]
+    by_path = {(p.path.rstrip("/") or "/"): p for p in pages}
     drafts = []
+
+    def label(segment):
+        return re.sub(r"[-_]+", " ", segment).strip().capitalize()
+
     for page in pages:
         signals = page.signals or {}
+        # Without a completed markup check there is no evidence that anything is missing.
+        if not signals.get("checked") or signals.get("unrendered"):
+            continue
         types = signals.get("jsonld_types") or []
         heading = compact(page.h1 or page.title or "", 190)
-        home = page.path == "/"
-        kind = "Organization" if home else "WebPage"
-        if not home and not heading:
-            continue
-        obj = {"@context": "https://schema.org", "@type": kind, "name": brand.brand_name if home else heading, "url": page.url}
-        if home:
+        parts = urlsplit(page.url)
+        root = f"{parts.scheme}://{parts.netloc}"
+        segments = [seg for seg in page.path.strip("/").split("/") if seg]
+        if not segments:
+            obj = {"@context": "https://schema.org", "@type": "Organization", "name": brand.brand_name, "url": page.url}
             logo = safe_link(signals.get("logo_img"))
+            adds_logo = bool(logo and belongs(logo, site) and not signals.get("logo_in_schema"))
             if logo and belongs(logo, site):
                 obj["logo"] = logo
             if verified:
                 obj["sameAs"] = sorted(set(verified))
-        drafts.append({"url": page.url, "title": heading or page.path, "jsonld": obj, "found": types,
-                       "checked": bool(signals.get("checked")) and not signals.get("unrendered"),
-                       "logo_in_schema": bool(signals.get("logo_in_schema"))})
+            why = ("No Organization markup detected." if not {"Organization", "Corporation", "LocalBusiness"} & set(types) else
+                   "Adds your logo." if adds_logo else "Adds your verified profile links." if verified else None)
+        else:
+            trail = [("Home", root + "/")]
+            # A crumb must lead to a page that exists. Skip folders the audit did not find.
+            for depth in range(1, len(segments)):
+                parent = by_path.get("/" + "/".join(segments[:depth]))
+                if parent:
+                    trail.append((compact(parent.h1 or parent.title or "", 110) or label(segments[depth - 1]), parent.url))
+            trail.append((compact(heading, 110) or label(segments[-1]), page.url))
+            obj = {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
+                {"@type": "ListItem", "position": n, "name": name, "item": link} for n, (name, link) in enumerate(trail, 1)]}
+            why = None if "BreadcrumbList" in types else "No breadcrumb markup detected."
+        if why:
+            drafts.append({"url": page.url, "title": heading or page.path, "kind": obj["@type"], "why": why, "jsonld": obj,
+                           "found": types, "checked": True, "logo_in_schema": bool(signals.get("logo_in_schema"))})
 
     # An observed link is evidence of one route. Absence on a sampled hub is only a suggestion to investigate.
     def words(page):
@@ -224,6 +256,6 @@ def website_tools(db, brand):
         if choices:
             score, _, source, shared = max(choices)
             candidates.append({"from": source, "to": target.url, "shared": shared, "score": score})
-    return {"observed_at": run.finished_at, "pages": drafts, "hubs": len(hubs),
+    return {"observed_at": run.finished_at, "pages": drafts, "audited": len(pages), "hubs": len(hubs),
             "links": sorted(candidates, key=lambda item: -item["score"])[:15],
             "discovery": (run.stats or {}).get("discovery", {}).get("status")}

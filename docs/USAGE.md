@@ -15,8 +15,8 @@ In **Competitors**, add names, aliases and websites for comparison. Add a pricin
 | Installation | **System settings → Data providers** | Test credentials, adjust crawl settings and set RSS article limits. |
 | Installation | **System settings → AI models** | Choose models for analysis and chat, then select the sources for visibility checks. |
 | Account | **Integrations → Website data sources** | Connect Google Search Console, Google Analytics 4 or Bing Webmaster Tools. |
-| Brand | **Settings → Website data sources** | Select the properties that belong to each website. |
-| Brand | **Settings → Brand monitoring** | Enter RSS or Atom URLs, one per line, and optionally enable Google News. |
+| Brand | **Settings → Data sources → Website data sources** | Select the properties that belong to each website. |
+| Brand | **Settings → Data sources → Brand monitoring** | Enter RSS or Atom URLs, one per line, and optionally enable Google News. |
 
 Only installation administrators can change system settings. The [self-hosting guide](SELF_HOSTING.md#configuration) explains how to supply credentials. If a brand has no feed URLs and Google News is off, RSS monitoring skips that brand.
 
@@ -48,22 +48,38 @@ Set a personal time zone under **Profile** or use the device default. This chang
 - **Growth Plan** also suggests longer projects such as a topic hub or an expert-reviewed Q&A library. Refresh the plan after collecting search data. The AI analyst can refine open initiatives. Review any proposed topics and generated drafts before publishing.
 - **Overview** includes landing page analytics and CSV import. Under **Scorecard**, use **Explain changes** to compare two snapshots. Review the inputs behind each score and compare changes with tasks completed on the same pages or keywords. Overlapping changes can make attribution uncertain.
 
-## Use Plan tools
+## Use marketing tools inside tasks
 
-Open **Settings → Marketing profile** as a brand owner or administrator. You can fill empty fields from the latest homepage audit, target keywords and market. Review the suggestions, add your audience, differentiators, evidence and exclusions, then choose **Approve and save**. This profile belongs to one brand. Approved facts can be sent to the writing and analysis providers, so leave out personal or confidential data.
+Brand **Settings** has five pages: **Brand**, **Marketing profile**, **Data sources**, **Revenue model** and **Usage and budget**.
 
-Open **Growth Plan → Plan tools** to use the following workflows even when the brand has no matching task.
+Open **Settings → Marketing profile** as a brand owner or administrator, or follow task **#108**. You can fill empty fields from the latest homepage audit and market. Review the suggestions, add your audience, differentiators, evidence and exclusions, then choose **Approve and save**. Approving closes task #108. This profile belongs to one brand. Approved facts can be sent to the writing and analysis providers, so leave out personal or confidential data. Until a profile is approved, the submission kit uses your homepage heading and description.
 
-- **Listings and links** combines the submission kit, destination search, applications and backlink opportunities. The main list uses [Awesome Submitlist](https://github.com/alvinunreal/awesome-submitlist) and reviewed routes from the [Marketing Skills tracker](https://github.com/coreyhaines31/marketingskills/blob/main/skills/directory-submissions/references/submission-tracker-template.csv). The separate **Research only** filter contains unreviewed leads. Check prices, reciprocal link requirements and community rules at the destination. Both feeds refresh independently at startup when stale and on the monthly sync. A failed or incomplete sync preserves the previous data.
-- **Track** saves an application. Add the actual submission date, cost, requirements and public URL. Owner claims, profile verification and direct backlinks are separate. A citation or referring domain can suggest a site to investigate. It cannot establish that a profile is yours. The checker inspects the public HTML and reports link attributes. Blocked pages and redirects to other sites remain unconfirmed.
+Each tool opens inside the Growth Plan tasks it serves.
+
+| Tool | Tasks |
+| --- | --- |
+| Directory listings and submission kit | #401 |
+| Backlink and outreach tracker, campaign links | #400 |
+| Structured data and internal links | #324, #325, #327 |
+| Competitor profiles | #615, #706, #806 |
+| Customer research | #207, #502, #503, #504, #707 |
+| Conversion tracking and results | #802, #803, #804 |
+| Launch checklist | #808 |
+
+**Growth Plan → Drafts** lists every draft for the brand and lets you write one outside a task.
+
+- **#401** combines the submission kit, destination search and applications. The main list uses [Awesome Submitlist](https://github.com/alvinunreal/awesome-submitlist) and reviewed routes from the [Marketing Skills tracker](https://github.com/coreyhaines31/marketingskills/blob/main/skills/directory-submissions/references/submission-tracker-template.csv). The separate **Research only** filter contains unreviewed leads. Check prices, reciprocal link requirements and community rules at the destination. Both feeds refresh independently at startup when stale and on the monthly sync. A failed or incomplete sync preserves the previous data.
+- **Track** saves an application. Add the actual submission date, cost, requirements and public URL. Profile verification and direct backlinks are separate. A citation or referring domain can suggest a site to investigate. It cannot establish that a profile is yours. The checker inspects the public HTML and reports link attributes.
+- Many large directories refuse automated checks. When a check reports that the site blocks it, set the placement to **Published** and tick **I have claimed this profile**. The listing then shows **Confirmed by you** and leaves the #401 list. If a site that was verified earlier refuses a later check, the last confirmed result is kept.
 - Each manual placement check uses one crawl URL. **Weekly checks** are off by default. Scheduled outcome jobs check up to three due placements per run, subject to the brand’s allowance. If a previously verified placement loses a link or disappears, look for an in-app notification. **Stop tracking** removes the private record and leaves the public site alone.
-- **Customer research** groups recent mentions and search questions. Review the sources before adding claims to your profile. **Competitor profiles** shows watched pages and dated changes. A price seen in a change report may have changed again.
-- **Drafts and copy review** uses the configured writing model and normal drafting credits. Choose a comparison from **#615** or an AI question from **#705** to carry its evidence into the editor. Check sources, accept or reject suggested edits, then save. You can adapt approved drafts for social channels or create a downloadable resource from a question. Publishing and outreach are manual.
-- **Structured data and internal links** uses the latest website audit. Check the JSON-LD draft against your visible content. Link suggestions use shared terms and sampled links from recently audited pages. Confirm search indexing separately.
-- **Launch checklist** creates a timeline for one launch per brand when you set a date. It runs from two weeks before release to two weeks after. Changing the date moves the checklist. Clearing it removes that comparison and keeps the recorded publications.
-- **Results and conversion tracking** checks the exact GA4 event saved in the marketing profile on demand. Complete one test and check the parameters in DebugView. The realtime count covers all users on the property. Historical conversions include all imported key events.
+- **#400** lists link opportunities from sites that AI answers cite. Competitor websites are left out.
+- **Customer research** groups recent mentions about your brand and about competitors, plus search questions. Review the sources before adding claims to your profile. **Prepare resource** starts a downloadable resource draft in the same task. **Competitor profiles** shows watched pages and dated changes. A price seen in a change report may have changed again.
+- Drafts use the configured writing model and normal drafting credits. Choose a comparison from **#615**, an AI question from **#705** or a page from **#804** to carry its evidence into the editor. Check sources, accept or reject suggested edits, then save. You can adapt approved drafts for social channels. Publishing and outreach are manual.
+- **Structured data and internal links** uses the latest website audit. It lists only pages where markup is missing: Organization on the homepage and breadcrumbs on inner pages. Check the JSON-LD draft against your visible content. Link suggestions use shared terms and sampled links from recently audited pages. Confirm search indexing separately.
+- **#808** creates a timeline for one launch per brand when you set a date. It runs from two weeks before release to two weeks after. Each step links to the task or page where the work is done. Changing the date moves the checklist. Clearing it removes that comparison and keeps the recorded publications.
+- **Conversion tracking and results** checks the exact GA4 event saved in the marketing profile on demand. Complete one test and check the parameters in DebugView. The realtime count covers all users on the property. Historical conversions include all imported key events.
 
-Record publication URLs and dates to compare the same number of days before and after a change. Results exclude publication day and allow three days for processing. The first comparison is available after ten days. Each side covers 7 to 28 days. Website pages use landing page data, external placements use the referring domain, and launches use the whole site. AI rates compare matching prompt, provider, model and locale groups across the brand. Check coverage and overlapping changes before drawing conclusions.
+Record publication URLs and dates to compare the same number of days before and after a change. Each published placement and draft shows its own **Results since publication**. Results exclude publication day and allow three days for processing. The first comparison is available after ten days. Each side covers 7 to 28 days. Website pages use landing page data, external placements use the referring domain, and launches use the whole site. AI rates compare matching prompt, provider, model and locale groups across the brand. Check coverage and overlapping changes before drawing conclusions.
 
 ## Find a Growth Plan task by code
 

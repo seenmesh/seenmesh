@@ -9,7 +9,7 @@ import { auditInProgress, completionEvidence, PlanItemResults, useTaskRecheck } 
 import { useBrandAccess } from "@/hooks/useBrandAccess";
 import { creditAmount, useAccountUsage } from "@/hooks/useAccountUsage";
 import { hostedDashboard } from "@/lib/workspace";
-import { PlanTools, TaskTools } from "@/components/marketing/PlanTools";
+import { startsDrafts, TaskTools } from "@/components/marketing/TaskTools";
 import { Children, useId, useState, type ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import type { Components } from "react-markdown";
@@ -17,7 +17,7 @@ import { MarkdownText } from "@/components/MarkdownText";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { BrandLink as Link } from "@/components/BrandLink";
-import { CircleAlert, Check, ChevronLeft, Clock, Ellipsis, ExternalLink, History, Maximize2, Minus, RefreshCw, StickyNote, Target, Trash2, Undo2 } from "lucide-react";
+import { CircleAlert, Check, ChevronLeft, Clock, Ellipsis, ExternalLink, History, Maximize2, Minus, PenLine, RefreshCw, StickyNote, Target, Trash2, Undo2 } from "lucide-react";
 import { api, type Job } from "@/lib/api";
 import { useBrandId, useBrandPath } from "@/hooks/useBrand";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -198,7 +198,8 @@ const APP_PAGES: { label: string; route: (step: string) => string }[] = [
   { label: "Account settings", route: () => "/account" },
   { label: "Account", route: () => "/account" },
   { label: "Competitors", route: (s) => (/change/i.test(s) ? "/competitors/page-changes" : "/competitors/competitors") },
-  { label: "Settings", route: () => "/settings" },
+  { label: "Settings", route: (s) => (/marketing profile/i.test(s) ? "/settings/marketing-profile"
+      : /data sources|property/i.test(s) ? "/settings/data-sources" : "/settings") },
 ];
 const BARE_LINKS: Record<string, string> = {
   "business.google.com": "https://business.google.com",
@@ -325,6 +326,8 @@ export function PlanPage() {
   if (!data) return null;
   const s = data.summary;
   const all = allPlanItems(data);
+  const linked = searchParams.get("code") && all.find(i => String(i.code) === searchParams.get("code"));
+  if (linked) return <Navigate replace to={brandPath("/plan?item=" + linked.id)} />;
   const empty = all.length === 0;
   const selectedItem = all.find(i => i.id === (data?.merged_items?.[selectedId ?? ""] ?? selectedId));
   const isOpen = (i: PlanItem) => i.section === "routine" ? i.status !== "skipped" : (i.status === "todo" || i.status === "in_progress");
@@ -364,7 +367,9 @@ export function PlanPage() {
         title="Your growth plan"
         info="Work through recommended tasks or add your own. Open a task to see its evidence, completion and measured results."
         actions={<>
-          <PlanTools key={"tools-" + pid} pid={pid} />
+          <Link to="/plan/drafts" className={buttonVariants({ size: "sm", variant: "outline" })}>
+            <PenLine aria-hidden="true" className="h-4 w-4" /> Drafts
+          </Link>
           <Link to="/plan/activity" className={buttonVariants({ size: "sm", variant: "outline" })}>
             <History aria-hidden="true" className="h-4 w-4" /> Activity
           </Link>
@@ -411,8 +416,9 @@ export function PlanPage() {
                   {goals.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                 </Select>}
                 <Select aria-label="Effort" value={effort} onChange={e => setEffort(e.target.value)}>
-                  <option value="">Any effort</option><option value="1">Quick changes</option>
-                  <option value="2">Up to moderate effort</option><option value="3">Up to substantial effort</option>
+                  <option value="">Any effort</option><option value="1">Under an hour</option>
+                  <option value="2">Up to a few hours</option><option value="3">Up to a few days</option>
+                  <option value="4">Up to a few weeks</option>
                 </Select>
                 <Select aria-label="Evidence" value={evidenceFilter} onChange={e => setEvidenceFilter(e.target.value)}>
                   <option value="">Any evidence</option><option value="linked">With linked evidence</option>
@@ -623,7 +629,7 @@ function ItemWorking({ item, pid, members, schedules, onDeleted }: ItemDetailPro
     onSuccess: saved,
   });
   const [draftSeed, setDraftSeed] = useState<DraftSeed>();
-  const writable = ["content", "video", "community", "backlinks", "ai_visibility", "brand"].includes(item.category) || [207, 615, 705, 804].includes(item.code ?? 0);
+  const writable = ["content", "video", "community", "backlinks", "ai_visibility", "brand"].includes(item.category) || [615, 705, 804].includes(item.code ?? 0) || startsDrafts(item);
   const done = item.status === "done";
   const sugg = item.suggestions || {};
   const journey = item.key === "business:closed_loop";
@@ -643,7 +649,7 @@ function ItemWorking({ item, pid, members, schedules, onDeleted }: ItemDetailPro
       )}
       {!journey && <TaskDetails item={item} />}
       {item.key === "strategy:paid_traffic" && <PaidTrafficPlatforms />}
-      <TaskTools pid={pid} item={item} />
+      <TaskTools pid={pid} item={item} prepare={writable && canEdit ? setDraftSeed : undefined} />
       {!journey && <Suggestions s={sugg} prepare={writable && canEdit ? setDraftSeed : undefined} />}
       {writable && <ContentPanel pid={pid} item={item} seed={draftSeed} />}
       <div className="space-y-2 border-t pt-4">
@@ -921,7 +927,7 @@ function Suggestions({ s, prepare }: { s: Record<string, any>; prepare?: (seed: 
     </section>);
   }
   if (s.pages?.length && s.site_median_conversion_rate != null) {
-    blocks.push(<ConversionEvidence pages={s.pages} median={s.site_median_conversion_rate} key="conversion" />);
+    blocks.push(<ConversionEvidence prepare={prepare} pages={s.pages} median={s.site_median_conversion_rate} key="conversion" />);
   } else if (Array.isArray(s.pages) && s.pages.length) {
     blocks.push(panel(`Pages to change (${s.count ?? s.pages.length})`, <ul className="space-y-1 text-xs max-h-64 overflow-auto">{s.pages.map((p: any, i: number) => (
       <li key={i} className="flex gap-2 min-w-0"><PathLink url={String(p.url ?? p.page ?? "")} />

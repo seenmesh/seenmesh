@@ -52,6 +52,17 @@ def publications(db, brand):
     return sorted(records, key=lambda r: r["day"], reverse=True)
 
 
+def undated(db, brand):
+    """Published work that cannot anchor a comparison until its date or live URL is recorded."""
+    rows = [{"name": r.name, "kind": "placement", "missing": "date"} for r in db.scalars(select(Placement).where(
+        Placement.brand_id == brand.id, Placement.status == "published", Placement.published_on.is_(None)
+    ).order_by(Placement.updated_at.desc()).limit(20))]
+    drafts = db.scalars(select(ContentDraft).where(ContentDraft.brand_id == brand.id, ContentDraft.status == "published")
+                        .order_by(ContentDraft.updated_at.desc()).limit(200))
+    rows += [{"name": d.title or d.topic, "kind": "draft", "missing": "url"} for d in drafts if not safe_link(d.published_url)]
+    return rows[:20]
+
+
 def analytics_summary(db, brand):
     domain = next(iter(D.primary_domains(db, brand.id)), None)
     end = datetime.now(UTC).date()
@@ -63,7 +74,7 @@ def analytics_summary(db, brand):
                                           a.date >= end - timedelta(days=28), a.date < end)).one()
     return {"ga4": bool(domain and domain.ga4_property), "days": days, "sessions": sessions, "conversions": conversions,
             "event": (brand.marketing_profile or {}).get("fields", {}).get("conversion_event", ""),
-            "publications": publications(db, brand)}
+            "publications": publications(db, brand), "undated": undated(db, brand)}
 
 
 def compare_publication(db, brand, publication_id):

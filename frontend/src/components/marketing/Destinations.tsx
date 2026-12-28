@@ -25,7 +25,7 @@ const actions: Record<string, string> = { submit: "Submit", visit: "Visit", pric
 
 interface Suggestion { name: string; domain: string; for: string }
 
-export function DestinationsPanel({ pid, all = false, suggestions = [] }: { pid: string; all?: boolean; suggestions?: Suggestion[] }) {
+export function DestinationsPanel({ pid, suggestions = [] }: { pid: string; suggestions?: Suggestion[] }) {
   const [catalog, setCatalog] = useState("");
   const [limit, setLimit] = useState(40);
   const tracker = useTracker(pid);
@@ -70,7 +70,7 @@ export function DestinationsPanel({ pid, all = false, suggestions = [] }: { pid:
           <TrackButton pid={pid} seed={{ kind: "listing", name: row.name, site_url: "https://" + row.domain }} />
         </div>)}</div>
       </details>}
-      <PlacementTracker pid={pid} kind={all ? undefined : "listing"} />
+      <PlacementTracker pid={pid} kind="listing" />
       <ErrorBox error={error} />
       {isLoading ? <Loading /> : error ? null : !data?.available ? (
         <p className="text-xs text-muted-foreground">The submission list is waiting for its first sync.</p>

@@ -20,7 +20,8 @@ from app.services.plan_activity import record_activity
 
 _SETUP = {"setup:website": "SeenMesh setup", "setup:crawl": "Website audit", "setup:competitors": "SeenMesh setup",
           "setup:keywords": "SeenMesh setup", "setup:prompts": "SeenMesh setup", "setup:ai_provider": "AI provider connection",
-          "setup:search_console": "Search Console", "setup:analytics": "Website analytics"}
+          "setup:search_console": "Search Console", "setup:analytics": "Website analytics",
+          "setup:marketing_profile": "SeenMesh setup"}
 # Positive tests against each previously affected URL, including when metadata was unavailable in a later crawl.
 _PAGE_CHECKS = {
     "crawl:missing_title": lambda p: bool((p.title or "").strip()),
@@ -218,6 +219,16 @@ class _Evidence:
             ).order_by(SystemProvider.last_checked_at.desc().nullslast()).limit(1))
             if conn:
                 return "The system has an enabled AI provider with a successful connection check.", conn.last_checked_at or self.now, conn.id
+        if rule == "setup:marketing_profile":
+            brand = self.db.get(Brand, self.brand_id)
+            profile = (brand.marketing_profile if brand else None) or {}
+            if profile.get("fields"):
+                try:
+                    approved = datetime.fromisoformat(profile.get("approved_at"))
+                except (TypeError, ValueError):
+                    approved = self.now
+                return "The marketing profile was approved.", approved, None
+            return None
         counts = {"setup:competitors": (Competitor, 3, "competitors"), "setup:keywords": (Keyword, 10, "target keywords"),
                   "setup:prompts": (PromptDefinition, 10, "active customer prompts")}
         if rule in counts:

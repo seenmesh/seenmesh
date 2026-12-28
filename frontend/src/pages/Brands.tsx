@@ -86,7 +86,7 @@ function WebsiteSources({ brand, canManage }: { brand: Brand; canManage: boolean
   if (!sources) return null;
   const required = [analytics, searchConsole].filter(p => sources[p.key] !== "ready");
   const action = required.some(p => sources[p.key] === "check") ? "Check" : "Set up";
-  const target = brandPath(brand.slug, brand.website_url ? "/settings#website-sources" : "/settings");
+  const target = brandPath(brand.slug, brand.website_url ? "/settings/data-sources" : "/settings");
   const message = `${action} ${required.map(p => p.shortName).join(" and ")}`;
   return <>
     {!!required.length && <div role="alert" className="order-last flex w-full items-center gap-1.5 pl-6 text-xs font-medium text-amber-700 dark:text-amber-400 sm:order-none sm:mr-3 sm:w-auto sm:pl-0">

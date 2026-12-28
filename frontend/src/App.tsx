@@ -12,6 +12,7 @@ import { Setup } from "@/pages/Setup";
 import { Overview } from "@/pages/Overview";
 import { PlanPage, PlanItemPage } from "@/pages/Plan";
 import { PlanActivityPage } from "@/pages/PlanActivity";
+import { PlanDraftsPage } from "@/pages/PlanDrafts";
 import { SeoPage } from "@/pages/Seo";
 import { AIVisibilityPage } from "@/pages/AIVisibility";
 import { BrandPage } from "@/pages/Brand";
@@ -136,6 +137,7 @@ function Gate() {
         <Route path="overview" element={<Overview />} />
         <Route path="plan" element={<PlanPage />} />
         <Route path="plan/activity" element={<PlanActivityPage />} />
+        <Route path="plan/drafts" element={<PlanDraftsPage />} />
         <Route path="plan/:itemId" element={<PlanItemPage />} />
         <Route path="scorecard" element={<Navigate to="../overview" replace />} />
         <Route path="seo/:tab?/:view?" element={<SeoPage />} />
@@ -146,7 +148,7 @@ function Gate() {
         <Route path="actions" element={<Navigate to="../plan?status=all" replace />} />
         <Route element={<BrandAdminOnly />}>
           <Route path="jobs" element={<JobsPage />} />
-          <Route path="settings" element={<SettingsPage />} />
+          <Route path="settings/:tab?" element={<SettingsPage />} />
         </Route>
         <Route path="team" element={<Navigate to="/team" replace />} />
         <Route path="profile" element={<Navigate to="/profile" replace />} />

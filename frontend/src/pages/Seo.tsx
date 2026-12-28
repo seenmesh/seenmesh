@@ -348,7 +348,7 @@ function SearchTab({ pid, domain, days }: { pid: string; domain: Domain; days: n
   if (!data?.available) {
     return (
       <div className="space-y-4">
-        <EmptyState title="Search Console data not available">{data?.reason}. <Link className="text-primary underline" to="/settings#website-sources">Choose the Search Console property in brand settings</Link>, then use <b>Run</b> in the sidebar.</EmptyState>
+        <EmptyState title="Search Console data not available">{data?.reason}. <Link className="text-primary underline" to="/settings/data-sources">Choose the Search Console property in brand settings</Link>, then use <b>Run</b> in the sidebar.</EmptyState>
         <BingPanel pid={pid} domain={domain} days={days} />
       </div>
     );
@@ -423,7 +423,7 @@ function BingPanel({ pid, domain, days }: { pid: string; domain: Domain; days: n
       </div>
         {!data.available ? (
           <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">{data.reason}. <Link className="text-primary underline" to="/settings#website-sources">Choose a verified Bing site in brand settings</Link>, then use <b>Run</b> in the sidebar.</p>
+            <p className="text-sm text-muted-foreground">{data.reason}. <Link className="text-primary underline" to="/settings/data-sources">Choose a verified Bing site in brand settings</Link>, then use <b>Run</b> in the sidebar.</p>
 
           </div>
         ) : (

@@ -106,17 +106,36 @@ def current_evidence(record, brand, domain: str) -> dict:
     return ev
 
 
+def confirmed(record, brand, domain: str) -> bool:
+    """A read page proves the profile. Where the site refuses the check, the owner's published claim stands."""
+    ev = current_evidence(record, brand, domain)
+    return ev.get("profile") is True or bool(
+        record.kind == "listing" and record.status == "published" and record.public_url and record.claimed
+        and ev.get("status") == "blocked")
+
+
 def verified_listing_hosts(db, brand, domain: str) -> set[str]:
     domain = domain.lower().removeprefix("www.")
     rows = db.scalars(select(Placement).where(Placement.brand_id == brand.id, Placement.kind == "listing",
                                               Placement.status == "published"))
-    return {host(r.site_url) for r in rows if current_evidence(r, brand, domain).get("profile") is True}
+    return {host(r.site_url) for r in rows if confirmed(r, brand, domain)}
+
+
+def _refused(response) -> bool:
+    if response.status_code in (401, 403, 429):
+        return True
+    return response.status_code == 503 and bool(response.headers.get("cf-mitigated") or re.search(
+        r"just a moment|captcha|verify you are human|unusual traffic", response.text[:20000], re.I))
 
 
 def inspect_page(record, brand, domain: str, response) -> dict:
     """Check the product identity independently of a direct link. A blocked page stays unconfirmed."""
     if response.status_code in (404, 410):
         return {"status": "missing", "reason": "This public URL could not be found."}
+    if _refused(response):
+        # A refusal says nothing about the page. It never confirms or withdraws a placement by itself.
+        return {"status": "blocked", "reason": "This site blocks automated checks. " + (
+            "Confirm the profile yourself." if record.kind == "listing" else "Open the page to confirm the link.")}
     final = response.final_url
     if response.status_code != 200 or not belongs(final, host(record.site_url)):
         return {"status": "unknown", "reason": "Could not confirm a public page on this site."}
@@ -204,6 +223,9 @@ def check_placement(db, brand, row, domain, actor, job_id=None):
             evidence = {"status": "unknown", "reason": "The public page could not be read. Try again later."}
     previous = current_evidence(row, brand, domain)
     row.checked_at = datetime.now(UTC)
+    # A refused or failed read is no evidence either way. Keep the last confirmed result and note the attempt.
+    if evidence["status"] in ("blocked", "unknown") and previous.get("status") == "verified":
+        evidence = {**{k: v for k, v in previous.items() if k != "identity"}, "retry": evidence["reason"]}
     row.evidence = {**evidence, "identity": identity(brand, domain)}
     if evidence["status"] == "verified":
         row.status = "published"
@@ -211,8 +233,8 @@ def check_placement(db, brand, row, domain, actor, job_id=None):
     if job_id and previous.get("status") == "verified" and (
             evidence["status"] in ("missing", "review") or (previous.get("linked") and evidence.get("linked") is False)):
         notify_brand(db, brand.id, title="Review a previously verified placement", kind="opportunity", email=False,
-                     body=f"{row.name} · {evidence['reason']} Review the public URL in Plan tools.",
-                     link="/plan", dedupe_key=f"placement:{row.id}:review")
+                     body=f"{row.name} · {evidence['reason']} Review the public URL in its Growth Plan task.",
+                     link=f"/plan?code={401 if row.kind == 'listing' else 400}", dedupe_key=f"placement:{row.id}:review")
     log_change(db, row, actor, "placement_checked")
     db.commit()
     return evidence
@@ -279,5 +301,10 @@ def placements(db, brand):
     return [{"id": r.id, "key": r.key, "kind": r.kind, "name": r.name, "site_url": r.site_url, "status": r.status,
              "public_url": r.public_url, "submitted_on": r.submitted_on, "published_on": r.published_on,
              "claimed": r.claimed, "monitor": r.monitor, "cost": r.cost, "requirements": r.requirements,
-             "note": r.note, "checked_at": r.checked_at,
+             "note": r.note, "checked_at": r.checked_at, "confirmed": confirmed(r, brand, domain),
              "evidence": current_evidence(r, brand, domain)} for r in records]
+
+
+def competitor_hosts(db, brand_id) -> set[str]:
+    return {h.lower().removeprefix("www.") for h in db.scalars(select(Domain.hostname).where(
+        Domain.brand_id == brand_id, Domain.competitor_id.is_not(None))) if h}

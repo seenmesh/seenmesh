@@ -12,8 +12,9 @@ import { ErrorBox, Loading } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 
 interface Publication { id: string; day: string; name: string; url?: string }
-interface Period { days: number; sessions: number | null; conversions: number | null }
-interface Summary extends Period { ga4: boolean; event: string; publications: Publication[] }
+interface Period { days: number; sessions: number | null; conversions: number | null; revenue?: number | null }
+interface Undated { name: string; kind: "placement" | "draft"; missing: "date" | "url" }
+interface Summary extends Period { ga4: boolean; event: string; publications: Publication[]; undated?: Undated[] }
 interface Sample { samples: number; mentions: number; citations: number }
 interface Report {
   ready: boolean; available_on?: string; days: number; scope: string; start: string; end: string; overlaps: number;
@@ -36,7 +37,7 @@ function ConversionCheck({ pid, summary }: { pid: string; summary: Summary }) {
     {(!summary.ga4 || !summary.event) ? <p className="text-muted-foreground text-xs">
       {!summary.ga4 && "Choose a GA4 property for the primary website. "}
       {!summary.event && "Add the intended event to the marketing profile. "}
-      {canManage && <BrandLink className="text-primary hover:underline" to="/settings#marketing-profile">Brand settings</BrandLink>}
+      {canManage && <BrandLink className="text-primary hover:underline" to="/settings/marketing-profile">Brand settings</BrandLink>}
     </p> : <>
       <ol className="list-decimal ml-5 space-y-1 text-xs">
         <li>Open a test session and complete the action once.</li>
@@ -55,7 +56,8 @@ function ConversionCheck({ pid, summary }: { pid: string; summary: Summary }) {
   </section>;
 }
 
-function Comparison({ pid, publication }: { pid: string; publication: Publication }) {
+/** Before and after one publication. The ID is a placement, a draft or "launch". */
+export function Comparison({ pid, publication }: { pid: string; publication: Pick<Publication, "id"> }) {
   const { data: r, error, isLoading } = useQuery({ queryKey: ["marketing-results", pid, publication.id],
     queryFn: () => api.get<Report>(path(pid) + "results/" + publication.id) });
   if (isLoading) return <Loading />;
@@ -72,6 +74,7 @@ function Comparison({ pid, publication }: { pid: string; publication: Publicatio
         {row("Sessions", count(r.before?.sessions), count(r.after?.sessions))}
         {row("Conversions", count(r.before?.conversions), count(r.after?.conversions))}
         {row("Conversions per session", rate(r.before), rate(r.after))}
+        {(r.before?.revenue != null || r.after?.revenue != null) && row("Revenue", count(r.before?.revenue), count(r.after?.revenue))}
         {r.ai && <>
           {row("AI answers", r.ai.before.samples, r.ai.after.samples)}
           {row("Brand mention rate", fmtPct(r.ai.before.mentions), fmtPct(r.ai.after.mentions))}
@@ -85,7 +88,7 @@ function Comparison({ pid, publication }: { pid: string; publication: Publicatio
   </div>;
 }
 
-function CampaignLink() {
+export function CampaignLink() {
   const [fields, setFields] = useState({ url: "", source: "", medium: "", campaign: "" });
   const names = ["source", "medium", "campaign"] as const;
   const invalid = names.some(k => fields[k] && !/^[a-z0-9][a-z0-9_.-]*$/.test(fields[k]));
@@ -131,6 +134,10 @@ export function MarketingResults({ pid }: { pid: string }) {
         {publication.url && <a className="text-xs text-primary break-all hover:underline" href={publication.url} target="_blank" rel="noreferrer">{publication.url}</a>}
         <Comparison pid={pid} publication={publication} />
       </>}
+      {!!data.undated?.length && <div className="text-xs text-amber-700 dark:text-amber-300">
+        <p>Published without the details a comparison needs:</p>
+        <ul className="ml-5 list-disc">{data.undated.map((u, i) => <li key={i}>{u.name} · {u.missing === "date" ? "add the publication date to its placement" : "record the live URL on its draft"}</li>)}</ul>
+      </div>}
     </section>
   </div>;
 }

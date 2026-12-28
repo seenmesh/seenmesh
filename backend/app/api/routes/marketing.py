@@ -11,10 +11,11 @@ from app.adapters.base import ProviderError
 from app.api.deps import Principal, get_admin_brand, get_brand, get_editable_brand, get_principal
 from app.core.db import get_db
 from app.intelligence import data as D
-from app.models import Brand, Placement
+from app.models import Brand, Placement, PlanItem
 from app.services import marketing as M
 from app.services import placements as P
 from app.services.marketing_results import analytics_summary, compare_publication
+from app.services.plan_verification import verify_plan_completions
 from app.services.policy import require_active
 from app.services.providers import ProviderNotConfigured, record_usage, website_adapter
 
@@ -31,6 +32,14 @@ def approve_profile(body: M.Profile, brand: Brand = Depends(get_admin_brand), db
     fields = body.model_dump(exclude_defaults=True)
     brand.marketing_profile = {"fields": fields, "approved_at": datetime.now(UTC).isoformat()} if fields else {}
     brand.profile_hash = brand.profile_embedding = None
+    # Write the brand row before locking its task, the same order a plan rebuild uses.
+    db.flush()
+    if fields:
+        # Close the setup task now. A cleared profile reopens it on the next plan refresh.
+        task = db.scalar(select(PlanItem).where(PlanItem.brand_id == brand.id, PlanItem.key == "setup:marketing_profile")
+                         .with_for_update())
+        if task:
+            verify_plan_completions(db, brand.id, [task])
     db.commit()
     return M.profile_data(db, brand)
 
@@ -75,10 +84,14 @@ def placements(brand: Brand = Depends(get_brand), db: Session = Depends(get_db))
     tracked = {P.host(row["site_url"]) for row in records}
     linked = P.referring_hosts(db, brand.id)
     citations = P.citation_counts(db, brand.id)
+    rivals = P.competitor_hosts(db, brand.id)
     leads = []
     for name in sorted(citations, key=lambda d: (d in linked, -citations[d], d)):
         site = P.safe_link("https://" + name)
         if not site or name in tracked or P.host(site) != name or P.belongs(site, own):
+            continue
+        # A competitor will not place a link. Its citations belong in competitor research.
+        if any(P.belongs(site, rival) for rival in rivals):
             continue
         leads.append({"name": name, "site_url": site, "citations": citations[name], "referring": name in linked})
     return {"placements": records, "opportunities": leads[:25], "has_referrals": bool(linked)}

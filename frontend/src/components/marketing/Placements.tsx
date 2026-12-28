@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { ErrorBox, Loading } from "@/components/ui/misc";
+import { Comparison } from "./Results";
 
 type Kind = "listing" | "outreach";
 interface Form {
@@ -18,8 +19,8 @@ interface Form {
   submitted_on: string | null; published_on: string | null; note: string; cost: string; requirements: string; status: string;
 }
 interface RecordRow extends Form {
-  id: string; key: string; checked_at: string | null;
-  evidence: { status?: string; reason?: string; profile?: boolean; linked?: boolean; link?: { href: string; rel: string[] } };
+  id: string; key: string; checked_at: string | null; confirmed?: boolean;
+  evidence: { status?: string; reason?: string; retry?: string; profile?: boolean; linked?: boolean; link?: { href: string; rel: string[] } };
 }
 interface Lead { name: string; site_url: string; citations: number; referring: boolean }
 interface Tracker { placements: RecordRow[]; opportunities: Lead[]; has_referrals: boolean }
@@ -75,7 +76,8 @@ function PlacementForm({ pid, seed, record, close }: { pid: string; seed: Seed; 
       <Field label="Type"><Select aria-label="Placement type" disabled={!!record || !!seed.site_url} value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value as Kind })}>
         <option value="listing">Directory listing</option><option value="outreach">Backlink or community</option>
       </Select></Field>
-      <Field label="Status"><Select aria-label="Placement status" value={form.status} onChange={e => setForm({ ...form, status: e.target.value })}>
+      <Field label="Status"><Select aria-label="Placement status" value={form.status} onChange={e => setForm({ ...form, status: e.target.value,
+        published_on: e.target.value === "published" && !form.published_on ? new Date().toLocaleDateString("en-CA") : form.published_on })}>
         {Object.entries(statuses).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
       </Select></Field>
     </div>
@@ -84,7 +86,7 @@ function PlacementForm({ pid, seed, record, close }: { pid: string; seed: Seed; 
     <Field label="Public profile or article URL"><Input type="url" required={form.status === "published"} aria-label="Public URL" value={form.public_url || ""} onChange={e => setForm({ ...form, public_url: e.target.value || null })} /></Field>
     <div className="grid grid-cols-2 gap-3">
       <Field label="Submitted on"><Input type="date" aria-label="Submitted on" value={form.submitted_on || ""} onChange={e => setForm({ ...form, submitted_on: e.target.value || null })} /></Field>
-      <Field label="Published on"><Input type="date" aria-label="Published on" value={form.published_on || ""} onChange={e => setForm({ ...form, published_on: e.target.value || null })} /></Field>
+      <Field label="Published on" help={form.status === "published" ? "Used to compare results before and after." : undefined}><Input type="date" aria-label="Published on" value={form.published_on || ""} onChange={e => setForm({ ...form, published_on: e.target.value || null })} /></Field>
     </div>
     <Field label="Cost and currency"><Input aria-label="Cost and currency" maxLength={80} value={form.cost} onChange={e => setForm({ ...form, cost: e.target.value })} /></Field>
     <Field label="Requirements or community rules"><Textarea aria-label="Requirements" rows={2} className="min-h-14" maxLength={1000} value={form.requirements} onChange={e => setForm({ ...form, requirements: e.target.value })} /></Field>
@@ -126,15 +128,20 @@ function PlacementRow({ pid, row }: { pid: string; row: RecordRow }) {
     {row.note && <p className="whitespace-pre-line break-words">{row.note}</p>}
     {row.public_url && !["skipped", "rejected"].includes(row.status) && <>
       <div className="flex flex-wrap gap-2 items-center">
-        {row.kind === "listing" && <span>Profile · {ev.profile ? "Verified" : "Unconfirmed"}</span>}
+        {row.kind === "listing" && <span>Profile · {ev.profile ? "Verified" : row.confirmed ? "Confirmed by you" : "Unconfirmed"}</span>}
         <span>Direct link · {ev.linked ? "Verified" : ev.linked === false ? "Not found" : "Unconfirmed"}</span>
         {!!ev.link?.rel.length && <Badge variant="outline">{ev.link.rel.join(", ")}</Badge>}
         {canEdit && <Button size="sm" variant="outline" disabled={check.isPending} onClick={() => check.mutate()}>
           <RefreshCw className="h-3 w-3" /> {check.isPending ? "Checking…" : "Check · " + (rate == null ? "1 crawl URL" : creditAmount(rate))}
         </Button>}
       </div>
-      {row.checked_at && <p className="text-muted-foreground">{fmtDateTime(row.checked_at)} · {ev.reason}</p>}
+      {row.checked_at && <p className="text-muted-foreground">{fmtDateTime(row.checked_at)} · {ev.retry ? "The page could not be read this time. Showing the last confirmed result. " + ev.retry : ev.reason}</p>}
+      {row.kind === "listing" && ev.status === "blocked" && !row.confirmed && <p>To count this listing, set the status to Published and tick “I have claimed this profile”.</p>}
     </>}
+    {row.status === "published" && (row.published_on ? <details>
+      <summary className="cursor-pointer font-medium">Results since publication</summary>
+      <div className="mt-2 text-sm"><Comparison pid={pid} publication={row} /></div>
+    </details> : <p className="text-muted-foreground">Add the publication date to compare results before and after.</p>)}
     <ErrorBox error={check.error} />
   </div>;
 }

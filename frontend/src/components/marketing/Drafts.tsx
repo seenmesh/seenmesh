@@ -14,6 +14,7 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { ErrorBox, Loading } from "@/components/ui/misc";
 import type { PlanItem } from "@/pages/Plan";
+import { Comparison } from "./Results";
 
 const kinds = {
   article: "Article", page_copy: "Page copy", copy_review: "Review copy",
@@ -205,6 +206,10 @@ function DraftCard({ pid, draft, adapt }: { pid: string; draft: ContentDraft; ad
         </form>
       </details>}
       {draft.published_url && /^https?:\/\//i.test(draft.published_url) && <a className="text-primary hover:underline break-all" href={draft.published_url} target="_blank" rel="noreferrer">{draft.published_url}</a>}
+      {draft.status === "published" && (draft.published_url ? <details>
+        <summary className="cursor-pointer font-medium text-sm">Results since publication</summary>
+        <div className="mt-2 text-sm"><Comparison pid={pid} publication={draft} /></div>
+      </details> : <p className="text-muted-foreground">Record the published URL to compare results before and after.</p>)}
       {[["signup_copy", "Signup copy"], ["delivery", "Delivery message"], ["measurement", "Measure results"]].map(([k, name]) =>
         typeof a[k] === "string" && <div key={k} className="flex gap-2 items-start">
           <div className="flex-1"><b>{name}</b><p className="whitespace-pre-line">{a[k]}</p></div>

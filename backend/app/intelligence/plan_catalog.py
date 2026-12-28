@@ -50,6 +50,9 @@ TASKS = {
     "setup:ai_provider": TaskTemplate(107, "Connect an AI provider",
         "Ask an administrator to set up models for analysis and visibility.",
         ("Connect a provider in Data providers.", "Choose the models in AI models.")),
+    "setup:marketing_profile": TaskTemplate(108, "Complete your marketing profile",
+        "Approve the facts used in drafts, chat, analysis and directory listings.",
+        ("Open Settings → Marketing profile.", "Review the suggested fields, add your audience and proof, then approve.")),
     # 2xx · Business
     "business:logo": TaskTemplate(200, "Add your logo",
         "Link the logo in your site header to the homepage.",
@@ -247,6 +250,9 @@ TASKS = {
     "strategy:paid_traffic": TaskTemplate(807, "Explore paid traffic options",
         "Choose a platform that reaches your audience and set a test budget.",
         ("Compare platforms by audience and goal.", "Record your choice or skip this optional task.")),
+    "strategy:launch": TaskTemplate(808, "Plan a product launch",
+        "Prepare the two weeks before and after a release.",
+        ("Set a launch date to create the checklist.", "Work through each step, or skip this optional task.")),
 }
 
 

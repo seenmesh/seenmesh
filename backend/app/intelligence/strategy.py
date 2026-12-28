@@ -101,6 +101,14 @@ def drafts_from_context(context):
               impact=40, effort=1, confidence=.35, source="strategy", suggestions={
               "success_criteria": ["You’ve decided whether to try paid traffic. No purchase is required."],
               "measurement": "If you run a test, compare the cost per signup or sale with your target."}),
+        Draft("strategy:launch", "strategy", "general", "Product launch checklist (optional)",
+              "Plan the two weeks before and after a release in one place. Setting a date creates the checklist. "
+              "No jobs, posts or messages are scheduled.",
+              ["Set a launch date to create the checklist.",
+               "Work through each step, or select “Not relevant” if you have no launch planned."],
+              impact=40, effort=1, confidence=.35, source="strategy", suggestions={
+              "success_criteria": ["You’ve worked through the checklist for a dated launch, or decided to skip it."],
+              "measurement": "After the launch, compare visits, signups and AI citations for the weeks before and after the date."}),
     ]
 
 
