@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from app.adapters.base import ProviderError
 from app.adapters.registry import ADAPTERS, provider_features, providers_with_feature
 from app.adapters.search_data.common import clean_keyword
+from app.intelligence.data import disabled_competitor_hosts
 from app.models.provider import SystemProvider
 from app.models import (Competitor, Domain, Keyword, KeywordMetric, Brand, RankedKeyword,
                         RankObservation)
@@ -181,8 +182,9 @@ def sync_ranked_keywords(ctx: TaskContext) -> dict[str, Any]:
     provider, adapter, conn = _provider(ctx, brand_id, "ranked_keywords")
     own = [d for d in ctx.db.scalars(select(Domain).where(Domain.brand_id == brand_id,
                                                           Domain.role == "primary")).all()]
-    comp_hosts = [_host(d.hostname) for d in ctx.db.scalars(
-        select(Domain).where(Domain.brand_id == brand_id, Domain.role == "competitor")).all()]
+    disabled = disabled_competitor_hosts(ctx.db, brand_id)
+    comp_hosts = [h for h in (_host(d.hostname) for d in ctx.db.scalars(
+        select(Domain).where(Domain.brand_id == brand_id, Domain.role == "competitor")).all()) if h not in disabled]
     targets = [(_host(d.hostname), True) for d in own] + [(h, False) for h in comp_hosts if h]
     # `hosts` re-syncs just a few sites — each host is a separate billed request, so this is the cheap path.
     if wanted := {_host(h) for h in (ctx.params.get("hosts") or []) if h}:

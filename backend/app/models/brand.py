@@ -83,6 +83,9 @@ class Competitor(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # "manual", or how it was found: suggested:ai_citations / suggested:ai:<provider>. Shown in the UI, because a
     # competitor nobody typed deserves to be read with more suspicion than one the user added.
     source: Mapped[str] = mapped_column(String(50), default="manual", nullable=False)
+    # A disabled competitor keeps its row and history, so discovery does not suggest it again, but new runs and
+    # reports leave it out.
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"), nullable=False)
 
     brand: Mapped[Brand] = relationship(back_populates="competitors")
     # passive_deletes lets Postgres run the ON DELETE CASCADE on domains.competitor_id. Without it SQLAlchemy

@@ -450,6 +450,8 @@ def keyword_gap(brand: Brand = Depends(get_brand), only_gaps: bool = True, exclu
                           "“Sync ranked keywords”."}
     rows = db.scalars(select(RankedKeyword).where(RankedKeyword.brand_id == brand.id,
                                                   RankedKeyword.observed_on == latest)).all()
+    disabled = D.disabled_competitor_hosts(db, brand.id)
+    rows = [r for r in rows if r.is_own or r.host not in disabled]
     own_hosts = sorted({r.host for r in rows if r.is_own})
     comp_hosts = sorted({r.host for r in rows if not r.is_own})
     mine: dict[str, Any] = {}

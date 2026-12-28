@@ -120,7 +120,8 @@ def get_brand_rss(brand: Brand = Depends(get_admin_brand), db: Session = Depends
         ).order_by(ProviderConnection.created_at, ProviderConnection.id))
         for config in configs:
             legacy.extend(line.strip() for line in str(config.get("feeds") or "").splitlines() if line.strip())
-    competitors = db.scalars(select(Competitor).where(Competitor.brand_id == brand.id).order_by(Competitor.name))
+    competitors = db.scalars(select(Competitor).where(Competitor.brand_id == brand.id, Competitor.is_active.is_(True))
+                             .order_by(Competitor.name))
     return {**BrandRSS.model_validate(settings or {}).model_dump(), "legacy_feeds": list(dict.fromkeys(legacy)),
             "google_news_terms": google_news_terms(brand, competitors)}
 

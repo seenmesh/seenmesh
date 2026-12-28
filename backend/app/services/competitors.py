@@ -191,7 +191,8 @@ def merge(groups: list[list[dict[str, Any]]], known_names: set[str], known_hosts
 def existing_keys(db: Session, brand: Brand) -> tuple[set[str], set[str]]:
     """What is already tracked — competitor names (plus aliases) and every host the brand knows about."""
     names = set()
-    for c in D.competitors(db, brand.id):
+    # Disabled competitors count as known, so discovery does not bring them back.
+    for c in D.competitors(db, brand.id, include_disabled=True):
         names.add(c.name.lower())
         names.update(a.lower() for a in (c.aliases or []) if a)
     hosts = {registrable(d.hostname) for d in db.scalars(select(Domain).where(Domain.brand_id == brand.id)).all()}

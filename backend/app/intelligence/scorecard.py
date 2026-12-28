@@ -271,6 +271,8 @@ def _keyword_gap(db: Session, brand_id: uuid.UUID) -> dict[str, Any] | None:
         return None
     rows = db.scalars(select(RankedKeyword).where(RankedKeyword.brand_id == brand_id,
                                                   RankedKeyword.observed_on == latest)).all()
+    disabled = D.disabled_competitor_hosts(db, brand_id)
+    rows = [r for r in rows if r.is_own or r.host not in disabled]
     mine = {r.keyword for r in rows if r.is_own}
     theirs = {r.keyword for r in rows if not r.is_own}
     if not theirs:

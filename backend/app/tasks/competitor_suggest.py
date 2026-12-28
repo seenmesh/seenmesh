@@ -55,8 +55,8 @@ def suggest_competitors(ctx: TaskContext) -> dict[str, Any]:
     ctx.save_artifact("seenmesh", "competitor_suggestions", found, meta={"limit": limit, "ai": ai_meta})
     created, sites = [], 0
     for row in found:
-        c = Competitor(brand_id=brand.id, name=row["name"][:200],
-                       aliases=[row["domain"]] if row.get("domain") else [],
+        # The site is attached as a website below. Aliases are other spellings of the name.
+        c = Competitor(brand_id=brand.id, name=row["name"][:200], aliases=[],
                        notes=row["why"] or None, source=f"suggested:{row['source']}"[:50])
         ctx.db.add(c)
         ctx.db.flush()

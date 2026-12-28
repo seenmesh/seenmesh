@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from app.core.content_extract import main_text
 from app.core.safe_http import UnsafeURLError, safe_get
+from app.intelligence.data import disabled_competitors
 from app.models import CompetitorObservation, Domain
 from app.services.policy import get_policy, reserve
 from app.services.usage import BudgetExceeded
@@ -32,6 +33,8 @@ def extract_text(html: str, url: str | None = None) -> tuple[str | None, str]:
 @task("watch_competitor_pages", "Fetch watched pages and detect content/pricing changes")
 def watch_competitor_pages(ctx: TaskContext) -> dict[str, Any]:
     domains = ctx.db.scalars(select(Domain).where(Domain.brand_id == ctx.brand_id, Domain.is_active.is_(True))).all()
+    disabled = {c.id for c in disabled_competitors(ctx.db, ctx.brand_id)}
+    domains = [d for d in domains if d.competitor_id not in disabled]
     targets = [(d, u) for d in domains for u in (d.watch_urls or [])]
     if ctx.params.get("include_home"):
         targets += [(d, d.base_url) for d in domains if d.role == "competitor"]

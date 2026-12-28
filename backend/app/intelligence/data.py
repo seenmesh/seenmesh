@@ -121,12 +121,14 @@ def visibility_trend(db: Session, brand_id: uuid.UUID, *, today: date | None = N
                       .where(*valid).group_by(o.run_id)).all()
     mentions: dict[uuid.UUID, dict[str, int]] = {}
     if runs:
+        disabled = {c.name for c in disabled_competitors(db, brand_id)}
         for run, name, count in db.execute(
                 select(o.run_id, m.entity_name, func.count(func.distinct(o.id)))
                 .join(m, m.observation_id == o.id)
                 .where(*valid, m.brand_id == brand_id, m.entity_type == "competitor")
                 .group_by(o.run_id, m.entity_name)):
-            mentions.setdefault(run, {})[name] = count
+            if name not in disabled:
+                mentions.setdefault(run, {})[name] = count
     dated = [(r.observed.astimezone(UTC).date(), r) for r in runs]
 
     def window(day: date):
@@ -174,9 +176,11 @@ def visibility_by_prompt(db: Session, brand_id: uuid.UUID, run_id: uuid.UUID) ->
     names = _pattern([brand.brand_name or "", *(brand.brand_aliases or [])]) if brand else None
     obs_ids = [o.id for o in obs]
     mentions = db.scalars(select(AIAnswerMention).where(AIAnswerMention.observation_id.in_(obs_ids))).all() if obs_ids else []
+    disabled = {c.name for c in disabled_competitors(db, brand_id)}
     by_obs: dict[uuid.UUID, list[AIAnswerMention]] = {}
     for m in mentions:
-        by_obs.setdefault(m.observation_id, []).append(m)
+        if not (m.entity_type == "competitor" and m.entity_name in disabled):
+            by_obs.setdefault(m.observation_id, []).append(m)
     groups: dict[tuple[uuid.UUID, str], list[AIAnswerObservation]] = {}
     for o in obs:
         groups.setdefault((o.prompt_id, o.provider_key), []).append(o)
@@ -262,10 +266,12 @@ def recent_mentions(db: Session, brand_id: uuid.UUID, days: int = 30, limit: int
 
 def recent_competitor_changes(db: Session, brand_id: uuid.UUID, days: int = 30) -> list[CompetitorObservation]:
     since = datetime.now(UTC) - timedelta(days=days)
-    return db.scalars(select(CompetitorObservation).where(CompetitorObservation.brand_id == brand_id,
+    disabled = {c.id for c in disabled_competitors(db, brand_id)}
+    rows = db.scalars(select(CompetitorObservation).where(CompetitorObservation.brand_id == brand_id,
                                                           CompetitorObservation.changed.is_(True),
                                                           CompetitorObservation.observed_at >= since)
                       .order_by(desc(CompetitorObservation.observed_at))).all()
+    return [r for r in rows if r.competitor_id not in disabled]
 
 
 def gsc_hosts(db: Session, domain_id: uuid.UUID, days: int = 90, *, latest_only: bool = False) -> list[dict[str, Any]]:
@@ -425,8 +431,23 @@ def target_keywords(db: Session, brand_id: uuid.UUID) -> list[Keyword]:
     return db.scalars(select(Keyword).where(Keyword.brand_id == brand_id, Keyword.is_target.is_(True))).all()
 
 
-def competitors(db: Session, brand_id: uuid.UUID) -> list[Competitor]:
-    return db.scalars(select(Competitor).where(Competitor.brand_id == brand_id)).all()
+def competitors(db: Session, brand_id: uuid.UUID, include_disabled: bool = False) -> list[Competitor]:
+    """The competitors in use. Pass `include_disabled` only to know what is already tracked."""
+    query = select(Competitor).where(Competitor.brand_id == brand_id)
+    if not include_disabled:
+        query = query.where(Competitor.is_active.is_(True))
+    return db.scalars(query).all()
+
+
+def disabled_competitors(db: Session, brand_id: uuid.UUID) -> list[Competitor]:
+    return db.scalars(select(Competitor).where(Competitor.brand_id == brand_id, Competitor.is_active.is_(False))).all()
+
+
+def disabled_competitor_hosts(db: Session, brand_id: uuid.UUID) -> set[str]:
+    """Hosts of disabled competitors, in the form ranked keywords are stored under."""
+    return {h.strip().lower().removeprefix("www.") for h in db.scalars(
+        select(Domain.hostname).join(Competitor, Competitor.id == Domain.competitor_id)
+        .where(Domain.brand_id == brand_id, Competitor.is_active.is_(False))) if h}
 
 
 def html_pages(db: Session, run_id: uuid.UUID) -> list[PageSnapshot]:

@@ -139,6 +139,7 @@ class CompetitorUpdate(BaseModel):
     aliases: list[str] | None = None
     website: str | None = None
     notes: str | None = None
+    is_active: bool | None = None
 
 
 class CompetitorOut(ORMModel):
@@ -148,6 +149,7 @@ class CompetitorOut(ORMModel):
     aliases: list[str]
     notes: str | None
     source: str
+    is_active: bool
     created_at: datetime
 
 

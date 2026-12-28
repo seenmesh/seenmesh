@@ -28,7 +28,8 @@ def monitor_brand_mentions(ctx: TaskContext) -> dict[str, Any]:
     brand = ctx.db.get(Brand, ctx.brand_id)
     if brand is None:
         raise ValueError("Brand not found")
-    competitors = ctx.db.scalars(select(Competitor).where(Competitor.brand_id == brand.id)).all()
+    competitors = ctx.db.scalars(select(Competitor).where(Competitor.brand_id == brand.id,
+                                                          Competitor.is_active.is_(True))).all()
     comp_lookup = {c.name: c.id for c in competitors}
     queries = [brand.brand_name, *[a for a in (brand.brand_aliases or []) if len(a) > 2]] + [c.name for c in competitors]
     queries = list(dict.fromkeys(q for q in queries if q))

@@ -28,7 +28,8 @@ interface Watched { url: string; competitor: string | null; last_observed_at: st
 interface Visibility { summary: { competitors: Record<string, number>; brand_mention_rate: number | null; samples: number }; previous: { competitors: Record<string, number>; brand_mention_rate: number | null } | null }
 const COMPETITOR_COLUMNS: CsvColumn<Competitor>[] = [
   { key: "name", label: "Competitor", value: (r) => r.name }, { key: "aliases", label: "Aliases", value: (r) => r.aliases.join(", ") },
-  { key: "notes", label: "Notes", value: (r) => r.notes }, { key: "source", label: "Found via", value: (r) => r.source },
+  { key: "notes", label: "Description", value: (r) => r.notes }, { key: "source", label: "Found via", value: (r) => r.source },
+  { key: "enabled", label: "Enabled", value: (r) => r.is_active },
 ];
 const WATCH_COLUMNS: CsvColumn<WatchRow>[] = [
   { key: "url", label: "URL", value: (r) => r.url }, { key: "competitor", label: "Competitor", value: (r) => r.competitor },
@@ -95,6 +96,11 @@ function CompetitorTable({ pid, competitors, domains, onEdit }: { pid: string; c
   const { data: brand } = useBrand();
   const { data: vis } = useQuery({ queryKey: ["visibility", pid], queryFn: () => api.get<Visibility>(`/brands/${pid}/geo/visibility`) });
   const del = useMutation({ mutationFn: (id: string) => api.delete(`/brands/${pid}/competitors/${id}`), onSuccess: () => { qc.invalidateQueries({ queryKey: ["competitors", pid] }); qc.invalidateQueries({ queryKey: ["domains", pid] }); } });
+  // A disabled competitor stays listed with its history but is left out of new runs and reports.
+  const setActive = useMutation({
+    mutationFn: ({ id, is_active }: { id: string; is_active: boolean }) => api.patch<Competitor>(`/brands/${pid}/competitors/${id}`, { is_active }),
+    onSuccess: () => qc.invalidateQueries(),
+  });
   const competitorsWithMetrics = competitors.map(competitor => {
     const sites = domains.filter(site => site.competitor_id === competitor.id);
     const rate = vis?.summary.competitors[competitor.name];
@@ -106,7 +112,7 @@ function CompetitorTable({ pid, competitors, domains, onEdit }: { pid: string; c
   });
   const sort = useNumericSort<(typeof competitorsWithMetrics)[number]>({ mentions: r => r.rate, watched: r => r.watched });
   const rows = sort.apply(filters.apply(competitorsWithMetrics, {
-    competitor: r => [r.name, r.notes, r.source], aliases: r => r.aliases, websites: r => r.sites.map(s => s.hostname),
+    competitor: r => [r.name, ...r.aliases, ...r.sites.map(s => s.hostname), r.source], description: r => r.notes,
     mentions: r => fmtPct(r.rate, 0), trend: r => r.trend, watched: r => r.watched,
   }));
   const paged = usePaged(rows);
@@ -117,13 +123,12 @@ function CompetitorTable({ pid, competitors, domains, onEdit }: { pid: string; c
   );
   return (
     <RowSelection rows={rows} rowKey={r => r.id}>
-      <div className="mb-3 flex justify-end"><CsvExportButton filename="competitors.csv" actions={canEdit ? [{ label: "Remove", confirm: true, run: row => del.mutateAsync(row.id) }] : []} rows={rows} columns={COMPETITOR_COLUMNS} /></div>
+      <div className="mb-3 flex justify-end"><CsvExportButton filename="competitors.csv" actions={canEdit ? [{ label: "Enable", run: row => setActive.mutateAsync({ id: row.id, is_active: true }) }, { label: "Disable", run: row => setActive.mutateAsync({ id: row.id, is_active: false }) }, { label: "Remove", confirm: true, run: row => del.mutateAsync(row.id) }] : []} rows={rows} columns={COMPETITOR_COLUMNS} /></div>
       <Table>
         <THead><TR>
           <TH className="w-10"><SelectAllRows /></TH>
           <TH>Competitor{filters.control("competitor", "Competitor")}</TH>
-          <TH>Aliases{filters.control("aliases", "Aliases")}</TH>
-          <TH>Websites{filters.control("websites", "Websites")}</TH>
+          <TH>Description{filters.control("description", "Description")}</TH>
           {sort.header("mentions", "AI mentions", filters.control("mentions", "AI mentions"), "text-right")}
           <TH>Trend{filters.control("trend", "Trend")}</TH>
           {sort.header("watched", "Watched URLs", filters.control("watched", "Watched URLs"), "text-right")}
@@ -132,13 +137,20 @@ function CompetitorTable({ pid, competitors, domains, onEdit }: { pid: string; c
           {paged.items.map((c) => {
             const { sites, rate, change, trend } = c;
             return (
-              <TR key={c.id}><TD><SelectRow row={c} /></TD>
+              <TR key={c.id} className={c.is_active ? undefined : "text-muted-foreground"}><TD><SelectRow row={c} /></TD>
                 <TD>
-                  <div className="flex items-center gap-1.5"><span className="font-medium">{c.name}</span>{sourceBadge(c.source)}</div>
-                  {c.notes && <div className="text-xs text-muted-foreground line-clamp-2">{c.notes}</div>}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span>
+                      {sites.length
+                        ? <a className="font-medium text-primary hover:underline" href={sites[0].base_url} target="_blank" rel="noreferrer" title={sites[0].hostname}>{c.name}</a>
+                        : <span className="font-medium">{c.name}</span>}
+                      {c.aliases.map(alias => <span key={alias} className="text-muted-foreground"> / {alias}</span>)}
+                    </span>
+                    {sourceBadge(c.source)}{!c.is_active && <Badge variant="muted" data-tooltip="Left out of new runs and reports. Its history is kept.">disabled</Badge>}
+                  </div>
+                  {sites.length > 1 && <div className="text-xs">{sites.slice(1).map((s, i) => <span key={s.id}>{i > 0 && ", "}<a className="text-primary hover:underline" href={s.base_url} target="_blank" rel="noreferrer">{s.hostname}</a></span>)}</div>}
                 </TD>
-                <TD className="text-xs text-muted-foreground">{c.aliases.join(", ") || "—"}</TD>
-                <TD className="text-xs">{sites.length ? sites.map((s) => s.hostname).join(", ") : <span className="text-muted-foreground">—</span>}</TD>
+                <TD className="max-w-md text-xs text-muted-foreground">{c.notes ? <div className="line-clamp-3">{c.notes}</div> : "—"}</TD>
                 <TD className="text-right tabular-nums">{rate != null ? fmtPct(rate, 0) : <span className="text-xs text-muted-foreground">—</span>}</TD>
                 <TD>{change == null ? <span className="text-xs text-muted-foreground">—</span>
                   : change >= 0.1 ? <Badge variant="warning">{trend}</Badge>
@@ -147,6 +159,7 @@ function CompetitorTable({ pid, competitors, domains, onEdit }: { pid: string; c
                 <TD className="text-right tabular-nums text-xs">{c.watched}</TD>
                 <TD className="whitespace-nowrap text-right">{canEdit && <>
                   <Button size="sm" variant="ghost" onClick={() => onEdit(c)}>Edit</Button>
+                  <Button size="sm" variant="ghost" disabled={setActive.isPending} onClick={() => setActive.mutate({ id: c.id, is_active: !c.is_active })}>{c.is_active ? "Disable" : "Enable"}</Button>
                   <Button size="sm" variant="ghost" onClick={() => { if (confirm(`Remove ${c.name}?`)) del.mutate(c.id); }}>Remove</Button>
                 </>}</TD>
               </TR>
@@ -155,7 +168,7 @@ function CompetitorTable({ pid, competitors, domains, onEdit }: { pid: string; c
         </TBody>
       </Table>
       <Pagination state={paged} label="competitors" />
-      <ErrorBox error={del.error} />
+      <ErrorBox error={del.error ?? setActive.error} />
       {vis?.summary.samples ? <p className="mt-2 text-xs text-muted-foreground">AI mentions: share of {vis.summary.samples} sampled answers in the latest run. {brand?.brand_name ?? "Your brand"}: {fmtPct(vis.summary.brand_mention_rate, 0)}.</p> : null}
     </RowSelection>
   );
@@ -183,11 +196,11 @@ function CompetitorForm({ pid, competitor, domains, onDone }: { pid: string; com
   return (
     <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
       <Field label="Name"><Input required autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
-      <Field label="Aliases (comma separated)" help="Other spellings or product names used to detect mentions."><Input value={form.aliases} onChange={(e) => setForm({ ...form, aliases: e.target.value })} /></Field>
+      <Field label="Aliases (comma separated)" help="Other spellings or product names used to detect mentions. Add websites in the Website field."><Input value={form.aliases} onChange={(e) => setForm({ ...form, aliases: e.target.value })} /></Field>
       <Field label={sites.length ? "Add another website" : "Website"} help={sites.length ? `Already tracking: ${sites.map((s) => s.hostname).join(", ")}` : undefined}>
         <Input value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} placeholder="https://competitor.com" />
       </Field>
-      <Field label="Notes"><Textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
+      <Field label="Description"><Textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
       <ErrorBox error={save.error} />
       <div className="flex gap-2">
         <Button type="submit" disabled={save.isPending}>{competitor ? "Save" : "Add"}</Button>

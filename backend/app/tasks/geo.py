@@ -99,7 +99,8 @@ def run_ai_visibility(ctx: TaskContext) -> dict[str, Any]:
         ctx.log(f"Not sampling {', '.join(superseded)}: the same assistant is being measured through its SerpApi "
                 f"surface, which is what a customer actually sees. Pass include_superseded to sample both.")
 
-    competitors = ctx.db.scalars(select(Competitor).where(Competitor.brand_id == brand.id)).all()
+    competitors = ctx.db.scalars(select(Competitor).where(Competitor.brand_id == brand.id,
+                                                          Competitor.is_active.is_(True))).all()
     comp_lookup = {c.name: c.id for c in competitors}
     own_domains = {d.hostname.lower().removeprefix("www.") for d in
                    ctx.db.scalars(select(Domain).where(Domain.brand_id == brand.id, Domain.role == "primary")).all()}

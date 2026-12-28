@@ -64,7 +64,7 @@ export const api = {
 // ---- Types (subset of the API)
 export interface Brand { monitoring_paused?: boolean; website_sources?: Record<string, "ready" | "missing" | "check">; website_url?: string | null; id: string; name: string; slug: string; brand_name: string; logo_version: string | null; brand_aliases: string[]; description: string | null; default_language: string; default_country: string; settings: Record<string, unknown>; created_at: string }
 export interface Domain { id: string; brand_id: string; hostname: string; base_url: string; role: "primary" | "competitor"; competitor_id: string | null; gsc_property: string | null; ga4_property: string | null; bing_site_url: string | null; is_active: boolean; watch_urls: string[] }
-export interface Competitor { id: string; name: string; aliases: string[]; notes: string | null; source: string }
+export interface Competitor { id: string; name: string; aliases: string[]; notes: string | null; source: string; is_active: boolean }
 export interface Keyword { id: string; text: string; language: string; country: string; importance: number; tags: string[]; is_target: boolean; source: string }
 export interface Job { id: string; brand_id: string | null; task_type: string; params: Record<string, unknown>; status: "queued" | "running" | "succeeded" | "failed" | "cancelled"; progress: number; progress_message: string | null; attempts: number; max_attempts: number; started_at: string | null; finished_at: string | null; error: string | null; result: Record<string, unknown> | null; created_at: string; triggered_by: string }
 export interface JobLog { id: number; ts: string; level: string; message: string }
