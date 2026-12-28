@@ -1,3 +1,4 @@
+import { MarketingProfileCard } from "@/components/marketing/Profile";
 import { LocaleSelect } from "@/components/LocaleSelect";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -42,6 +43,7 @@ export function SettingsPage() {
           </form>
         </CardContent></Card>
         <PropertyBindingsCard key={primary?.id ?? pid} pid={pid} domain={primary} />
+        <MarketingProfileCard key={"profile-" + pid} pid={pid} />
         <BrandMonitoringCard key={`rss-${pid}`} pid={pid} />
         <RevenueModelCard pid={pid} />
         <UsageBudgetCard pid={pid} settings={brand.settings as Record<string, any>} />

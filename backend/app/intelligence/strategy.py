@@ -3,6 +3,7 @@ from sqlalchemy import select
 
 from app.intelligence import data as D
 from app.models import PageSnapshot
+from app.services.marketing import brief
 
 INITIATIVES = ("content_hub", "qa_library", "discovery")
 
@@ -22,7 +23,8 @@ def strategy_context(db, brand):
                         "sample_pages": [{"id": str(p.id), "url": p.url, "title": p.title,
                                           "robots_index": p.robots_index} for p in pages],
                         "search_topics": queries})
-    return {"brand": {"id": str(brand.id), "brand": brand.brand_name, "description": brand.description},
+    return {"brand": {"id": str(brand.id), "brand": brand.brand_name, "description": brand.description,
+                      "approved_profile": brief(brand)},
             "domains": domains,
             "target_keywords": [{"id": str(k.id), "text": k.text} for k in D.target_keywords(db, brand.id)[:12]],
             "evidence_tables": {"brand": "brands", "domains": "domains", "crawl_run_id": "crawl_runs",

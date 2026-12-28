@@ -2,34 +2,35 @@ import { integrationPaths } from "@/lib/integrationPaths";
 import { CopyButton } from "@/components/ui/copy-button";
 import { CsvExportButton, type CsvColumn } from "@/components/ui/csv-export";
 import { RowSelection, SelectAllRows, SelectRow } from "@/components/ui/row-selection";
-import { BatchActions } from "@/components/ui/batch-actions";
 import { AddPlanTask } from "@/components/AddPlanTask";
 import { PaidTrafficPlatforms } from "@/components/PaidTrafficPlatforms";
+import { CitationEvidence, ComparisonBriefs, ConversionEvidence } from "@/components/TaskEvidence";
 import { auditInProgress, completionEvidence, PlanItemResults, useTaskRecheck } from "@/components/PlanItemResults";
 import { useBrandAccess } from "@/hooks/useBrandAccess";
-import { creditAmount, remaining, useAccountUsage } from "@/hooks/useAccountUsage";
+import { creditAmount, useAccountUsage } from "@/hooks/useAccountUsage";
 import { hostedDashboard } from "@/lib/workspace";
-import { Children, Fragment, useId, useState, type ReactNode } from "react";
+import { PlanTools, TaskTools } from "@/components/marketing/PlanTools";
+import { Children, useId, useState, type ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import type { Components } from "react-markdown";
 import { MarkdownText } from "@/components/MarkdownText";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { BrandLink as Link } from "@/components/BrandLink";
-import { CircleAlert, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Ellipsis, ExternalLink, History, Maximize2, Minus, RefreshCw, StickyNote, Target, Trash2, Undo2 } from "lucide-react";
-import { api, type ContentDraft, type Job, type Writer } from "@/lib/api";
+import { CircleAlert, Check, ChevronLeft, Clock, Ellipsis, ExternalLink, History, Maximize2, Minus, RefreshCw, StickyNote, Target, Trash2, Undo2 } from "lucide-react";
+import { api, type Job } from "@/lib/api";
 import { useBrandId, useBrandPath } from "@/hooks/useBrand";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Badge, StatusBadge } from "@/components/ui/badge";
+import { Badge } from "@/components/ui/badge";
 import { Select, Textarea } from "@/components/ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { HeaderFilter, useColumnFilters } from "@/components/ui/header-filter";
 import { useNumericSort } from "@/components/ui/numeric-sort";
 import { SearchBox } from "@/components/ui/search-box";
 import { useAppStore } from "@/store/app";
-import { PenLine, Sparkles as SparkIcon } from "lucide-react";
+import { ContentPanel, type DraftSeed } from "@/components/marketing/Drafts";
 import { EmptyState, ErrorBox, InfoHint, Loading, PageHeader } from "@/components/ui/misc";
 import { cn, fmtPct } from "@/lib/utils";
 import { fmtDateTime } from "@/lib/time";
@@ -282,6 +283,9 @@ export function PlanPage() {
   const [frequency, setFrequency] = useState("");
   const [category, setCategory] = useState("");
   const [mode, setMode] = useState("");
+  const [goal, setGoal] = useState("");
+  const [effort, setEffort] = useState("");
+  const [evidenceFilter, setEvidenceFilter] = useState("");
   const [mineOnly, setMineOnly] = useState(false);
   const [q, setQ] = useState("");
   const sort = useNumericSort<PlanItem>({
@@ -326,7 +330,11 @@ export function PlanPage() {
   const isOpen = (i: PlanItem) => i.section === "routine" ? i.status !== "skipped" : (i.status === "todo" || i.status === "in_progress");
   const isDone = (i: PlanItem) => i.section === "routine" ? (i.completions?.length ?? 0) > 0 : i.status === "done";
   const categories = Array.from(new Set(all.map(categoryKey).filter(Boolean))).sort();
+  const goals = Array.from(new Map(all.flatMap(i => (i.affects ?? []).map(a => [a.key, a.label] as const))));
   const passes = (i: PlanItem) => {
+    if (goal && !i.affects?.some(a => a.key === goal)) return false;
+    if (effort && !(i.effort > 0 && i.effort <= Number(effort))) return false;
+    if (evidenceFilter && Boolean(i.evidence?.some(e => e?.record_ids?.length)) !== (evidenceFilter === "linked")) return false;
     if (mode && resultMode(i) !== mode) return false;
     const cadence = frequencyKey(i);
     if (frequency && (frequency === "recurring" ? cadence === "once" : cadence !== frequency)) return false;
@@ -356,6 +364,7 @@ export function PlanPage() {
         title="Your growth plan"
         info="Work through recommended tasks or add your own. Open a task to see its evidence, completion and measured results."
         actions={<>
+          <PlanTools key={"tools-" + pid} pid={pid} />
           <Link to="/plan/activity" className={buttonVariants({ size: "sm", variant: "outline" })}>
             <History aria-hidden="true" className="h-4 w-4" /> Activity
           </Link>
@@ -393,8 +402,23 @@ export function PlanPage() {
         <Table containerClassName="rounded-md border">
           <THead><TR><TH className="w-10"><SelectAllRows /></TH>
             {sort.header("code", "Code", extraFilters.control("code", "Code"))}
-            <TH>Task <HeaderFilter column="Task" active={!!q} onClear={() => setQ("")}>
-              <SearchBox placeholder="Search tasks or code…" value={q} onSearch={setQ} />
+            <TH>Task <HeaderFilter column="Task" active={!!q || !!goal || !!effort || !!evidenceFilter}
+              onClear={() => { setQ(""); setGoal(""); setEffort(""); setEvidenceFilter(""); }}>
+              <div className="space-y-2">
+                <SearchBox placeholder="Search tasks or code…" value={q} onSearch={setQ} />
+                {goals.length > 0 && <Select aria-label="Goal" value={goal} onChange={e => setGoal(e.target.value)}>
+                  <option value="">All goals</option>
+                  {goals.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </Select>}
+                <Select aria-label="Effort" value={effort} onChange={e => setEffort(e.target.value)}>
+                  <option value="">Any effort</option><option value="1">Quick changes</option>
+                  <option value="2">Up to moderate effort</option><option value="3">Up to substantial effort</option>
+                </Select>
+                <Select aria-label="Evidence" value={evidenceFilter} onChange={e => setEvidenceFilter(e.target.value)}>
+                  <option value="">Any evidence</option><option value="linked">With linked evidence</option>
+                  <option value="unlinked">Without linked evidence</option>
+                </Select>
+              </div>
             </HeaderFilter></TH>
             <TH>Frequency <HeaderFilter column="Frequency" active={!!frequency} onClear={() => setFrequency("")}>
               <Select aria-label="Frequency" value={frequency} onChange={e => setFrequency(e.target.value)}>
@@ -598,7 +622,8 @@ function ItemWorking({ item, pid, members, schedules, onDeleted }: ItemDetailPro
     mutationFn: (text: string) => api.put<PlanItem>(`/brands/${pid}/plan/items/${item.id}/manual-result`, { note: text }),
     onSuccess: saved,
   });
-  const writable = ["content", "video", "community", "backlinks", "ai_visibility", "brand"].includes(item.category);
+  const [draftSeed, setDraftSeed] = useState<DraftSeed>();
+  const writable = ["content", "video", "community", "backlinks", "ai_visibility", "brand"].includes(item.category) || [207, 615, 705, 804].includes(item.code ?? 0);
   const done = item.status === "done";
   const sugg = item.suggestions || {};
   const journey = item.key === "business:closed_loop";
@@ -618,12 +643,9 @@ function ItemWorking({ item, pid, members, schedules, onDeleted }: ItemDetailPro
       )}
       {!journey && <TaskDetails item={item} />}
       {item.key === "strategy:paid_traffic" && <PaidTrafficPlatforms />}
-      {item.source === "business:listings" && <details className="min-w-0">
-        <summary className="cursor-pointer font-medium">Where to submit</summary>
-        <DestinationsPanel pid={pid} />
-      </details>}
-      {!journey && <Suggestions s={sugg} />}
-      {writable && <ContentPanel pid={pid} item={item} />}
+      <TaskTools pid={pid} item={item} />
+      {!journey && <Suggestions s={sugg} prepare={writable && canEdit ? setDraftSeed : undefined} />}
+      {writable && <ContentPanel pid={pid} item={item} seed={draftSeed} />}
       <div className="space-y-2 border-t pt-4">
         <div role="group" aria-label="Task actions" className="task-actions flex items-center gap-1.5">
           <Select aria-label="Assigned to" disabled={!canEdit || assign.isPending} className="h-8 min-w-0 max-w-44 flex-1 truncate text-xs"
@@ -672,96 +694,6 @@ function ItemWorking({ item, pid, members, schedules, onDeleted }: ItemDetailPro
         </div>}
         <ErrorBox error={assign.error || complete.error || status.error || uncomplete.error || remove.error} />
       </div>
-    </div>
-  );
-}
-
-interface Destination { slug: string; name: string; type: string; website_url: string | null; submission_url: string | null; logo_url: string | null; description: string | null; audience: string | null; pricing: string | null; pricing_note: string | null; link_type: string | null; domain_rating: number | null; monthly_traffic: number | null; categories: string[]; subreddit: any }
-interface Listings { available: boolean; total: number; filtered?: boolean; matched_tags?: string[]; destinations: Destination[]; reddit: { count: number; subreddits: Destination[] }; audiences: string[] }
-
-/** Recommended places to submit/claim a listing, synced from the awesome-submitlist dataset and matched to the
- *  brand by audience. Subreddits are collapsed into one expandable group. */
-function DestinationsPanel({ pid }: { pid: string }) {
-  const [audience, setAudience] = useState("");
-  const [q, setQ] = useState("");
-  const filters = useColumnFilters<Destination>();
-  const sort = useNumericSort<Destination>({ rating: d => d.domain_rating });
-  const [showReddit, setShowReddit] = useState(false);
-  const params = new URLSearchParams();
-  if (audience) params.set("audience", audience);
-  if (q.trim()) params.set("q", q.trim());
-  const { data, isLoading, isPlaceholderData } = useQuery({ queryKey: ["plan-listings", pid, audience, q], placeholderData: previous => previous, queryFn: () => api.get<Listings>(`/brands/${pid}/plan/listings?${params}`) });
-  const fields = {
-    place: (d: Destination) => [d.name, d.description],
-    type: (d: Destination) => d.type, rating: (d: Destination) => d.domain_rating ?? "—", pricing: (d: Destination) => d.pricing ?? "—",
-  };
-  const places = sort.apply(filters.apply(isPlaceholderData ? [] : data?.destinations, fields));
-  const subreddits = sort.apply(filters.apply(isPlaceholderData ? [] : data?.reddit.subreddits, fields));
-  const destinations = [...places, ...subreddits];
-  const link = (d: Destination) => d.submission_url || d.website_url || undefined;
-  return (
-    <div className="mt-3">
-      {isLoading ? <Loading /> : !data?.available ? (
-        <p className="text-xs text-muted-foreground">The submission list is waiting for its first sync.</p>
-      ) : (
-        <RowSelection rows={destinations} rowKey={d => d.slug}>
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <SearchBox placeholder="Search places…" value={q} onSearch={setQ} />
-          <CsvExportButton filename="submission-destinations.csv" rows={destinations} columns={[
-            { key: "name", label: "Place", value: d => d.name }, { key: "type", label: "Type", value: d => d.type },
-            { key: "audience", label: "Audience", value: d => d.audience }, { key: "rating", label: "DR", value: d => d.domain_rating },
-            { key: "pricing", label: "Pricing", value: d => d.pricing }, { key: "url", label: "URL", value: link },
-          ]} />
-        </div>
-        <Table containerClassName="rounded-md border bg-white dark:bg-slate-900">
-          <THead><TR><TH className="w-10"><SelectAllRows /></TH>
-            <TH>Place {filters.control("place", "Place")}</TH>
-            <TH>Type {filters.control("type", "Type")}</TH>
-            <TH>Audience <HeaderFilter column="Audience" active={!!audience} onClear={() => setAudience("")}>
-              <Select aria-label="Audience" value={audience} onChange={e => setAudience(e.target.value)}>
-                <option value="">All</option>
-                {data.audiences.map(a => <option key={a} value={a}>{a}</option>)}
-              </Select>
-            </HeaderFilter></TH>
-            {sort.header("rating", "DR", filters.control("rating", "DR"), "text-right")}
-            <TH>Pricing {filters.control("pricing", "Pricing")}</TH><TH /></TR></THead>
-          <TBody>
-            {!destinations.length && !isPlaceholderData && <TR><TD colSpan={7} className="text-center text-muted-foreground">No matching places.</TD></TR>}
-            {places.map((d) => (
-              <TR key={d.slug}><TD><SelectRow row={d} label={d.name} /></TD>
-                <TD><div className="font-medium">{d.name}</div>{d.description && <div className="max-w-md truncate text-xs text-muted-foreground" data-tooltip={d.description}>{d.description}</div>}</TD>
-                <TD className="whitespace-nowrap text-xs text-muted-foreground">{d.type}</TD>
-                <TD className="max-w-xs text-xs text-muted-foreground"><span className="line-clamp-2" data-tooltip={d.audience ?? ""}>{d.audience ?? "—"}</span></TD>
-                <TD className="text-right tabular-nums text-xs">{d.domain_rating ?? "—"}</TD>
-                <TD className="whitespace-nowrap text-xs text-muted-foreground">{d.pricing ?? "—"}</TD>
-                <TD className="text-right">{link(d) && <a className="inline-flex items-center gap-1 text-xs text-primary hover:underline" href={link(d)} target="_blank" rel="noreferrer">Submit <ExternalLink className="h-3 w-3" /></a>}</TD>
-              </TR>
-            ))}
-            {subreddits.length > 0 && (
-              <Fragment>
-                <TR className="cursor-pointer" onClick={() => setShowReddit((v) => !v)}>
-                  <TD colSpan={7}>
-                    <div className="flex items-center gap-1.5 font-medium">
-                      {showReddit ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
-                      Reddit communities <span className="text-muted-foreground">({filters.active ? subreddits.length : data.reddit.count})</span>
-                    </div>
-                  </TD>
-                </TR>
-                {showReddit && subreddits.map((d) => (
-                  <TR key={d.slug} className="bg-slate-50/60 dark:bg-slate-800/40"><TD><SelectRow row={d} label={d.name} /></TD>
-                    <TD className="pl-9"><div className="font-medium">{d.name}</div>{d.description && <div className="max-w-md truncate text-xs text-muted-foreground" data-tooltip={d.description}>{d.description}</div>}</TD>
-                    <TD className="text-xs text-muted-foreground">subreddit</TD>
-                    <TD className="max-w-xs text-xs text-muted-foreground"><span className="line-clamp-2" data-tooltip={d.audience ?? ""}>{d.audience ?? "—"}</span></TD>
-                    <TD className="text-right tabular-nums text-xs">{d.domain_rating ?? "—"}</TD>
-                    <TD className="text-xs text-muted-foreground">—</TD>
-                    <TD className="text-right">{link(d) && <a className="inline-flex items-center gap-1 text-xs text-primary hover:underline" href={link(d)} target="_blank" rel="noreferrer">Open <ExternalLink className="h-3 w-3" /></a>}</TD>
-                  </TR>
-                ))}
-              </Fragment>
-            )}
-          </TBody>
-        </Table></RowSelection>
-      )}
     </div>
   );
 }
@@ -835,112 +767,6 @@ function TaskDetails({ item }: { item: PlanItem }) {
       </details>
     )}
   </>;
-}
-
-function ContentPanel({ pid, item }: { pid: string; item: PlanItem }) {
-  const { canEdit } = useBrandAccess();
-  const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const { data: usage } = useAccountUsage(open && hostedDashboard);
-  const draftCost = usage?.credit_rates?.content;
-  const insufficient = usage && draftCost != null && remaining(usage, "credits") < draftCost;
-  const topics: string[] = (item.suggestions?.topics ?? []).map((t: any) => t.topic)
-    .concat((item.suggestions?.prompts ?? []).map((p: any) => (typeof p === "string" ? p : p.prompt)))
-    .filter(Boolean);
-  const [form, setForm] = useState({ kind: item.category === "video" ? "video_script" : "article", channel: item.category === "video" ? "youtube_short" : "blog", topic: topics[0] ?? item.title, notes: "", provider_key: "" });
-  const { data: writers } = useQuery({ queryKey: ["writers", pid], queryFn: () => api.get<{ writers: Writer[]; kinds: string[]; channels: string[] }>(`/brands/${pid}/content/writers`), enabled: open });
-  const { data: drafts } = useQuery({ queryKey: ["drafts", pid, item.id], queryFn: () => api.get<ContentDraft[]>(`/brands/${pid}/content?plan_item_id=${item.id}`), refetchInterval: (q) => (q.state.data?.length ? false : 5000) });
-  const generate = useMutation({
-    mutationFn: () => api.post<Job>(`/brands/${pid}/content/generate`, { ...form, plan_item_id: item.id, provider_key: form.provider_key || null }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["jobs"] }); setTimeout(() => qc.invalidateQueries({ queryKey: ["drafts", pid, item.id] }), 8000); },
-  });
-  return (
-    <RowSelection rows={drafts ?? []} rowKey={r => r.id}><div className="min-w-0">
-      <div className="flex items-center justify-between">
-        <div className="text-sm font-medium">AI drafts</div>
-        {canEdit && <Button size="sm" variant="ghost" onClick={() => setOpen(!open)}><PenLine className="h-3 w-3" /> {open ? "Hide" : "Draft something"}</Button>}
-      </div>
-      {open && (
-        <div className="mt-2 space-y-2">
-          <div className="grid md:grid-cols-3 gap-2">
-            <Select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value, channel: e.target.value === "video_script" ? "youtube_short" : e.target.value === "social_post" ? "linkedin" : "blog" })}>
-              <option value="article">Article</option><option value="social_post">Social post</option><option value="video_script">Video script</option>
-            </Select>
-            <Select value={form.channel} onChange={(e) => setForm({ ...form, channel: e.target.value })}>
-              {(writers?.channels ?? ["blog"]).map((c) => <option key={c} value={c}>{c.replace(/_/g, " ")}</option>)}
-            </Select>
-            <Select value={form.provider_key} onChange={(e) => setForm({ ...form, provider_key: e.target.value })}>
-              <option value="">best available writer</option>
-              {(writers?.writers ?? []).map((w) => <option key={w.provider_key} value={w.provider_key}>{w.display_name}{w.local ? " (local, open source)" : ""}{w.model ? ` · ${w.model}` : ""}</option>)}
-            </Select>
-          </div>
-          {topics.length > 0 && (
-            <Select value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })}>
-              {topics.map((t) => <option key={t} value={t}>{t}</option>)}
-            </Select>
-          )}
-          <Textarea readOnly={!canEdit} rows={2} placeholder="Anything specific to include? (optional)" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
-          {writers && writers.writers.length === 0 && <p className="text-xs text-amber-700 dark:text-amber-300">No AI provider configured. Ask your administrator to configure a writing model.</p>}
-          <Button size="sm" onClick={() => generate.mutate()} disabled={generate.isPending || !form.topic || insufficient}><SparkIcon className="h-3 w-3" /> {generate.isPending ? "Writing…" : "Generate draft"}
-            {draftCost != null && <> · {creditAmount(draftCost)}</>}
-          </Button>
-          {insufficient && <p role="status" className="text-xs text-destructive">You don’t have enough credits for this draft.</p>}
-          {generate.isSuccess && <span className="ml-2 text-xs text-muted-foreground">Writing…</span>}
-          <ErrorBox error={generate.error} />
-        </div>
-      )}
-      {canEdit && !!drafts?.length && <><label className="inline-flex items-center gap-2 text-xs"><SelectAllRows />Select all</label> <BatchActions rows={drafts} actions={[
-        { label: "Delete", confirm: true, run: async d => { await api.delete(`/brands/${pid}/content/${d.id}`); await qc.invalidateQueries({ queryKey: ["drafts", pid, item.id] }); } },
-        { label: "Mark published", allowed: d => d.status !== "published", run: async d => { await api.patch(`/brands/${pid}/content/${d.id}`, { status: "published" }); await qc.invalidateQueries({ queryKey: ["drafts", pid, item.id] }); } },
-      ]} /></>}
-      {(drafts ?? []).length > 0 && <div className="mt-3 divide-y">{drafts!.map((d) => <DraftCard key={d.id} pid={pid} draft={d} itemId={item.id} />)}</div>}
-    </div></RowSelection>
-  );
-}
-
-function DraftCard({ pid, draft, itemId }: { pid: string; draft: ContentDraft; itemId: string }) {
-  const { canEdit } = useBrandAccess();
-  const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const [body, setBody] = useState(draft.body);
-  const refresh = () => qc.invalidateQueries({ queryKey: ["drafts", pid, itemId] });
-  const save = useMutation({ mutationFn: (b: Record<string, unknown>) => api.patch<ContentDraft>(`/brands/${pid}/content/${draft.id}`, b), onSuccess: refresh });
-  const del = useMutation({ mutationFn: () => api.delete(`/brands/${pid}/content/${draft.id}`), onSuccess: refresh });
-  const copy = (text: string) => navigator.clipboard?.writeText(text);
-  const a = draft.assets || {};
-  return (
-    <div className="py-1">
-      <div className="flex flex-wrap items-center gap-2"><SelectRow row={draft} label={draft.title || draft.topic} />
-        <Badge variant="muted">{draft.kind.replace("_", " ")}</Badge>
-        <Badge variant="outline">{draft.channel.replace("_", " ")}</Badge>
-        <button className="font-medium text-sm text-left hover:underline flex-1 min-w-0 truncate" onClick={() => setOpen(!open)}>{draft.title || draft.topic}</button>
-        <span className="text-xs text-muted-foreground">{draft.model}</span>
-        <StatusBadge status={draft.status} />
-      </div>
-      {open && (
-        <div className="mt-2 space-y-2 text-xs">
-          {draft.evidence?.length > 0 && <p className="text-muted-foreground">Why this topic: {draft.evidence.map((e) => e.summary).join(" · ")}</p>}
-          <Textarea readOnly={!canEdit} rows={10} className="font-mono text-xs" value={body} onChange={(e) => setBody(e.target.value)} />
-          <div className="flex flex-wrap gap-1">
-            <Button size="sm" variant="outline" onClick={() => copy(body)}>Copy text</Button>
-            {canEdit && <Button size="sm" variant="outline" onClick={() => save.mutate({ body })} disabled={body === draft.body}>Save</Button>}
-            {a.srt && <Button size="sm" variant="outline" onClick={() => copy(a.srt)}>Copy captions (SRT)</Button>}
-            {canEdit && draft.status !== "published" && <Button size="sm" variant="ghost" onClick={() => save.mutate({ status: "published" })}>Mark published</Button>}
-            {canEdit && <Button size="sm" variant="ghost" onClick={() => del.mutate()}>Delete</Button>}
-          </div>
-          {a.meta_description && <p><b>Meta description:</b> {a.meta_description}</p>}
-          {a.key_takeaway && <p><b>Key takeaway:</b> {a.key_takeaway}</p>}
-          {Array.isArray(a.posts) && a.posts.length > 1 && <div><b>Variants:</b>{a.posts.map((p: any, i: number) => <div key={i} className="mt-1 rounded bg-slate-50 dark:bg-slate-800/60 p-2"><div className="text-muted-foreground">{p.channel}</div>{p.text}</div>)}</div>}
-          {Array.isArray(a.beats) && <div><b>Shot-by-shot:</b><ul className="list-disc pl-4">{a.beats.map((b: any, i: number) => <li key={i}><span className="text-muted-foreground">{b.t}</span> — say: {b.say} · show: {b.show}</li>)}</ul></div>}
-          {Array.isArray(a.shot_list) && <p><b>Shots:</b> {a.shot_list.join(" · ")}</p>}
-          {Array.isArray(a.hashtags) && <p><b>Hashtags:</b> {a.hashtags.join(" ")}</p>}
-          {a.render_hint && <p className="text-muted-foreground">{a.render_hint}</p>}
-          {a.warning && <p className="text-amber-700 dark:text-amber-300">{a.warning}</p>}
-          <ErrorBox error={save.error || del.error} />
-        </div>
-      )}
-    </div>
-  );
 }
 
 /** A link that never widens its container: one line, ellipsis, full URL on hover. */
@@ -1036,7 +862,7 @@ function JourneyReview({ item, pid, canEdit }: {
 
 interface SearchSuggestion { query: string; page?: string; impressions?: number; position?: number; title_placeholder?: string }
 
-function Suggestions({ s }: { s: Record<string, any> }) {
+function Suggestions({ s, prepare }: { s: Record<string, any>; prepare?: (seed: DraftSeed) => void }) {
   const filters = useColumnFilters<SearchSuggestion>();
   const sort = useNumericSort<SearchSuggestion>({ impressions: q => q.impressions, position: q => q.position });
   const blocks: JSX.Element[] = [];
@@ -1076,7 +902,10 @@ function Suggestions({ s }: { s: Record<string, any> }) {
       <tbody>{!queries.length && <tr><td colSpan={6} className="py-2 text-center text-muted-foreground">No matching searches.</td></tr>}
         {queries.map((q, i) => <tr key={i} className="border-t"><td><SelectRow row={q} label={q.query} /></td><td className="py-1 pr-2">{q.query}</td><td className="max-w-[14rem] truncate"><a className="text-primary hover:underline" href={q.page} target="_blank" rel="noreferrer">{q.page?.replace(/^https?:\/\/[^/]+/, "")}</a></td><td className="text-right tabular-nums">{q.impressions}</td><td className="text-right tabular-nums">{q.position}</td><td className="pl-3 text-muted-foreground">{q.title_placeholder ?? "—"}</td></tr>)}</tbody></table></div></RowSelection>, "queries"));
   }
-  if (Array.isArray(s.prompts) && s.prompts.length && typeof s.prompts[0] !== "string") {
+  if (s.pages_to_write?.length) blocks.push(<ComparisonBriefs prepare={prepare} pages={s.pages_to_write} key="comparisons" />);
+  if (s.prompts?.[0]?.cited_instead) {
+    blocks.push(<CitationEvidence prepare={prepare} prompts={s.prompts} key="citations" />);
+  } else if (Array.isArray(s.prompts) && s.prompts.length && typeof s.prompts[0] !== "string") {
     blocks.push(panel(`Missed AI mentions (${s.prompts.length})`, <div className="space-y-3">{s.prompts.map((p: any, i: number) => (
       <div key={i} className="space-y-1">
         <div className="font-medium">{p.prompt}</div>
@@ -1084,7 +913,16 @@ function Suggestions({ s }: { s: Record<string, any> }) {
         {p.outline && <ul className="mt-1 list-disc pl-4 text-xs text-muted-foreground">{p.outline.map((o: string, n: number) => <li key={n}>{o}</li>)}</ul>}
       </div>))}</div>, "prompts"));
   }
-  if (Array.isArray(s.pages) && s.pages.length) {
+  if (Array.isArray(s.competitors) && s.competitors[0]?.gain != null) {
+    blocks.push(<section className="space-y-1" key="competitor-rates">
+      <h3 className="font-medium">Competitor mention rates</h3>
+      <p className="text-muted-foreground text-xs">Consecutive four-week periods · {s.samples?.previous} and {s.samples?.now} samples. Models and prompts may differ.</p>
+      {s.competitors.map((c: { competitor: string; now: number; before: number }) => <p key={c.competitor}>{c.competitor} · {fmtPct(c.before)} → {fmtPct(c.now)}</p>)}
+    </section>);
+  }
+  if (s.pages?.length && s.site_median_conversion_rate != null) {
+    blocks.push(<ConversionEvidence pages={s.pages} median={s.site_median_conversion_rate} key="conversion" />);
+  } else if (Array.isArray(s.pages) && s.pages.length) {
     blocks.push(panel(`Pages to change (${s.count ?? s.pages.length})`, <ul className="space-y-1 text-xs max-h-64 overflow-auto">{s.pages.map((p: any, i: number) => (
       <li key={i} className="flex gap-2 min-w-0"><PathLink url={String(p.url ?? p.page ?? "")} />
         <span className="text-muted-foreground truncate min-w-0">{p.detail ?? (p.score != null ? `score ${p.score}` : "")}{p.drop_pct ? ` — down ${p.drop_pct}% (${p.clicks_before} → ${p.clicks_now} clicks)` : ""}{p.audits ? ` — ${p.audits.join(", ")}` : ""}</span></li>))}</ul>, "pages"));

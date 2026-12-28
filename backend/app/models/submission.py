@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Float, Integer, String, Text, func
+from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.models.base import Base, UUIDPrimaryKeyMixin
+from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 
 class SubmissionTarget(UUIDPrimaryKeyMixin, Base):
@@ -37,3 +37,29 @@ class SubmissionTarget(UUIDPrimaryKeyMixin, Base):
     subreddit: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     embedding: Mapped[list[float] | None] = mapped_column(ARRAY(Float))
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    catalog: Mapped[str] = mapped_column(String(32), server_default="awesome-submitlist", nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, server_default="true", nullable=False)
+    route: Mapped[str | None] = mapped_column(String(24))
+
+
+class Placement(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Brand-owned decisions survive retirement of a catalog entry or regeneration of a task."""
+    __tablename__ = "brand_placements"
+    __table_args__ = (UniqueConstraint("brand_id", "key", name="uq_brand_placement_key"),)
+
+    brand_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("brands.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(300))
+    kind: Mapped[str] = mapped_column(String(16))
+    name: Mapped[str] = mapped_column(String(300))
+    site_url: Mapped[str] = mapped_column(String(2000))
+    status: Mapped[str] = mapped_column(String(24))
+    claimed: Mapped[bool] = mapped_column(Boolean, default=False)
+    monitor: Mapped[bool] = mapped_column(Boolean, default=False)
+    public_url: Mapped[str | None] = mapped_column(String(2000))
+    submitted_on: Mapped[date | None] = mapped_column(Date)
+    published_on: Mapped[date | None] = mapped_column(Date)
+    cost: Mapped[str] = mapped_column(String(80), default="")
+    requirements: Mapped[str] = mapped_column(Text, default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    evidence: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)

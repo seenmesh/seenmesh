@@ -5,6 +5,7 @@ import uuid
 from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from sqlalchemy import select
 
@@ -167,6 +168,8 @@ def _collect_signals(ctx: TaskContext, domain: Domain, run_id: uuid.UUID, links:
         sig = fetch_signals(p.url, renderer if budget > 0 else None, links=anchors)
         if sig.get("checked") and sig.get("fetched_url") == p.url and not sig.get("unrendered"):
             links[p.url] = anchors
+            # Keep a bounded same-site path sample for internal link suggestions. Drop queries and fragments.
+            sig["link_paths"] = sorted({urlsplit(url).path.rstrip("/") for url in anchors if len(url) <= 500})[:500]
         if sig.get("rendered") or "render_error" in sig:
             budget -= 1
         if sig.get("rendered"):

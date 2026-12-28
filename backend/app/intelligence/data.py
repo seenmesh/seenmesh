@@ -190,6 +190,7 @@ def visibility_by_prompt(db: Session, brand_id: uuid.UUID, run_id: uuid.UUID) ->
         comp_counts: dict[str, int] = {}
         comp_positions: dict[str, list[int]] = {}
         cited: dict[str, int] = {}
+        examples: dict[str, str] = {}
         for o in items:
             for m in by_obs.get(o.id, []):
                 if m.entity_type == "competitor":
@@ -199,6 +200,8 @@ def visibility_by_prompt(db: Session, brand_id: uuid.UUID, run_id: uuid.UUID) ->
             for c in o.citations or []:
                 if c.get("domain"):
                     cited[c["domain"]] = cited.get(c["domain"], 0) + 1
+                    if str(c.get("url") or "").startswith(("https://", "http://")):
+                        examples.setdefault(c["domain"], c["url"][:2000])
         out.append({
             "prompt_id": str(pid), "prompt": p.text if p else "", "intent": p.intent if p else None, "topic": p.topic if p else None,
             "provider": provider, "samples": n, "grounded_samples": sum(1 for o in items if o.grounded),
@@ -210,6 +213,7 @@ def visibility_by_prompt(db: Session, brand_id: uuid.UUID, run_id: uuid.UUID) ->
             "competitors": {k: {"rate": round(v / n, 3), "avg_position": round(sum(comp_positions.get(k, [0])) / max(1, len(comp_positions.get(k, []))), 2) if comp_positions.get(k) else None}
                             for k, v in comp_counts.items()},
             "top_cited_domains": sorted(cited.items(), key=lambda kv: -kv[1])[:8],
+            "citation_examples": {k: examples[k] for k in sorted(cited, key=cited.get, reverse=True)[:8] if k in examples},
             "observation_ids": [str(o.id) for o in items],
             "models": sorted({o.model for o in items}),
         })

@@ -10,7 +10,7 @@ from typing import Any, ClassVar
 
 import httpx
 
-from app.adapters.base import Capabilities, CollectResult, ConfigField, CredentialField, HealthResult, ProviderAdapter, ProviderError, UsageEstimate
+from app.adapters.base import Capabilities, CollectResult, ConfigField, CredentialField, HealthResult, ProviderAdapter, UsageEstimate
 from app.adapters.google_auth import google_access_token, google_api_error
 
 SCOPE = "https://www.googleapis.com/auth/analytics.readonly"
@@ -42,6 +42,26 @@ class GoogleAnalytics4Adapter(ProviderAdapter):
 
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {google_access_token(self.credentials, self.config, SCOPE)}"}
+
+    def realtime_event(self, property_id: str, event: str) -> dict:
+        """Read the selected event only. Realtime data is aggregate and cannot identify an individual test."""
+        prop = property_id.strip().removeprefix("properties/")
+        if not prop.isdigit():
+            raise ValueError("Invalid property ID")
+        body = {"minuteRanges": [{"startMinutesAgo": 29, "endMinutesAgo": 0}],
+                "dimensions": [{"name": "eventName"}], "metrics": [{"name": "eventCount"}, {"name": "keyEvents"}],
+                "dimensionFilter": {"filter": {"fieldName": "eventName", "stringFilter": {
+                    "matchType": "EXACT", "value": event, "caseSensitive": True}}}, "limit": 1}
+        res = httpx.post(f"{DATA_API}/properties/{prop}:runRealtimeReport", headers=self._headers(),
+                         json=body, timeout=15)
+        if res.status_code != 200:
+            raise google_api_error(res, "GA4 realtime report")
+        data = res.json()
+        row = next(iter(data.get("rows", [])), None)
+        counts = row["metricValues"] if row else []
+        return {"event": event, "events": int(counts[0]["value"]) if counts else None,
+                "key_events": float(counts[1]["value"]) if counts else None,
+                "thresholded": bool(data.get("metadata", {}).get("subjectToThresholding"))}
 
     def list_properties(self) -> list[dict[str, Any]]:
         """Properties visible to the credentials (Admin API account summaries)."""

@@ -16,8 +16,8 @@ from app.core.db import get_db
 from app.intelligence.developer_brief import build_brief, is_developer_item
 from app.intelligence import data as D
 from app.intelligence.plan_catalog import CODE_ALIASES, plan_code, plan_code_expression, task_template
-from app.intelligence.playbook import (JOURNEY_CHECKS, JOURNEY_KEY, JOURNEY_LABELS, JOURNEY_SUMMARY, JOURNEY_TITLE,
-                                       complete_actions_for_item, mark_complete, plan_summary, recheck_item, undo_complete)
+from app.intelligence.playbook import (JOURNEY_CHECKS, JOURNEY_KEY, JOURNEY_LABELS, JOURNEY_SUMMARY, JOURNEY_TITLE, LISTING_TARGETS,
+                                       mark_complete, plan_summary, recheck_item, undo_complete)
 from app.intelligence.scorecard import INDEX_LABELS, INDEX_LEVERS
 from app.models.growth import plan_status_to_action
 from app.models import ActionRecord, CollectionJob, CrawlRun, PlanActivity, PlanItem, Brand, BrandMember, Schedule, User
@@ -28,7 +28,7 @@ from app.services.manual_tasks import add_manual_task
 from app.services.outcomes import measure_action
 from app.services.archived_outcomes import archive_plan_outcomes
 from app.services.plan_activity import record_activity, record_status_change
-from app.services.plan_tracking import (auto_measurable, implementation_date, linked_actions_for_item, plan_targets,
+from app.services.plan_tracking import (auto_measurable, complete_actions_for_item, implementation_date, linked_actions_for_item, plan_targets,
                                         refresh_action_targets, sync_reopened_action_status)
 from app.services.plan_verification import verification_source
 
@@ -198,6 +198,12 @@ def get_plan(brand: Brand = Depends(get_brand), assignee_id: uuid.UUID | None = 
             row = _out(item, people, tracked_metrics=tracked)
             if len(hosts) > 1 and item.key.startswith("fix:"):
                 row["website"] = hosts.get(item.key.split(":")[1])
+            if item.key == "business:listings" and domain:
+                # Existing tasks previously omitted sites inferred from any domain citation.
+                from app.services.placements import verified_listing_hosts
+                verified = verified_listing_hosts(db, brand, domain.hostname)
+                row["suggestions"] = {**row["suggestions"], "already_present": sorted(verified),
+                                      "listings": [site for site in LISTING_TARGETS if site["domain"] not in verified]}
             if item.key == JOURNEY_KEY and domain:
                 if audit:
                     row["suggestions"]["audit_job"] = {
@@ -370,11 +376,12 @@ def save_manual_result(item_id: uuid.UUID, body: ManualResultIn, brand: Brand = 
 
 @router.get("/listings")
 def plan_listings(brand: Brand = Depends(get_brand), audience: str | None = None, q: str | None = None,
-                  type: str | None = None, db: Session = Depends(get_db)):
+                  type: str | None = None, catalog: Literal["research", "awesome-submitlist", "marketingskills"] | None = None,
+                  limit: int = Query(40, ge=1, le=200), db: Session = Depends(get_db)):
     """Recommended places to submit/claim a listing, matched to the brand by audience. Subreddits are collapsed
     into a single expandable group. Powers the dedicated page for the "Claim your profile…" plan item."""
     from app.services.destinations import recommend_for_brand
-    return recommend_for_brand(db, brand, audience=audience, q=q, want_type=type)
+    return recommend_for_brand(db, brand, audience=audience, q=q, want_type=type, catalog=catalog, limit=limit)
 
 
 @router.get("/developer-brief")

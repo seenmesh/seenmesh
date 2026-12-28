@@ -7,6 +7,7 @@ from sqlalchemy import or_, select
 
 from app.models import ActionRecord, PlanItem
 from app.services.outcomes import measure_action
+from app.services.placements import scheduled_checks
 from app.services.plan_tracking import auto_measurable, complete_actions_for_item, refresh_action_targets
 from app.services.plan_verification import verify_plan_completions
 from app.tasks.context import TaskContext
@@ -58,4 +59,8 @@ def measure_outcomes(ctx: TaskContext) -> dict[str, Any]:
         if measure_action(db, a, trigger=getattr(job, "triggered_by", None) or "system", job_id=getattr(job, "id", None)):
             measured += 1
         db.commit()  # Also release locks when the comparison is still pending.
-    return {"tasks_verified": verified, "actions_enrolled": enrolled, "actions_checked": len(action_ids), "actions_measured": measured}
+    result = {"tasks_verified": verified, "actions_enrolled": enrolled,
+              "actions_checked": len(action_ids), "actions_measured": measured}
+    if getattr(getattr(ctx, "job", None), "triggered_by", None) == "schedule":
+        result["placements_checked"] = scheduled_checks(db, ctx.brand_id, ctx.job.id)
+    return result

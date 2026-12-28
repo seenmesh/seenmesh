@@ -1,0 +1,28 @@
+.plan-directory {
+  container: directory / inline-size;
+}
+
+.directory-compact {
+  display: none;
+}
+
+/* A task drawer can be considerably narrower than the viewport. */
+@container directory (max-width: 680px) {
+  .plan-directory-table :is(th, td):nth-child(n+3):nth-child(-n+6) {
+    display: none;
+  }
+
+  .plan-directory-table :is(th, td):nth-child(2) {
+    min-width: 0;
+    padding-inline: 0.25rem;
+    overflow-wrap: anywhere;
+  }
+
+  .plan-directory-table td:nth-child(7) {
+    width: 6rem;
+  }
+
+  .directory-compact {
+    display: block;
+  }
+}

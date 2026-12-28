@@ -14,18 +14,17 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from urllib.parse import urlsplit
 
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
 from app.intelligence import data as D
 from app.intelligence.plan_catalog import TASKS
-from app.intelligence.scoring import EFFORT_FACTOR, clamp, expected_ctr, priority_score
+from app.intelligence.scoring import clamp, expected_ctr, priority_score
 from app.models import (AIAnswerObservation, BrandMention, CollectionJob, PageSnapshot, PlanItem, Brand,
                         PromptDefinition, SearchObservation)
 from app.services.manual_tasks import lock_plan_writes, next_plan_seq
-from app.services.plan_tracking import complete_actions_for_item, linked_actions_for_item, sync_reopened_action_status
+from app.services.plan_tracking import linked_actions_for_item, sync_reopened_action_status
 from app.services.plan_activity import record_activity
 from app.services.plan_verification import (apply_site_check, direct_contact_page, duplicate_pages, keep_verification_urls,
                                             resolve_contact, site_check, usable_audit, verify_plan_completions)
@@ -653,7 +652,9 @@ def _opportunity_rules(db: Session, brand: Brand, domain) -> list[Draft]:
                               "Re-run AI visibility in four to six weeks"],
                              impact=clamp(40 + 8 * len(weak), 30, 80), effort=3, confidence=0.6,
                              suggestions={"prompts": [{"prompt_id": r["prompt_id"], "prompt": r["prompt"], "provider": r["provider"],
-                                                        "own_cited": r["own_domain_cited_rate"],
+                                                        "own_cited": r["own_domain_cited_rate"], "samples": r["samples"],
+                                                        "mentioned": r["brand_mention_rate"],
+                                                        "models": r["models"], "examples": r.get("citation_examples", {}),
                                                         "cited_instead": r["top_cited_domains"][:5]} for r in weak[:10]],
                                           "most_cited_domains": sorted(domains_cited.items(), key=lambda kv: -kv[1])[:10]},
                              evidence=[{"table": "ai_answer_observations",
@@ -709,17 +710,15 @@ def _opportunity_rules(db: Session, brand: Brand, domain) -> list[Draft]:
                                             "summary": f"{len(weak)} landing pages below 30% of the site median conversion rate"}],
                                  target_urls=[r["landing_page"] for r in weak[:20]], source="analytics:low_conversion"))
 
-    # Analytics is connected and has traffic, but records zero conversions -> no key event / goal is set. This blocks
-    # the whole Monetization index and any revenue measurement. Provider-agnostic on purpose.
+    # Traffic with zero recorded conversions warrants a check. It does not establish a tracking fault.
     rows28 = D.analytics_landing_pages(db, domain.id, 28)
     sessions28 = sum(r["sessions"] for r in rows28)
     conv28 = sum(r["conversions"] for r in rows28)
     if sessions28 >= 50 and conv28 == 0:
         out.append(Draft(f"fix:{domain.id}:no_conversion_event", "fix", "conversion",
                          "Define a conversion event so results can be measured in money",
-                         "Your analytics has traffic but records zero conversions, so nothing downstream can tell what "
-                         "actually produces customers — revenue and the Monetization score run on an assumption until a "
-                         "conversion is defined.",
+                         "Your analytics reported visits but no conversions. Check whether a key event is configured "
+                         "and whether a test conversion reaches analytics.",
                          ["Decide the one action that means 'a customer': sign-up, purchase, booking, lead form, call",
                           "Mark it as a conversion in your analytics: GA4 -> mark a key event; Umami/Plausible/Matomo -> "
                           "define a goal or custom event; or fire a server-side event on success",
@@ -792,22 +791,11 @@ LISTING_TARGETS = [
 ]
 
 
-def _known_listings(db: Session, brand: Brand, sig: dict[str, Any]) -> set[str]:
-    """Directory domains we can already see the brand on: linked from the site, cited by AI, or seen in mentions."""
-    found: set[str] = set()
-    for link in sig.get("social_links") or []:
-        host = (urlsplit(link).hostname or "").lower().removeprefix("www.")
-        found.add(host)
-    runs = D.latest_runs(db, brand.id, 1)
-    if runs:
-        for o in db.scalars(select(AIAnswerObservation).where(AIAnswerObservation.run_id == runs[0], AIAnswerObservation.error.is_(None))).all():
-            for c in o.citations or []:
-                if c.get("domain"):
-                    found.add(c["domain"].lower().removeprefix("www."))
-    for m in D.recent_mentions(db, brand.id, 180, 500):
-        if m.source_url:
-            found.add((urlsplit(m.source_url).hostname or "").lower().removeprefix("www."))
-    return {f for f in found if f}
+def _known_listings(db: Session, brand: Brand, domain) -> set[str]:
+    """Only a checked, brand-specific public profile is evidence of a listing."""
+    from app.services.placements import verified_listing_hosts
+    return verified_listing_hosts(db, brand, domain.hostname)
+
 
 def business_items(db: Session, brand: Brand) -> list[Draft]:
     """Trust and customer-journey basics. Detected where possible; a guided self-check where judgement is needed."""
@@ -917,7 +905,7 @@ def _business_findings(db: Session, brand: Brand, domain, run) -> list[Draft]:
                              impact=20, effort=1, suggestions={"page": (home.url if home else domain.base_url)}, source="business:favicon"))
 
         # --- Tier 2: be present where buyers compare and where AI looks for evidence
-        known = _known_listings(db, brand, sig)
+        known = _known_listings(db, brand, domain)
         todo = [t for t in LISTING_TARGETS if t["domain"] not in known]
         if todo:
             out.append(Draft("business:listings", "business", "business", f"Claim your profile on {len(todo)} site(s) where buyers compare options",

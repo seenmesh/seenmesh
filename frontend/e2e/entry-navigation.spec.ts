@@ -72,6 +72,18 @@ async function mockApp(page: Page, options: { empty?: boolean; viewer?: boolean;
       if (index < 0) return route.fulfill({ status: 404, json: { detail: "Brand not found" } });
       brands.push(...deletedBrands.splice(index, 1));
       return route.fulfill({ status: 204 });
+    } else if (path.endsWith("/marketing/profile")) {
+      data = { fields: {}, kit: {}, approved_at: null, suggestions: {}, has_logo: false };
+    } else if (path.endsWith("/marketing/placements")) {
+      data = { placements: [], opportunities: [], has_referrals: false };
+    } else if (path.endsWith("/marketing/research")) {
+      data = { groups: [], questions: [] };
+    } else if (path.endsWith("/marketing/results")) {
+      data = { days: 0, publications: [], ga4: false, event: "" };
+    } else if (path.endsWith("/marketing/launch")) {
+      data = null;
+    } else if (path.endsWith("/content/writers")) {
+      data = { writers: [] };
     } else if (path.endsWith("/rss")) {
       const brand = brands.find(p => path.includes(p.id))!;
       if (method === "PUT") feedsByBrand.set(brand.id, body);
@@ -3031,4 +3043,139 @@ test("task actions fit one row and keep optional notes collapsed until requested
   await expect(bar.getByRole("button", { name: "Edit result" })).toHaveAttribute("aria-expanded", "false");
   await bar.getByRole("button", { name: "Edit result" }).click();
   await expect(page.getByRole("textbox", { name: "Result note" })).toHaveValue("Sent the proposal");
+});
+
+async function mockGrowthPlan(page: Page, viewer = false) {
+  await mockApp(page, viewer ? { viewer: true } : {});
+  const base = { section: "fix", category: "content", cadence: "once", status: "todo", steps: [], summary: "Check the evidence.",
+    evidence: [], impact: 70, effort: 2, origin: "rule", assignee_id: null, target_keywords: [], target_urls: [], affects: [], history: [], completions: [] };
+  const fix = [
+    { ...base, id: "comparisons", title: "Create comparison pages", key: "fix:comparison_pages", code: 615,
+      suggestions: { pages_to_write: ["TestCo", "MockPro"].map(name => ({ title: "MockReal vs " + name, outline: ["Pricing", "Who each tool helps"], url_suggestion: "/compare/" + name.toLowerCase() })) } },
+    { ...base, id: "citations", title: "Review third-party AI citations", key: "fix:ai_third_party_citations", code: 705, category: "ai_visibility",
+      suggestions: { prompts: [{ prompt: "How can I practice interviews?", provider: "example", models: ["Writer"], samples: 5, mentioned: 0.8, own_cited: 0.2,
+        cited_instead: [["forum.test", 3]], examples: { "forum.test": "https://forum.test/topic" } }] } },
+    { ...base, id: "conversions", title: "Improve low-converting pages", key: "fix:low_conversion", code: 804, category: "conversion",
+      suggestions: { site_median_conversion_rate: 0.05, pages: [{ landing_page: "https://mockreal.com/plans", sessions: 500, conversions: 0, conversion_rate: 0 }] } },
+    { ...base, id: "directory", title: "Claim profiles", key: "business:listings", source: "business:listings", category: "business", code: 401,
+      suggestions: { listings: [{ name: "G2", domain: "g2.com", for: "B2B software" }] } },
+  ];
+  await page.route("**/api/brands/mockreal-id/plan", route => route.fulfill({ json: {
+    summary: { total: fix.length }, setup: [], business: [], strategy: [], fix, routine: [], manual: [], members: [],
+  } }));
+  await page.route("**/api/brands/mockreal-id/content/writers", route => route.fulfill({ json: { writers: [{ provider_key: "example", display_name: "Writer" }] } }));
+}
+
+test("plan evidence opens the selected comparison, distinguishes citations and shows zero conversions", async ({ page }) => {
+  await mockGrowthPlan(page);
+  await page.goto("/brand/mockreal/plan/comparisons");
+  await page.getByRole("button", { name: "Prepare comparison for MockReal vs MockPro" }).click();
+  await expect(page.getByLabel("Topic or goal")).toHaveValue("MockReal vs MockPro");
+  await expect(page.getByLabel("Draft type")).toHaveValue("article");
+  await page.goto("/brand/mockreal/plan/citations");
+  await expect(page.getByText(/Brand mentioned in 80.0%/)).toContainText("Site cited in 20.0%");
+  await expect(page.getByRole("link", { name: "forum.test" })).toHaveAttribute("href", "https://forum.test/topic");
+  await expect(page.getByText(/Missed AI mentions/)).toHaveCount(0);
+  await page.goto("/brand/mockreal/plan/conversions");
+  await expect(page.getByText(/Site median 5.00%/)).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "mockreal.com/plans" }).getByRole("cell")).toHaveText(["https://mockreal.com/plans", "500", "0", "0.00%"]);
+});
+
+test("plan tools approve suggestions without replacing entered facts and reuse a customer question", async ({ page }) => {
+  await mockGrowthPlan(page);
+  let approved: any;
+  await page.route("**/api/brands/mockreal-id/marketing/profile", async route => {
+    if (route.request().method() === "PUT") approved = route.request().postDataJSON();
+    await route.fulfill({ json: { fields: approved ?? {}, kit: {}, suggestions: { tagline: "Suggested headline", benefits: "Practice interviews" },
+      approved_at: approved ? "2026-12-01T12:00:00Z" : null } });
+  });
+  await page.route("**/api/brands/mockreal-id/marketing/research", route => route.fulfill({ json: {
+    groups: [], questions: [{ query: "How do I practice interviews?", impressions: 120, page: "https://mockreal.com" }],
+  } }));
+  await page.goto("/brand/mockreal/settings");
+  await page.getByText("Set up profile", { exact: true }).click();
+  await page.getByLabel("Tagline").fill("My own headline");
+  await page.getByText("Suggest from website and keywords").click();
+  await expect(page.getByLabel("Benefits")).toHaveValue("Practice interviews");
+  await expect(page.getByLabel("Tagline")).toHaveValue("My own headline");
+  expect(approved).toBeUndefined();
+  await page.getByRole("button", { name: "Approve and save" }).click();
+  await expect(page.getByRole("button", { name: "Edit profile" })).toBeVisible();
+  expect(approved).toEqual({ tagline: "My own headline", benefits: "Practice interviews" });
+  await page.goto("/brand/mockreal/plan");
+  await page.getByRole("button", { name: "Plan tools" }).click();
+  await page.getByLabel("Plan tool", { exact: true }).selectOption("research");
+  await page.getByRole("button", { name: "Prepare resource" }).click();
+  await expect(page.getByLabel("Draft type")).toHaveValue("lead_magnet");
+  await expect(page.getByLabel("Topic or goal")).toHaveValue("How do I practice interviews?");
+});
+
+test("plan tools show per-brand directory decisions and require an explicit public link check", async ({ page }) => {
+  await mockGrowthPlan(page);
+  const placements: any[] = [];
+  let checks = 0;
+  await page.route("**/api/brands/mockreal-id/plan/listings*", route => route.fulfill({ json: {
+    available: true, total: 1, audiences: [], reddit: { subreddits: [], count: 0 }, destinations: [{
+      name: "Test Directory", key: "listing:directory.test", slug: "directory", type: "directory", website_url: "https://directory.test",
+      submission_url: "https://directory.test/submit", pricing: "conditional", pricing_note: "Free placement requires a homepage link.",
+      catalog: "marketingskills", route: "submit", citations: 4, audience: "Software",
+    }],
+  } }));
+  await page.route("**/api/brands/mockreal-id/marketing/placements", async route => {
+    if (route.request().method() === "PUT") placements.push({ ...route.request().postDataJSON(), id: "row", key: "listing:directory.test", evidence: {} });
+    await route.fulfill({ json: { placements, opportunities: [] } });
+  });
+  await page.route("**/api/brands/mockreal-id/marketing/placements/row/check", async route => {
+    checks += 1;
+    placements[0].evidence = { profile: true, linked: true, link: { rel: ["nofollow"] } };
+    await route.fulfill({ json: placements[0].evidence });
+  });
+  await page.goto("/brand/mockreal/plan/directory");
+  await page.getByText("Where to submit").click();
+  await expect(page.getByText("Free placement requires a homepage link.", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("button", { name: "Track Test Directory" })).toBeInViewport();
+  await expect(page.getByText("conditional · Free placement requires a homepage link.", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.getByRole("button", { name: "Track Test Directory" }).click();
+  await page.getByLabel("Placement status").selectOption("submitted");
+  await page.getByLabel("Public URL").fill("https://directory.test/product");
+  await page.getByRole("button", { name: "Save placement" }).click();
+  await expect(page.getByText("Profile · Unconfirmed")).toBeVisible();
+  expect(placements[0].monitor).toBe(false);
+  expect(checks).toBe(0);
+  await page.getByRole("button", { name: "Check · 1 crawl URL" }).click();
+  await expect(page.getByText("Direct link · Verified")).toBeVisible();
+  await expect(page.getByText("nofollow")).toBeVisible();
+  expect(checks).toBe(1);
+});
+
+test("plan tools let an editor review a draft without applying or publishing changes automatically", async ({ page }) => {
+  await mockGrowthPlan(page);
+  let draft = { id: "draft", kind: "copy_review", title: "Suggested edits", topic: "Homepage", channel: "homepage", body: "Try this thing today.",
+    created_at: "2026-12-01T12:00:00Z", status: "draft", assets: { edits: [{ original: "this thing", replacement: "MockReal", reason: "Say which product." }] } };
+  await page.route("**/api/brands/mockreal-id/content", route => route.fulfill({ json: [draft] }));
+  await page.route("**/api/brands/mockreal-id/content/draft", async route => {
+    draft = { ...draft, ...route.request().postDataJSON() };
+    await route.fulfill({ json: draft });
+  });
+  await page.goto("/brand/mockreal/plan");
+  await page.getByRole("button", { name: "Plan tools" }).click();
+  const dialog = page.getByRole("dialog", { name: "Plan tools" });
+  await dialog.getByRole("button", { name: "Suggested edits" }).click();
+  await expect(dialog.getByLabel("Draft text")).toHaveValue("Try this thing today.");
+  await dialog.getByRole("button", { name: "Accept" }).click();
+  await expect(dialog.getByLabel("Draft text")).toHaveValue("Try MockReal today.");
+  expect(draft.body).toBe("Try this thing today.");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => draft.body).toBe("Try MockReal today.");
+  expect(draft.status).toBe("draft");
+  await dialog.getByLabel("Plan tool", { exact: true }).selectOption("results");
+  await expect(dialog.getByText(/No analytics rows yet/)).toBeVisible();
+  await dialog.getByText("Campaign link", { exact: true }).click();
+  await dialog.getByLabel("Landing page URL").fill("https://mockreal.com/pricing?ref=spring");
+  for (const [field, value] of [["source", "directory.test"], ["medium", "referral"], ["campaign", "spring"]]) {
+    await dialog.getByLabel("utm_" + field).fill(value);
+  }
+  await expect(dialog.getByText(/ref=spring&utm_source=directory.test/)).toBeVisible();
 });

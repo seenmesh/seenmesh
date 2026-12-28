@@ -1,4 +1,4 @@
-"""Submission targets: sync the awesome-submitlist dataset and recommend relevant places for a brand.
+"""Submission targets: sync independent catalogs and recommend relevant places for a brand.
 
 Matching is hybrid. Each target carries an embedding of its text (name + audience + description + categories).
 A brand carries a cached embedding of its profile (brand + description + keywords) and a short list of
@@ -9,36 +9,26 @@ from __future__ import annotations
 
 import hashlib
 import re
-from datetime import UTC, datetime, timedelta
+from urllib.parse import urlsplit
+from datetime import UTC, datetime
 from typing import Any
 
-import httpx
-from sqlalchemy import delete, func, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.logging import get_logger
-from app.models import Keyword, Brand, SubmissionTarget
+from app.models import Keyword, Brand, Placement, SubmissionTarget
+from app.services.directory_sources import PRIMARY, refresh
+from app.services.marketing import brief
+from app.services.placements import citation_counts, host, placement_key, referring_hosts, safe_link
 from app.services.embeddings import batch_size, cosine, embed_texts, embeddings_available
 
-log = get_logger("destinations")
 
 DEST_URL = "https://raw.githubusercontent.com/alvinunreal/awesome-submitlist/refs/heads/main/data/destinations.json"
-_FIELDS = ("name", "type", "website_url", "submission_url", "logo_url", "description", "audience",
-           "eligibility", "pricing", "pricing_note", "link_type", "domain_rating", "monthly_traffic",
-           "categories", "subreddit")
 _STOP = {"the", "and", "for", "with", "your", "you", "our", "that", "this", "are", "from", "all", "any",
          "community", "relevant", "creators", "working", "subject", "posting", "restrictions", "apply",
          "seeking", "looking", "people", "users", "tool", "tools", "product", "products", "site", "sites",
          "company", "companies", "business", "businesses", "platform", "service", "services", "app", "apps"}
 _CATEGORY_CACHE: dict[str, list[float]] = {}  # category label -> embedding, process-local
-
-
-def _ints(v: Any) -> int | None:
-    try:
-        return int(v) if v is not None and str(v).strip() != "" else None
-    except (TypeError, ValueError):
-        return None
 
 
 def _target_text(r: dict[str, Any]) -> str:
@@ -47,55 +37,22 @@ def _target_text(r: dict[str, Any]) -> str:
 
 
 def sync_destinations(db: Session, *, force: bool = False, url: str = DEST_URL) -> dict[str, Any]:
-    """Fetch the dataset and upsert it by slug, then embed any targets missing an embedding.
-
-    Skips the fetch if one ran in the last 25 days unless `force`, but still back-fills missing embeddings.
-    """
-    last = db.scalar(select(func.max(SubmissionTarget.synced_at)))
-    skip = bool(last and not force and (datetime.now(UTC) - last) < timedelta(days=25))
-    synced = 0
-    if not skip:
-        resp = httpx.get(url, timeout=90, follow_redirects=True)
-        resp.raise_for_status()
-        rows = (resp.json() or {}).get("destinations") or []
-        now = datetime.now(UTC)
-        seen: set[str] = set()
-        batch: list[dict[str, Any]] = []
-        for r in rows:
-            slug = (r.get("slug") or "").strip()
-            if not slug or slug in seen:
-                continue
-            seen.add(slug)
-            batch.append({"slug": slug, "synced_at": now,
-                          "name": (r.get("name") or slug)[:300], "type": (r.get("type") or "unknown")[:40],
-                          "website_url": r.get("website_url"), "submission_url": r.get("submission_url"),
-                          "logo_url": r.get("logo_url"), "description": r.get("description"), "audience": r.get("audience"),
-                          "eligibility": r.get("eligibility"), "pricing": (r.get("pricing") or None),
-                          "pricing_note": r.get("pricing_note"), "link_type": (r.get("link_type") or None),
-                          "domain_rating": _ints(r.get("domain_rating")), "monthly_traffic": _ints(r.get("monthly_traffic")),
-                          "categories": r.get("categories") or [], "subreddit": r.get("subreddit")})
-        for i in range(0, len(batch), 500):
-            chunk = batch[i:i + 500]
-            stmt = insert(SubmissionTarget).values(chunk)
-            # Update the data fields but keep any existing embedding; new rows get embedded below.
-            stmt = stmt.on_conflict_do_update(index_elements=["tenant_id", "slug"] if db.info.get("tenant_id") else ["slug"],
-                                              set_={k: getattr(stmt.excluded, k) for k in (*_FIELDS, "synced_at")})
-            db.execute(stmt)
-        if seen:
-            db.execute(delete(SubmissionTarget).where(SubmissionTarget.slug.not_in(seen)))
-        db.commit()
-        synced = len(seen)
-
+    catalogs = refresh(db, url, force)
     embedded = _embed_missing_targets(db)
-    log.info("destinations.synced", synced=synced, embedded=embedded, skipped=skip)
-    have = db.scalar(select(func.count()).select_from(SubmissionTarget)) or 0
-    return {"synced": synced, "embedded": embedded, "skipped": skip, "count": have}
+    have = db.scalar(select(func.count()).select_from(SubmissionTarget).where(SubmissionTarget.active)) or 0
+    return {"synced": sum(catalogs.values()), "embedded": embedded, "skipped": not catalogs,
+            "catalogs": catalogs, "count": have}
+
+
+def _pending():
+    return (SubmissionTarget.embedding.is_(None), SubmissionTarget.active.is_(True),
+            SubmissionTarget.route.is_distinct_from("research"))
 
 
 def backfill_embeddings(db: Session, *, limit: int = 4000) -> dict[str, Any]:
     """Embed as many still-unembedded targets as the quota allows this run. Safe to call on a short interval:
     it stops cleanly when the embedding API rate-limits, so a daily-capped free tier fills in over several runs."""
-    before = db.scalar(select(func.count()).select_from(SubmissionTarget).where(SubmissionTarget.embedding.is_(None))) or 0
+    before = db.scalar(select(func.count()).select_from(SubmissionTarget).where(*_pending())) or 0
     done = _embed_missing_targets(db, limit=limit)
     return {"embedded": done, "remaining": max(0, before - done)}
 
@@ -104,7 +61,7 @@ def _embed_missing_targets(db: Session, *, limit: int = 4000) -> int:
     """Embed targets that have none yet. No-op without an embedding key."""
     if not embeddings_available(db):
         return 0
-    rows = list(db.scalars(select(SubmissionTarget).where(SubmissionTarget.embedding.is_(None)).limit(limit)).all())
+    rows = list(db.scalars(select(SubmissionTarget).where(*_pending()).limit(limit)).all())
     if not rows:
         return 0
     done = 0
@@ -130,11 +87,14 @@ def _brand_terms(db: Session, brand: Brand) -> set[str]:
 
 def _brand_profile_text(db: Session, brand: Brand) -> str:
     kws = db.scalars(select(Keyword.text).where(Keyword.brand_id == brand.id).limit(40)).all()
-    return " ".join(filter(None, [brand.brand_name, brand.name, brand.description, *kws]))
+    fields = brief(brand)
+    return " ".join(filter(None, [brand.brand_name, brand.name, brand.description, *kws,
+        *(fields.get(k) for k in ("industry", "audience", "use_cases", "markets", "features"))]))
 
 
 def _category_vocab(db: Session) -> list[str]:
-    rows = db.execute(select(func.unnest(SubmissionTarget.categories)).distinct()).all()
+    rows = db.execute(select(func.unnest(SubmissionTarget.categories)).where(
+        SubmissionTarget.active.is_(True), SubmissionTarget.route.is_distinct_from("research")).distinct()).all()
     return sorted({r[0] for r in rows if r[0]})
 
 
@@ -170,9 +130,15 @@ def ensure_brand_profile(db: Session, brand: Brand) -> None:
     db.commit()
 
 
-def _row(d: SubmissionTarget) -> dict[str, Any]:
-    return {"slug": d.slug, "name": d.name, "type": d.type, "website_url": d.website_url,
-            "submission_url": d.submission_url, "logo_url": d.logo_url, "description": d.description,
+def _row(d: SubmissionTarget, citations, linked) -> dict[str, Any]:
+    url = safe_link(d.website_url) or safe_link(d.submission_url) or ""
+    action = safe_link(d.submission_url)
+    domain = host(url)
+    route = d.route or ("submit" if action and urlsplit(action).path.strip("/") else "visit")
+    return {"slug": d.slug, "name": d.name, "type": d.type, "website_url": url,
+            "submission_url": action, "catalog": d.catalog, "synced_at": d.synced_at, "route": route,
+            "key": placement_key("listing", url), "citations": citations.get(domain, 0),
+            "referring": domain in linked, "eligibility": d.eligibility, "logo_url": d.logo_url, "description": d.description,
             "audience": d.audience, "pricing": d.pricing, "pricing_note": d.pricing_note,
             "link_type": d.link_type, "domain_rating": d.domain_rating, "monthly_traffic": d.monthly_traffic,
             "categories": d.categories, "subreddit": d.subreddit}
@@ -187,25 +153,34 @@ def _lexical(d: SubmissionTarget, terms: set[str]) -> int:
 
 
 def recommend_for_brand(db: Session, brand: Brand, *, limit: int = 40,
-                          audience: str | None = None, q: str | None = None, want_type: str | None = None) -> dict[str, Any]:
+                          audience: str | None = None, q: str | None = None, want_type: str | None = None, catalog: str | None = None) -> dict[str, Any]:
     """Hybrid-ranked submission targets for a brand; subreddits collapsed into one expandable group."""
-    total = db.scalar(select(func.count()).select_from(SubmissionTarget)) or 0
-    if not total:
-        return {"available": False, "destinations": [], "reddit": {"count": 0, "subreddits": []}, "audiences": [], "total": 0}
-
-    filtered = bool(audience or q or want_type)
-    stmt = select(SubmissionTarget)
+    stmt = select(SubmissionTarget).where(SubmissionTarget.active.is_(True))
+    # Resolve aliases across both sources before filtering, so search and ranking show the same destinations.
+    rows = list(db.scalars(stmt.order_by(SubmissionTarget.catalog, SubmissionTarget.slug)))
+    known = {placement_key("listing", u) for r in rows if r.catalog == PRIMARY
+             for u in (r.website_url, r.submission_url) if u}
+    names = {re.sub(r"[^a-z0-9]", "", r.name.lower()) for r in rows if r.catalog == PRIMARY}
+    rows = [r for r in rows if r.catalog == PRIMARY or
+            (placement_key("listing", r.website_url) not in known and re.sub(r"[^a-z0-9]", "", r.name.lower()) not in names)]
+    total = len(rows)
+    audiences = sorted({(d.audience or "").split(".")[0].strip() for d in rows if d.audience})[:60]
+    if catalog == "research":
+        rows = [r for r in rows if r.route == "research"]
+    else:
+        rows = [r for r in rows if r.route != "research" and (not catalog or r.catalog == catalog)]
     if audience:
-        stmt = stmt.where(func.lower(SubmissionTarget.audience).like(f"%{audience.lower()}%"))
+        rows = [r for r in rows if audience.casefold() in (r.audience or "").casefold()]
     if want_type:
-        stmt = stmt.where(SubmissionTarget.type == want_type)
+        rows = [r for r in rows if r.type == want_type]
     if q:
-        like = f"%{q.lower()}%"
-        stmt = stmt.where(func.lower(SubmissionTarget.name).like(like)
-                          | func.lower(func.coalesce(SubmissionTarget.audience, "")).like(like)
-                          | func.lower(func.coalesce(SubmissionTarget.description, "")).like(like))
-    rows = list(db.scalars(stmt).all())
-
+        term = q.strip().casefold()
+        rows = [r for r in rows if term in " ".join(filter(None, [r.name, r.audience, r.website_url, r.description])).casefold()]
+    citations, linked = citation_counts(db, brand.id), referring_hosts(db, brand.id)
+    decisions = set(db.scalars(select(Placement.key).where(Placement.brand_id == brand.id, Placement.kind == "listing")))
+    if not (q or catalog or audience or want_type):
+        rows = [r for r in rows if placement_key("listing", r.website_url or r.submission_url or "") not in decisions]
+    filtered = bool(audience or q or want_type or catalog)
     if filtered:
         ranked = sorted(rows, key=lambda d: (-(d.domain_rating or 0), d.name))
     else:
@@ -220,9 +195,11 @@ def recommend_for_brand(db: Session, brand: Brand, *, limit: int = 40,
         def blended(d: SubmissionTarget) -> float:
             lx = lex[d.slug] / maxlex
             dr = (d.domain_rating or 0) / 100
+            # Count distinct answers in the latest run. A citation raises priority without confirming a listing.
+            bonus = min(0.24, 0.06 * citations.get(host(d.website_url or ""), 0))
             if pemb and d.embedding:
-                return 0.7 * cosine(pemb, d.embedding) + 0.3 * lx + 0.05 * dr
-            return lx + 0.05 * dr
+                return 0.7 * cosine(pemb, d.embedding) + 0.3 * lx + 0.05 * dr + bonus
+            return lx + 0.05 * dr + bonus
 
         scored = sorted(((d, blended(d)) for d in rows), key=lambda ds: -ds[1])
         ranked = [d for d, s in scored if s > 0.0] or sorted(
@@ -231,11 +208,10 @@ def recommend_for_brand(db: Session, brand: Brand, *, limit: int = 40,
 
     subs = [d for d in ranked if d.type == "subreddit"]
     others = [d for d in ranked if d.type != "subreddit"][:limit]
-    audiences = sorted({(d.audience or "").split(".")[0].strip() for d in rows if d.audience})[:60]
     return {
-        "available": True, "total": total, "filtered": filtered,
+        "available": bool(total), "total": total, "filtered": filtered, "matches": len(ranked) - len(subs),
         "matched_tags": sorted(brand.category_tags or []),
-        "destinations": [_row(d) for d in others],
-        "reddit": {"count": len(subs), "subreddits": [_row(d) for d in subs[:200]]},
+        "destinations": [_row(d, citations, linked) for d in others],
+        "reddit": {"count": len(subs), "subreddits": [_row(d, citations, linked) for d in subs[:200]]},
         "audiences": audiences,
     }

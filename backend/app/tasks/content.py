@@ -9,7 +9,7 @@ from app.models import ContentDraft, PlanItem, Brand
 from app.services.content_studio import generate
 from app.services.plan_activity import record_activity
 from app.tasks.context import TaskContext
-from app.services.usage import BudgetExceeded, check_budget
+from app.services.usage import check_budget
 from app.tasks.registry import task
 
 
@@ -24,7 +24,8 @@ def generate_content(ctx: TaskContext) -> dict[str, Any]:
     plan_item = ctx.db.scalar(plan_query) if plan_query is not None else None
     ctx.progress(20, f"Writing: {p['topic'][:60]}")
     result = generate(ctx.db, brand, kind=p["kind"], topic=p["topic"], channel=p.get("channel", "blog"),
-                      plan_item=plan_item, notes=p.get("notes"), provider_key=p.get("provider_key"), job_id=ctx.job.id)
+                      plan_item=plan_item, notes=p.get("notes"), source_text=p.get("source_text"),
+                      provider_key=p.get("provider_key"), job_id=ctx.job.id)
     if plan_item:
         # The task may have been removed while the writer was working.
         plan_item = ctx.db.scalar(plan_query.with_for_update(read=True))

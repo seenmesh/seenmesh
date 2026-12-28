@@ -1,0 +1,117 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { fmtDateTime } from "@/lib/time";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CopyButton } from "@/components/ui/copy-button";
+import { Field, Input, Textarea } from "@/components/ui/input";
+import { ErrorBox, Loading } from "@/components/ui/misc";
+import { useBrandAccess } from "@/hooks/useBrandAccess";
+import { BrandLink } from "@/components/BrandLink";
+
+type Fields = Record<string, string>;
+interface Profile {
+  fields: Fields; approved_at: string | null; suggestions: Fields; sources: string[]; kit: Fields; has_logo: boolean;
+}
+
+const groups: [string, [string, string, string?][]][] = [
+  ["Product and audience", [
+    ["tagline", "Tagline"], ["industry", "Industry"], ["business_model", "Business model"],
+    ["audience", "Who you serve"], ["markets", "Markets and languages"], ["problems", "Customer problems and objections"],
+  ]],
+  ["Positioning and evidence", [
+    ["use_cases", "Use cases"], ["features", "Key features"], ["benefits", "Benefits"],
+    ["differentiators", "What sets you apart"], ["proof", "Claims you can support"], ["proof_urls", "Proof URLs", "One public link per line"],
+  ]],
+  ["Goals and writing", [
+    ["goals", "Marketing goals"], ["voice", "Tone of voice"], ["avoid", "Claims and terms to avoid"],
+    ["conversion_event", "GA4 conversion event", "Use the exact event name, such as sign_up."],
+  ]],
+];
+
+function useProfile(pid: string) {
+  return useQuery({ queryKey: ["marketing-profile", pid], queryFn: () => api.get<Profile>("/brands/" + pid + "/marketing/profile") });
+}
+
+export function MarketingProfileCard({ pid }: { pid: string }) {
+  const { canManage } = useBrandAccess();
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState<Fields>({});
+  const [suggested, setSuggested] = useState<string[]>([]);
+  const qc = useQueryClient();
+  const { data, error, isLoading } = useProfile(pid);
+  const save = useMutation({
+    mutationFn: () => api.put<Profile>("/brands/" + pid + "/marketing/profile", form),
+    onSuccess: next => {
+      qc.setQueryData(["marketing-profile", pid], next);
+      for (const group of ["plan-listings", "marketing-results"]) qc.invalidateQueries({ queryKey: [group, pid] });
+      setEditing(false);
+    },
+  });
+  const suggest = () => {
+    const blanks = Object.entries(data?.suggestions ?? {}).filter(([key]) => !form[key]?.trim());
+    setForm({ ...form, ...Object.fromEntries(blanks) });
+    setSuggested(blanks.map(([key]) => key));
+  };
+  return <Card id="marketing-profile">
+    <CardHeader><CardTitle>Marketing profile</CardTitle></CardHeader>
+    <CardContent className="space-y-3">
+      <p className="text-sm text-muted-foreground">Use approved facts in Plan recommendations, AI drafts, chat and directory descriptions. Keep private information out of this profile.</p>
+      {isLoading && <Loading />}
+      <ErrorBox error={error || save.error} />
+      {data && !editing && <>
+        {data.fields.tagline && <p className="text-sm">{data.fields.tagline}</p>}
+        <div className="flex items-center gap-3 flex-wrap">
+          {canManage && <Button size="sm" variant="outline" onClick={() => {
+            setForm(data.fields); setSuggested([]); setEditing(true); save.reset();
+          }}>{data.approved_at ? "Edit profile" : "Set up profile"}</Button>}
+          {data.approved_at && <span className="text-xs text-muted-foreground">Approved {fmtDateTime(data.approved_at)}</span>}
+        </div>
+      </>}
+      {editing && canManage && <form className="space-y-4" onSubmit={e => { e.preventDefault(); save.mutate(); }}>
+        <Button type="button" size="sm" variant="outline" disabled={!Object.keys(data?.suggestions ?? {}).some(k => !form[k]?.trim())}
+          onClick={suggest}>Suggest from website and keywords</Button>
+        {!!suggested.length && <p className="text-xs text-muted-foreground">Review the suggested fields before approving. Sources include your market, keywords and latest homepage audit when available.</p>}
+        {groups.map(([heading, fields]) => <fieldset className="space-y-3" key={heading}>
+          <legend className="font-medium text-sm">{heading}</legend>
+          {fields.map(([key, name, help]) => {
+            const props = { "aria-label": name, value: form[key] ?? "", maxLength: key === "tagline" ? 100 : 800,
+              onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm({ ...form, [key]: e.target.value }) };
+            return <Field key={key} label={name + (suggested.includes(key) ? " · Suggested" : "")} help={help}>
+              {key === "conversion_event" ? <Input {...props} maxLength={40} pattern="[A-Za-z][A-Za-z0-9_]{0,39}" /> :
+                ["tagline", "industry", "business_model", "markets"].includes(key) ? <Input {...props} /> : <Textarea {...props} rows={2} className="min-h-14" />}
+            </Field>;
+          })}
+        </fieldset>)}
+        <div className="flex gap-2">
+          <Button size="sm" disabled={save.isPending}>Approve and save</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => { setEditing(false); save.reset(); }}>Cancel</Button>
+        </div>
+        <ErrorBox error={save.error} />
+      </form>}
+    </CardContent>
+  </Card>;
+}
+
+export function ListingKit({ pid }: { pid: string }) {
+  const { data, isLoading, error } = useProfile(pid);
+  const { canManage } = useBrandAccess();
+  if (isLoading) return <Loading />;
+  if (!data) return <ErrorBox error={error} />;
+  const fields = Object.entries(data.kit);
+  return <div className="text-sm mt-2">
+    <div className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
+      <span>{data.has_logo ? "Logo available" : "Add a logo in Settings"} · {data.approved_at ? "Profile approved" : "Using brand settings"}</span>
+      {canManage && <BrandLink className="text-primary hover:underline" to="/settings#marketing-profile">Review profile</BrandLink>}
+      <CopyButton text={fields.map(([k, v]) => k + "\n" + v).join("\n\n")} label="Copy submission kit" copiedLabel="Copied" />
+    </div>
+    <dl className="divide-y">{fields.map(([name, text]) => <div key={name} className="flex gap-2 py-2 items-start">
+      <div className="min-w-0 flex-1">
+        <dt className="text-xs text-muted-foreground">{name} · {text.length} characters</dt>
+        <dd className="whitespace-pre-line break-words">{text}</dd>
+      </div>
+      <CopyButton text={text} label={"Copy " + name} copiedLabel="Copied" />
+    </div>)}</dl>
+  </div>;
+}

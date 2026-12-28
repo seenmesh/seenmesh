@@ -175,7 +175,7 @@ def weekly_digests() -> None:
 
 
 def sync_listings() -> None:
-    """Mirror the awesome-submitlist dataset into submission_targets. The service no-ops if synced recently."""
+    """Refresh each directory catalog independently when its snapshot is stale."""
     Session = get_sessionmaker()
     with Session(info=workspace_session_info()) as db:
         from app.services.destinations import sync_destinations

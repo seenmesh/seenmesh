@@ -118,6 +118,7 @@ function ActivityTable({ brandId, item }: { brandId: string; item: string | null
 }
 
 const eventLabels: Record<string, string> = {
+  placement_updated: "Placement saved", placement_checked: "Placement checked", placement_removed: "Stopped tracking placement",
   merged: "Task merged",
   created: "Task created", completed: "Completion recorded", reopened: "Task reopened",
   completion_undone: "Completion undone", auto_resolved: "Completion verified",
@@ -159,7 +160,7 @@ function ActivityRow({ event, showTask }: { event: PlanEvent; showTask: boolean 
 
 function EventDetails({ details }: { details: PlanEvent["details"] }) {
   const fields = Object.entries(details).filter(([key]) => !["legacy", "at", "actor", "event"].includes(key));
-  const text = [details.note, details.evidence, details.reason].find((v): v is string => typeof v === "string" && !!v);
+  const text = [details.note, details.evidence, details.reason, details.destination].find((v): v is string => typeof v === "string" && !!v);
   const change = "from" in details && "to" in details
     ? `${detailValue("from", details.from)} → ${detailValue("to", details.to)}` : null;
   const summary = text || change || (typeof details.step === "string" ? details.step : null);

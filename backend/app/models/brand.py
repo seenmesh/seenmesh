@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, LargeBinary, String, Text, UniqueConstraint, text
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.account import INITIAL_ACCOUNT
@@ -31,6 +31,9 @@ class Brand(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     default_language: Mapped[str] = mapped_column(String(10), default="en", nullable=False)
     default_country: Mapped[str] = mapped_column(String(5), default="US", nullable=False)
     settings: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    # Edited independently of general settings. Only approved fields are exposed to writers.
+    marketing_profile: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    launch_plan: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     # Submission-target matching: category tags classified from the dataset vocabulary and a cached embedding
     # of the brand profile. `profile_hash` lets us re-embed only when the brand/description/keywords change.
     category_tags: Mapped[list[str]] = mapped_column(ARRAY(String), default=list, nullable=False)
