@@ -10,7 +10,7 @@ test("entry pages and brand navigation load", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Brands", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Team", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Account settings", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Workspace settings", exact: true })).toBeVisible();
   const brands = page.getByRole("link", { name: /^Open / });
   if (await brands.count()) {
     await brands.first().click();

@@ -58,7 +58,7 @@ def list_brands(db: Session = Depends(get_db), principal: Principal = Depends(ge
 @router.post("", response_model=BrandOut, status_code=201)
 def create_brand(body: BrandIn, db: Session = Depends(get_db), principal: Principal = Depends(get_principal)):
     if not principal.is_admin:
-        raise HTTPException(403, "An account administrator can add brands")
+        raise HTTPException(403, "A workspace administrator can add brands")
     if {ANALYST_KEY, OVERRIDES_KEY}.intersection(body.settings):
         raise HTTPException(400, "Provider settings are managed by the installation administrator.")
     if "rss" in body.settings:

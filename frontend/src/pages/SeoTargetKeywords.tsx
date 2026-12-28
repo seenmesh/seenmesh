@@ -49,7 +49,7 @@ export function TargetKeywordsTab({ pid }: { pid: string }) {
   return (
     <div className="grid items-stretch gap-6 lg:grid-cols-2">
       {(enqueue.error || usage.error || (blocked && !usage.isLoading)) && <div className="lg:col-span-2">
-        <ErrorBox error={enqueue.error || usage.error || "Keyword tasks are paused. Check your account usage."} />
+        <ErrorBox error={enqueue.error || usage.error || "Keyword tasks are paused. Check your workspace usage."} />
       </div>}
       <section className="flex h-full min-w-0 flex-col">
         <div className="mb-3 flex items-center justify-between gap-3">

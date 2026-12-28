@@ -57,7 +57,7 @@ async function start() {
     if (location.hash.startsWith("#gauth")) history.replaceState(null, "", location.pathname + location.search);
     const response = await fetch("/api/auth/cloud/context", { cache: "no-store" });
     if (response.status === 401) return startWorkspaceLogin();
-    if (!response.ok) throw new Error("Account access unavailable");
+    if (!response.ok) throw new Error("Workspace access unavailable");
     const { account_id: accountId, user }: { account_id: string; user: CurrentUser } = await response.json();
     setWorkspaceAccount(accountId);
     useAppStore.persist.setOptions({ name: accountStoreKey(accountId) });

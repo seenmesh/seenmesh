@@ -60,14 +60,14 @@ export function AccountSwitcher() {
   });
   const current = accounts?.find(a => a.id === selected) ?? own;
   const name = current?.name || current?.email || settings?.display_name;
-  if (hostedDashboard) return <CloudAccountSwitcher name={cloudPage?.dataset.name || name || "Accounts"} />;
+  if (hostedDashboard) return <CloudAccountSwitcher name={cloudPage?.dataset.name || name || "Workspaces"} />;
   if (!name) return null;
   const label = <span className="truncate text-sm text-muted-foreground" data-tooltip={name}>{name}</span>;
   if (!accounts || accounts.length < 2) return <div className="flex">{label}</div>;
   return <div className="flex min-w-0 items-center gap-1">
     {label}
     <div className="relative shrink-0" onMouseEnter={() => setShowTip(true)} onMouseLeave={() => setShowTip(false)}>
-      <button type="button" aria-label="Switch account" aria-haspopup="dialog" aria-expanded={open}
+      <button type="button" aria-label="Switch workspace" aria-haspopup="dialog" aria-expanded={open}
         aria-describedby={showTip && !open ? tooltipId : undefined}
         onFocus={() => setShowTip(true)} onBlur={() => setShowTip(false)}
         onKeyDown={e => { if (e.key === "Escape") setShowTip(false); }}
@@ -77,11 +77,11 @@ export function AccountSwitcher() {
       </button>
       {showTip && !open && <div id={tooltipId} role="tooltip"
         className="absolute left-1/2 -translate-x-1/2 top-full z-50 w-max max-w-48 rounded-md bg-slate-900 px-3 py-2 text-xs text-white shadow-md dark:bg-slate-700">
-        Switch account
+        Switch workspace
       </div>}
     </div>
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent title="Switch account">
+      <DialogContent title="Switch workspace">
         <ul className="space-y-1">
           {accounts.map(a => <li key={a.id} className="flex items-center gap-2">
             <button type="button" disabled={leave.isPending} aria-current={a.id === current?.id}
@@ -96,12 +96,12 @@ export function AccountSwitcher() {
                 <span className="block truncate font-medium">{a.name || a.email}</span>
                 {a.name && <span className="block truncate text-xs text-muted-foreground">{a.email}</span>}
               </span>
-              {a.is_own && <span className="text-xs text-muted-foreground">Your account</span>}
+              {a.is_own && <span className="text-xs text-muted-foreground">Your workspace</span>}
               {a.id === current?.id && <Check aria-label="Selected" className="h-4 w-4" />}
             </button>
             {!a.is_own && <Button variant="ghost" size="sm" disabled={leave.isPending}
-              aria-label={`Leave account ${a.email}`} onClick={() => {
-                if (window.confirm(`Leave the account owned by ${a.email}? You will lose access to its brands.`)) leave.mutate(a.id);
+              aria-label={`Leave workspace ${a.email}`} onClick={() => {
+                if (window.confirm(`Leave the workspace owned by ${a.email}? You will lose access to its brands.`)) leave.mutate(a.id);
               }}>Leave</Button>}
           </li>)}
         </ul>
@@ -118,7 +118,7 @@ function CloudAccountSwitcher({ name }: { name: string }) {
       const response = await fetch("/api/auth/cloud/select", {
         method: "POST", headers: { "X-Auth-Token": workspaceToken(accountId) }, cache: "no-store",
       });
-      if (!response.ok) throw new Error("Could not switch to this account.");
+      if (!response.ok) throw new Error("Could not switch to this workspace.");
     },
     onSuccess: () => window.location.assign("/"),
   });
@@ -130,19 +130,19 @@ function CloudAccountSwitcher({ name }: { name: string }) {
       const response = await fetch("/api/auth/cloud/accounts", {
         headers: { Accept: "application/json" }, cache: "no-store", redirect: "error",
       });
-      if (!response.ok) throw new Error("Could not load your accounts.");
+      if (!response.ok) throw new Error("Could not load your workspaces.");
       return response.json();
     },
   });
   return <>
-    <button type="button" aria-label={`Switch account (current: ${name})`} aria-haspopup="dialog"
+    <button type="button" aria-label={`Switch workspace (current: ${name})`} aria-haspopup="dialog"
       aria-expanded={open} className="flex max-w-full items-center gap-1 rounded text-sm text-muted-foreground hover:text-foreground"
       onClick={() => { select.reset(); setOpen(true); }}>
       <span className="truncate">{name}</span><ArrowLeftRight className="h-4 w-4 shrink-0" />
     </button>
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent title="Switch account">
-        {isLoading && <p>Loading accounts…</p>}
+      <DialogContent title="Switch workspace">
+        {isLoading && <p>Loading workspaces…</p>}
         <ErrorBox error={error || select.error} />
         {data && <ul>{data.accounts.map(org => <li key={org.id}>
             <button type="button" disabled={select.isPending} onClick={() => select.mutate(org.id)}

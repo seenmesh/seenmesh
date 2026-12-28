@@ -31,7 +31,7 @@ def account(db, uid, pk, owner=False):
         {"uid": uid, "pk": pk, "person": workspace_user_id(pk, uid)},
     ).fetchone()
     if not row or (owner and row["owner_id"] != uid):
-        raise HTTPException(404, "Account unavailable")
+        raise HTTPException(404, "Workspace unavailable")
     return row
 
 
@@ -74,7 +74,7 @@ def landing(db, user):
         row = db.execute(
             """INSERT INTO cloud_workspaces(id,name,owner_id,workspace_url,
             monthly_token_limit,max_running_jobs) VALUES (%s,%s,%s,'',0,4) RETURNING *""",
-            (uuid4(), user["name"] + "'s account", uid),
+            (uuid4(), user["name"] + "'s workspace", uid),
         ).fetchone()
         register(db, row)
     if not pref or row["id"] != pref["workspace_id"]:
@@ -85,7 +85,7 @@ def landing(db, user):
 def rename_account(db, pk, name):
     name = name.strip()
     if not 0 < len(name) <= 200:
-        raise HTTPException(400, "Enter a valid account name")
+        raise HTTPException(400, "Enter a valid workspace name")
     row = db.execute(
         "UPDATE cloud_workspaces SET name=%s WHERE id=%s RETURNING *", (name, pk)
     ).fetchone()

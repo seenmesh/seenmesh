@@ -107,7 +107,7 @@ export function TeamPage() {
   const userRows = filters.apply(accounts, {
     search: row => [row.name, row.email, ...row.assignments.map(a => `${a.brand.brand_name || a.brand.name} ${roleLabel(a.member.role)}`)],
     person: row => [row.name, row.email],
-    access: row => row.role === "admin" ? "All brands Account administrator" : row.assignments.length
+    access: row => row.role === "admin" ? "All brands Workspace administrator" : row.assignments.length
       ? row.assignments.map(a => `${a.brand.brand_name || a.brand.name} ${roleLabel(a.member.role)}`).join(" ") : "No brand access",
     status: row => `${row.is_active ? "healthy" : "disabled"} ${row.must_change_password ? "must change password" : ""}`,
     lastLogin: row => row.last_login_at ? `${row.last_login_at} ${fmtRelative(row.last_login_at)}` : "never",
@@ -202,7 +202,7 @@ function UserRow({ user, isMe, isAdmin, canManageAccess, onManageAccess }: {
     <TR><TD><SelectRow row={user} label={user.email} /></TD>
       <TD><div className="font-medium">{user.name || user.email}{isMe && <span className="text-xs text-muted-foreground"> (you)</span>}</div><div className="text-xs text-muted-foreground">{user.email}</div></TD>
       <TD>
-        {user.role === "admin" ? <Badge variant="info">All brands · Account administrator</Badge> : user.assignments.length ? (
+        {user.role === "admin" ? <Badge variant="info">All brands · Workspace administrator</Badge> : user.assignments.length ? (
           <div className="space-y-1">{user.assignments.map(({ brand, member }) => <div key={brand.id} className="flex items-center gap-2 text-sm"><span>{brand.brand_name || brand.name}</span><Badge variant="muted">{roleLabel(member.role)}</Badge></div>)}</div>
         ) : <span className="text-sm text-muted-foreground">No brand access</span>}
         {canManageAccess && <Button size="sm" variant="ghost" className="mt-1" onClick={onManageAccess}>Manage access</Button>}
@@ -213,7 +213,7 @@ function UserRow({ user, isMe, isAdmin, canManageAccess, onManageAccess }: {
         {isAdmin ? (
           <>
             {!isMe && !user.is_account_owner && <Button size="sm" variant="ghost" onClick={() => update.mutate({ is_active: !user.is_active })}>{user.is_active ? "Disable" : "Enable"}</Button>}
-            {!isMe && !user.is_account_owner && <Button size="sm" variant="ghost" onClick={() => { if (confirm(`Remove ${user.email} from this account?`)) del.mutate(); }}>Delete</Button>}
+            {!isMe && !user.is_account_owner && <Button size="sm" variant="ghost" onClick={() => { if (confirm(`Remove ${user.email} from this workspace?`)) del.mutate(); }}>Delete</Button>}
           </>
         ) : null}
         <ErrorBox error={update.error || del.error} />
@@ -275,14 +275,14 @@ function NewUserForm({ brands, onDone }: { brands: Brand[]; onDone: () => void }
       {canSetPassword && <Field label="Temporary password" help="Leave blank for someone who already has a login.">
         <PasswordInput aria-label="Temporary password" minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
       </Field>}
-      <Field label="Account role">
-        <Select aria-label="Account role" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}>
+      <Field label="Workspace role">
+        <Select aria-label="Workspace role" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}>
           <option value="member">Member</option>
-          <option value="admin">Account administrator</option>
+          <option value="admin">Workspace administrator</option>
         </Select>
       </Field>
       {form.role === "admin" ? (
-        <p className="text-sm text-muted-foreground">Account administrators can manage people, integrations, and all current and future brands.</p>
+        <p className="text-sm text-muted-foreground">Workspace administrators can manage people, integrations, and all current and future brands.</p>
       ) : <fieldset className="space-y-3 rounded-md border p-3">
         <legend className="px-1 text-sm font-medium">Brand access</legend>
         <p className="text-xs text-muted-foreground">{brands.length ? ROLE_HELP : "You can assign brand access after adding a brand."}</p>

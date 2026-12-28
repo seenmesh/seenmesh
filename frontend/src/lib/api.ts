@@ -42,7 +42,7 @@ async function request<T>(method: string, path: string, body?: unknown, init?: R
   const data = text ? JSON.parse(text) : null;
   if (!res.ok) {
     const detail = typeof data?.detail === "string" ? data.detail : JSON.stringify(data?.detail ?? data);
-    if (res.status === 403 && detail === "Account access removed" && accountId === useAppStore.getState().accountId) {
+    if (res.status === 403 && detail === "Workspace access removed" && accountId === useAppStore.getState().accountId) {
       useAppStore.setState({ accountId: null, brandId: null });
       window.location.replace("/");
     }

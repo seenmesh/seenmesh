@@ -296,7 +296,7 @@ def accounts(request: Request, db: Session = Depends(get_db), principal: Princip
 def _account_owner(db: Session, principal: Principal) -> User:
     owner = db.scalar(select(User).where(User.personal_account_id == principal.account_id))
     if owner is None:
-        raise HTTPException(404, "Account has no owner yet")
+        raise HTTPException(404, "Workspace has no owner yet")
     return owner
 
 
@@ -311,7 +311,7 @@ def account_settings(db: Session = Depends(get_db), principal: Principal = Depen
 @router.patch("/account", response_model=AccountSettings)
 def update_account_settings(body: AccountSettings, db: Session = Depends(get_db), principal: Principal = Depends(require_admin)):
     if get_settings().shared_cloud:
-        raise HTTPException(409, "Manage the account name in Account settings")
+        raise HTTPException(409, "Manage the workspace name in Workspace settings")
     owner = _account_owner(db, principal)
     owner.account_display_name = body.display_name
     db.commit()
@@ -423,7 +423,7 @@ def create_user(body: UserCreate, db: Session = Depends(get_db), principal: Prin
         db.add(user)
         db.flush()
     elif user.personal_account_id == account or db.get(AccountMembership, (account, user.id)):
-        raise HTTPException(409, "This person already belongs to this account")
+        raise HTTPException(409, "This person already belongs to this workspace")
     if user.personal_account_id != account:
         db.add(AccountMembership(account_id=account, user_id=user.id, role=account_role))
     else:
@@ -444,7 +444,7 @@ def update_user(user_id: uuid.UUID, body: UserUpdate, db: Session = Depends(get_
     if data.keys() - {"role", "is_active"}:
         raise HTTPException(400, "Members manage their own login and profile")
     if "role" in data and data["role"] not in USER_ROLES:
-        raise HTTPException(400, "Invalid account role")
+        raise HTTPException(400, "Invalid workspace role")
     for key, value in data.items():
         setattr(member, key, value)
     db.commit()
@@ -459,16 +459,16 @@ def delete_user(user_id: uuid.UUID, db: Session = Depends(get_db), principal: Pr
 @router.delete("/auth/accounts/{account_id}/membership", status_code=204)
 def leave_account(account_id: uuid.UUID, db: Session = Depends(get_db), principal: Principal = Depends(get_principal)):
     if principal.user is None:
-        raise HTTPException(403, "Sign in to leave an account")
+        raise HTTPException(403, "Sign in to leave a workspace")
     if account_id == principal.user.personal_account_id:
-        raise HTTPException(400, "You own this account")
+        raise HTTPException(400, "You own this workspace")
     _remove_membership(db, account_id, principal.user.id)
 
 
 def _remove_membership(db: Session, account_id: uuid.UUID, user_id: uuid.UUID):
     member = db.get(AccountMembership, (account_id, user_id), with_for_update=True)
     if member is None:
-        raise HTTPException(404, "Account membership not found")
+        raise HTTPException(404, "Workspace membership not found")
     # The switcher can target a joined account other than the one currently open.
     brands = Brand.__table__.c
     db.execute(delete(BrandMember).where(BrandMember.user_id == user_id,
@@ -483,7 +483,7 @@ def _brand_user(db, brand, user_id):
         return user, "admin"
     member = db.get(AccountMembership, (brand.account_id, user_id), with_for_update=True)
     if not user or not member or not member.is_active:
-        raise HTTPException(404, "Member not found in this account")
+        raise HTTPException(404, "Member not found in this workspace")
     return user, member.role
 
 

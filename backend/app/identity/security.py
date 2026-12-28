@@ -97,7 +97,7 @@ def signed_in(request: Request, db=Depends(database)):
 
 def check_origin(request: Request):
     if request.headers.get("origin", ORIGIN) != ORIGIN:
-        raise HTTPException(403, "Invalid account request")
+        raise HTTPException(403, "Invalid workspace request")
 
 
 def directory_principal(request, db, row, user):

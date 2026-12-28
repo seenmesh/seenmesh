@@ -69,7 +69,7 @@ def check_schedule(db, brand_id, task, params, interval, *, editing_id=None, sav
     else:
         permitted = interval in policy.limits["schedule_intervals"].get(task, [])
     if not permitted:
-        raise BudgetExceeded("This monitoring frequency is unavailable for your account.")
+        raise BudgetExceeded("This monitoring frequency is unavailable for your workspace.")
     if set(params) - {"domain_id"}:
         raise BudgetExceeded("Choose a monitoring preset without custom parameters.")
     validate_target(db, brand_id, task, params)
@@ -100,7 +100,7 @@ def check_job(db, brand_id, task, params, *, dispatch=False):
         return None
     validate_target(db, brand_id, task, params)
     if set(params) - {"domain_id"} - JOB_PARAMS.get(task, set()):
-        raise BudgetExceeded("Custom execution parameters are unavailable for this account.")
+        raise BudgetExceeded("Custom execution parameters are unavailable for this workspace.")
     if "days" in params and (type(params["days"]) is not int or not 1 <= params["days"] <= 90):
         raise BudgetExceeded("Select a range of up to 90 days.")
     if task == "generate_content" and len(params.get("notes") or "") > 8000:

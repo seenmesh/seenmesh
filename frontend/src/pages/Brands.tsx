@@ -50,7 +50,7 @@ export function BrandsPage() {
       <ErrorBox error={error} />
       {!error && !brands?.length ? (
         <EmptyState title={deleted.data?.length ? "No active brands" : "No brands yet"} icon={<Building2 className="h-5 w-5" />}>
-          {!admin && !deleted.data?.length && <p>Ask your account administrator for access.</p>}
+          {!admin && !deleted.data?.length && <p>Ask your workspace administrator for access.</p>}
         </EmptyState>
       ) : (
         <ul aria-label="Brands" className="divide-y divide-border">
@@ -92,7 +92,7 @@ function WebsiteSources({ brand, canManage }: { brand: Brand; canManage: boolean
     {!!required.length && <div role="alert" className="order-last flex w-full items-center gap-1.5 pl-6 text-xs font-medium text-amber-700 dark:text-amber-400 sm:order-none sm:mr-3 sm:w-auto sm:pl-0">
       <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
       {canManage ? <Link className="hover:underline" to={target} aria-label={`${message} for ${brand.brand_name || brand.name}`}>{message}</Link>
-        : <span>{message} with your account administrator</span>}
+        : <span>{message} with your workspace administrator</span>}
     </div>}
     <div className="flex shrink-0 items-center gap-2 sm:gap-3">
       {websiteProviders.map(provider => {

@@ -72,7 +72,7 @@ function CreditUsage({ data, limit }: { data: AccountUsage; limit: number }) {
       </dl>
       <p className="mt-3 text-xs leading-5 text-muted-foreground">A visibility check samples one prompt on one model or search surface. A full website crawl costs at least 1 credit. Connecting providers and viewing reports are free.
         {data.limits.max_crawl_urls != null && <> Each crawl can cover up to {data.limits.max_crawl_urls.toLocaleString()} URLs.</>}
-        {data.limits.concurrent_jobs != null && <> Your account runs up to {data.limits.concurrent_jobs} {data.limits.concurrent_jobs === 1 ? "task" : "tasks"} at a time.</>}
+        {data.limits.concurrent_jobs != null && <> Your workspace runs up to {data.limits.concurrent_jobs} {data.limits.concurrent_jobs === 1 ? "task" : "tasks"} at a time.</>}
       </p>
     </details>}
   </div>;
@@ -85,7 +85,7 @@ export function AccountUsageCard() {
   const { limits } = data;
   return <Card>
     <CardHeader>
-      <CardTitle>{limits.credits != null ? "Credit balance" : "Account usage"}</CardTitle>
+      <CardTitle>{limits.credits != null ? "Credit balance" : "Workspace usage"}</CardTitle>
       <p className="text-sm text-muted-foreground">Across all brands
         {data.starts_at && <> · {periodDate(data.starts_at)}</>}
         {data.ends_at && <> – {periodDate(data.ends_at)}</>}

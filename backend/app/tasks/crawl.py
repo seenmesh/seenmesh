@@ -28,7 +28,7 @@ def _crawl_request(ctx: TaskContext, domain: Domain, config: dict[str, Any]) -> 
     if policy is not None:
         # Also bound saved provider defaults, which never pass through job parameter validation.
         if policy.limits["max_crawl_urls"] < 1:
-            raise BudgetExceeded("Crawling is disabled for this account.")
+            raise BudgetExceeded("Crawling is disabled for this workspace.")
         ceilings = {"max_urls": policy.limits["max_crawl_urls"], "max_reqs_per_sec": 5, "workers": 3, "timeout": 20}
         for field, ceiling in ceilings.items():
             value = int(request.get(field, config.get(field, ceiling)))

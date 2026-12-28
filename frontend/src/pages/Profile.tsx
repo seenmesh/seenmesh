@@ -153,7 +153,7 @@ export function TimeZoneCard({ saved, csrf }: { saved: string | null; csrf?: str
           {success && <span role="status" className="text-sm text-muted-foreground">Time zone saved.</span>}
         </div>
         <div className="text-sm" aria-live="polite">{preview}</div>
-        <div className="text-xs text-muted-foreground">Applies across your accounts. Existing jobs keep their scheduled times.</div>
+        <div className="text-xs text-muted-foreground">Applies across your workspaces. Existing jobs keep their scheduled times.</div>
         <ErrorBox error={save.error} />
       </form>
     </CardContent>

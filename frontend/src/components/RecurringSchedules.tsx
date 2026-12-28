@@ -307,7 +307,7 @@ export function RecurringSchedules() {
       <ErrorBox error={usageError} />
       <ErrorBox error={setSchedule.error} />
       {hostedDashboard && <p className="text-sm text-muted-foreground">
-        {usage && !usage.enabled ? "New runs are paused for this account." : jobView.scheduleIntro}
+        {usage && !usage.enabled ? "New runs are paused for this workspace." : jobView.scheduleIntro}
       </p>}
       <div className="flex flex-wrap justify-end gap-2">
         <CsvExportButton filename="recurring-schedules.csv" rows={scheduleRows} defaultRows={scheduleRows.filter(row => row.schedule)}

@@ -130,7 +130,7 @@ test("entry pages remain available with no brands", async ({ page }, testInfo) =
   await expect(page.getByRole("heading", { name: "Brands", exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("empty.png") });
   await expect(page.getByText("No brands yet")).toBeVisible();
-  await expect(page.locator("aside nav").getByRole("link")).toHaveText(["Brands", "Integrations", "Team", "Account settings"]);
+  await expect(page.locator("aside nav").getByRole("link")).toHaveText(["Brands", "Integrations", "Team", "Workspace settings"]);
   await expect(page.getByRole("button", { name: "System settings" })).toHaveAttribute("aria-expanded", "false");
   const add = page.getByRole("button", { name: "Add", exact: true });
   await expect(add).toBeVisible();
@@ -138,10 +138,10 @@ test("entry pages remain available with no brands", async ({ page }, testInfo) =
   await expect(page.getByRole("link", { name: "Recently deleted", exact: true })).toBeFocused();
   await page.getByRole("link", { name: "Team", exact: true }).click();
   await expect(page.getByRole("heading", { name: /^Team/ })).toBeVisible();
-  await page.getByRole("link", { name: "Account settings", exact: true }).click();
-  await expect(page.getByRole("heading", { name: /^Account/, level: 1 })).toBeVisible();
-  await expect(page.getByLabel("Account name")).toHaveValue("Test account");
-  await expect(page.getByText("Account usage", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /^Workspace/, level: 1 })).toBeVisible();
+  await expect(page.getByLabel("Workspace name")).toHaveValue("Test account");
+  await expect(page.getByText("Workspace usage", { exact: true })).toHaveCount(0);
   expect(requests.some(r => r.path === "/usage/account")).toBe(false);
   await expect(page.getByRole("link", { name: "Billing" })).toHaveCount(0);
   expect(requests.filter((r) => r.path.startsWith("/brands/") && r.path !== "/brands/deleted")).toEqual([]);
@@ -1111,7 +1111,7 @@ for (const role of ["viewer", "editor", "owner"] as const) {
     // Settings folds open into its sub-pages, so it is a button like the report sections.
     await expect(sidebar.getByRole("button", { name: "Settings", exact: true })).toHaveCount(role === "owner" ? 1 : 0);
     // Brand permissions never grant system or account settings access.
-    await expect(sidebar.getByRole("link", { name: /^(Integrations|Team|Account settings)$/ })).toHaveCount(0);
+    await expect(sidebar.getByRole("link", { name: /^(Integrations|Team|Workspace settings)$/ })).toHaveCount(0);
     await expect(sidebar.getByRole("button", { name: "System settings" })).toHaveCount(0);
     for (const [route, heading, button] of [
       ["geo/prompts", "Prompts", "Add"],
@@ -1435,13 +1435,13 @@ test("account administrator creation skips individual brand assignments", async 
   await dialog.getByLabel("Email", { exact: true }).fill("admin2@example.com");
   await dialog.getByLabel("Temporary password", { exact: true }).fill("temporary-password");
   await dialog.getByRole("radiogroup", { name: "MockReal role" }).getByRole("radio", { name: "Editor" }).check();
-  await dialog.getByRole("combobox", { name: "Account role" }).selectOption("admin");
+  await dialog.getByRole("combobox", { name: "Workspace role" }).selectOption("admin");
   await expect(dialog.getByRole("group", { name: "Brand access" })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Add" }).click();
   await expect(dialog).toHaveCount(0);
   expect(requests.find(r => r.path === "/users" && r.method === "POST")?.body)
     .toMatchObject({ role: "admin", brand_assignments: [] });
-  await expect(page.getByRole("row").filter({ hasText: "admin2@example.com" })).toContainText("All brands · Account administrator");
+  await expect(page.getByRole("row").filter({ hasText: "admin2@example.com" })).toContainText("All brands · Workspace administrator");
 });
 
 test("brand rows highlight configured sources and warn only for GA4 and GSC", async ({ page }) => {
@@ -1672,7 +1672,7 @@ test("brand chat answers follow-ups, keeps the conversation when collapsed and r
   await expect(page.getByRole("textbox", { name: "Question about this brand" })).toBeVisible();
   await expect(page.getByText("Organic sessions fell by 18.", { exact: true })).toHaveCount(0);
   await page.goto("/account");
-  await expect(page.getByRole("heading", { name: /^Account/, level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Workspace/, level: 1 })).toBeVisible();
   await expect(page.getByRole("button", { name: "Ask", exact: true })).toHaveCount(0);
 });
 
@@ -1863,26 +1863,26 @@ test("switching accounts shows only that account's brands and survives refresh",
   }));
   for (const path of ["/providers", "/team", "/account"]) {
     await page.goto(path);
-    await expect(page.locator("aside").getByRole("button", { name: "Switch account" })).toBeVisible();
+    await expect(page.locator("aside").getByRole("button", { name: "Switch workspace" })).toBeVisible();
   }
-  await page.getByLabel("Account name").fill("Agency");
+  await page.getByLabel("Workspace name").fill("Agency");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await expect(page.getByText("Current password")).toHaveCount(0);
   await page.locator('aside a[href="/profile"]').click();
   await expect(page.getByRole("heading", { name: "Profile", exact: true })).toBeVisible();
   await expect(page.getByText("Current password")).toBeVisible();
-  await expect(page.locator("aside").getByRole("button", { name: "Switch account" })).toBeVisible();
+  await expect(page.locator("aside").getByRole("button", { name: "Switch workspace" })).toBeVisible();
   await page.goto("/brand/mockreal/overview");
   await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Switch account", includeHidden: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Switch workspace", includeHidden: true })).toHaveCount(0);
   await page.locator("aside").getByRole("link", { name: "Back to brands" }).click();
-  const switcher = page.locator("aside").getByRole("button", { name: "Switch account" });
+  const switcher = page.locator("aside").getByRole("button", { name: "Switch workspace" });
   await switcher.hover();
-  await expect(page.getByRole("tooltip")).toHaveText("Switch account");
+  await expect(page.getByRole("tooltip")).toHaveText("Switch workspace");
   await switcher.click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("button", { name: /Your account/ })).toHaveAttribute("aria-current", "true");
+  await expect(dialog.getByRole("button", { name: /Your workspace/ })).toHaveAttribute("aria-current", "true");
   await dialog.getByRole("button", { name: /^Client.*client@example.com/ }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("link", { name: "Open Hirelala" })).toBeVisible();
@@ -1895,16 +1895,16 @@ test("switching accounts shows only that account's brands and survives refresh",
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("link", { name: "Open Hirelala" })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  const mobileSwitcher = page.locator("header").getByRole("button", { name: "Switch account" });
+  const mobileSwitcher = page.locator("header").getByRole("button", { name: "Switch workspace" });
   await expect(page.locator("header").getByText("Client", { exact: true })).toBeVisible();
   await mobileSwitcher.focus();
-  await expect(page.getByRole("tooltip")).toHaveText("Switch account");
+  await expect(page.getByRole("tooltip")).toHaveText("Switch workspace");
   await mobileSwitcher.press("Escape");
   await expect(page.getByRole("tooltip")).toHaveCount(0);
   await mobileSwitcher.click();
   await expect(dialog.getByRole("button", { name: /^Client.*client@example.com/ })).toHaveAttribute("aria-current", "true");
-  const leave = dialog.getByRole("button", { name: "Leave account client@example.com" });
-  await expect(dialog.getByRole("button", { name: `Leave account ${admin.email}` })).toHaveCount(0);
+  const leave = dialog.getByRole("button", { name: "Leave workspace client@example.com" });
+  await expect(dialog.getByRole("button", { name: `Leave workspace ${admin.email}` })).toHaveCount(0);
   page.once("dialog", d => d.dismiss());
   await leave.click();
   await expect(leave).toBeVisible();
@@ -2527,14 +2527,14 @@ test("retired installation links open Data providers and account names remain ed
     "Data providers", "AI models",
   ]);
   await expect(page.getByLabel("Installation name")).toHaveCount(0);
-  await page.getByRole("link", { name: "Account settings", exact: true }).click();
-  const account = page.getByLabel("Account name");
+  await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
+  const account = page.getByLabel("Workspace name");
   await expect(account).toHaveValue("Test account");
-  await account.fill("Updated account");
+  await account.fill("Updated workspace");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await page.reload();
-  await expect(account).toHaveValue("Updated account");
+  await expect(account).toHaveValue("Updated workspace");
   expect(requests.some(r => r.path === "/organization")).toBe(false);
 });
 

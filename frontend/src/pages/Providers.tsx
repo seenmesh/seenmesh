@@ -315,7 +315,7 @@ export function ConfigureProvider({ group }: { group: ProviderGroup }) {
       </Button>
     </DialogTrigger>
     <DialogContent title={`Configure ${group.name}`} drawer
-      description="Changes apply to all accounts on this installation.">
+      description="Changes apply to all workspaces on this installation.">
       <ProviderConfiguration group={group} refresh={refresh} close={() => setOpen(false)} />
     </DialogContent>
   </Dialog>;

@@ -37,7 +37,7 @@ def get_policy(db: Session) -> AccountPolicy | None:
     account = _account(db)
     policy = db.get(AccountPolicy, account, populate_existing=True) if account else None
     if policy is None and get_settings().require_account_policy:
-        raise BudgetExceeded("Account limits are unavailable. Please contact support.")
+        raise BudgetExceeded("Workspace limits are unavailable. Please contact support.")
     return policy
 
 
@@ -58,7 +58,7 @@ def monitored_brand_ids(policy: AccountPolicy | None):
 def require_active(db: Session, brand_id: UUID | None = None, *, lock_brand: bool = False) -> AccountPolicy | None:
     policy = get_policy(db)
     if policy is not None and not current(policy, datetime.now(UTC)):
-        raise BudgetExceeded("Monitoring is paused for this account. Existing reports are still available.")
+        raise BudgetExceeded("Monitoring is paused for this workspace. Existing reports are still available.")
     if brand_id is not None:
         active = select(Brand.id).where(Brand.id == brand_id, Brand.deleted_at.is_(None))
         if lock_brand:
@@ -226,7 +226,7 @@ def reserve(db: Session, metric: str, amount: int, *, brand_id: UUID | None = No
             require_active(db, brand_id)
         return Reservation(db, None, amount)
     if account is None:
-        raise BudgetExceeded("An account is required to authorize work.")
+        raise BudgetExceeded("A workspace is required to authorize work.")
     entry_id = uuid4()
     with _independent(db) as ledger, ledger.begin():
         # All priced operations compete for the same account balance, including

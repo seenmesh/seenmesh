@@ -13,7 +13,7 @@ export function SystemSettingsPage({ section }: { section: keyof typeof systemSe
   if (!allowed) return <Navigate replace to={!user || user.role === "admin" ? integrationPaths.accounts : "/"} />;
   return <>
     <PageHeader title={systemSections[section].label} />
-    <p className="mb-4 text-sm text-muted-foreground">Changes apply to all accounts on this installation.</p>
+    <p className="mb-4 text-sm text-muted-foreground">Changes apply to all workspaces on this installation.</p>
     {section === "providers" ? <DataProviderStatus /> : <AiModels />}
   </>;
 }

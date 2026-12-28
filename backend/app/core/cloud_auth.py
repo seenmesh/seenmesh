@@ -22,7 +22,7 @@ def workspace_account(marker: str) -> UUID:
     try:
         selected = UUID(account)
     except ValueError:
-        raise HTTPException(401, "Select an account") from None
+        raise HTTPException(401, "Select a workspace") from None
     if prefix not in SESSION_MARKERS:
         raise HTTPException(401, "Cloud session required")
     return selected

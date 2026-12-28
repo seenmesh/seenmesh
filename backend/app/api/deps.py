@@ -66,12 +66,12 @@ def get_principal(request: Request, db: Session = Depends(get_db)) -> Principal:
     try:
         account = uuid.UUID(selected) if selected else user.personal_account_id
     except ValueError:
-        raise HTTPException(400, "Invalid account")
+        raise HTTPException(400, "Invalid workspace")
     role = "admin"
     if account != user.personal_account_id:
         membership = db.get(AccountMembership, (account, user.id))
         if not membership or not membership.is_active:
-            raise HTTPException(403, "Account access removed")
+            raise HTTPException(403, "Workspace access removed")
         role = membership.role
     db.info["account_id"] = account
     session.last_seen_at = datetime.now(UTC)
@@ -119,7 +119,7 @@ def resolve_cloud_user(request: Request, db: Session, account: uuid.UUID, data: 
         raise HTTPException(403, "Workspace access removed")
     selected = request.headers.get("x-account-id")
     if selected and selected != str(account):
-        raise HTTPException(403, "Invalid workspace account")
+        raise HTTPException(403, "Invalid workspace")
     if settings.shared_cloud and user.name != data["name"][:200]:
         user.name = data["name"][:200]
         db.commit()

@@ -15,7 +15,7 @@ export async function directoryRequest<T>(action: string, options?: RequestInit)
   });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
-    throw new Error(typeof error?.detail === "string" ? error.detail : `Could not load or update this account (${response.status}).`);
+    throw new Error(typeof error?.detail === "string" ? error.detail : `Could not load or update this workspace (${response.status}).`);
   }
   return response.json();
 }

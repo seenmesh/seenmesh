@@ -21,7 +21,7 @@ function AccountNameCard({ name, canEdit, onSave }: {
       e.preventDefault();
       if (changed && !save.isPending) save.mutate(value.trim());
     }}>
-      <Label htmlFor="settings-name">Account name</Label>
+      <Label htmlFor="settings-name">Workspace name</Label>
       <Input id="settings-name" value={value} maxLength={200} required
         readOnly={!canEdit} disabled={save.isPending} onChange={e => setDraft(e.target.value)} />
       <ErrorBox error={save.error} />
@@ -57,7 +57,7 @@ export function AccountPage() {
     await client.invalidateQueries({ queryKey: ["accounts"] });
   }
   return <>
-    <PageHeader title="Account settings" />
+    <PageHeader title="Workspace settings" />
     {settings.isLoading && <Loading />}
     <ErrorBox error={settings.error} />
     {name !== undefined && <AccountNameCard key={organizationId ?? accountId} name={name} canEdit={canEdit} onSave={rename} />}
