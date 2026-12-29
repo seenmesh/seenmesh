@@ -3,7 +3,7 @@ import importlib.util
 import os
 import uuid
 from pathlib import Path
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
@@ -72,6 +72,15 @@ def test_disabled_competitor_leaves_reports_and_stays_known(workspace):
     update_competitor(paused.id, CompetitorUpdate(is_active=False), brand, db)
     assert report() == ({"Kept"}, {"Kept"}, {"Kept"}, 2)
     assert D.disabled_competitor_hosts(db, brand.id) == {"paused.example"}
+    # The competitor list keeps the last figures on record, including after a newer run that did not look for it.
+    last = {"rate": 1.0, "previous": None, "observed_at": obs.observed_at.isoformat()}
+    assert D.disabled_competitor_visibility(db, brand.id) == {"Paused": last}
+    db.add(AIAnswerObservation(brand_id=brand.id, prompt_id=prompt.id, run_id=uuid.uuid4(), provider_key="openai",
+                               model="m", language="en", country="US", sample_index=0,
+                               observed_at=obs.observed_at + timedelta(days=1), brand_mentioned=False,
+                               own_domain_cited=False, answer_text="answer"))
+    db.flush()
+    assert D.disabled_competitor_visibility(db, brand.id) == {"Paused": last}
     # Still known, so discovery does not suggest it again.
     names, hosts = existing_keys(db, brand)
     assert "paused" in names and any("paused" in host for host in hosts)

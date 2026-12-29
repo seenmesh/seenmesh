@@ -3633,8 +3633,14 @@ test("competitor status is a badge that toggles, and the website shows on row ho
     { id: "old", name: "Old", aliases: [], notes: null, source: "manual", is_active: false },
     { id: "rival", name: "Rival", aliases: [], notes: null, source: "suggested:ai_citations", is_active: true },
   ] }));
-  await page.route(base + "/geo/visibility", route => route.fulfill({ json: { summary: { competitors: {} } } }));
+  await page.route(base + "/geo/visibility", route => route.fulfill({ json: {
+    summary: { competitors: { Rival: 0.5 } }, previous: null,
+    disabled_competitors: { Old: { rate: 0.4, previous: 0.2, observed_at: "2026-01-01T00:00:00Z" } },
+  } }));
   await page.goto("/brand/mockreal/competitors");
+  // A disabled competitor keeps its last recorded figures.
+  await expect(page.getByRole("row", { name: /Old/ })).toContainText("40%");
+  await expect(page.getByRole("row", { name: /Old/ })).toContainText("gaining +20 pts");
 
   // Disabled competitors are listed after the enabled ones.
   await expect(page.locator("tbody tr")).toHaveText([/Rival/, /Old/]);

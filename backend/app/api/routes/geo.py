@@ -105,6 +105,8 @@ def visibility(brand: Brand = Depends(get_brand), run_id: uuid.UUID | None = Non
     return {"summary": D.visibility_summary(db, brand.id, current), "previous": D.visibility_summary(db, brand.id, previous) if previous else None,
             "trend": D.visibility_trend(db, brand.id) if run_id is None else None,
             "by_prompt": D.visibility_by_prompt(db, brand.id, current) if current else [],
+            # Reports leave disabled competitors out. The competitor list still shows their last recorded figures.
+            "disabled_competitors": D.disabled_competitor_visibility(db, brand.id),
             "methodology": {**METHODOLOGY, "branded": BRANDED_NOTE}}
 
 

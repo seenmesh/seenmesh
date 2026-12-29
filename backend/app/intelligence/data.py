@@ -443,6 +443,34 @@ def disabled_competitors(db: Session, brand_id: uuid.UUID) -> list[Competitor]:
     return db.scalars(select(Competitor).where(Competitor.brand_id == brand_id, Competitor.is_active.is_(False))).all()
 
 
+def disabled_competitor_visibility(db: Session, brand_id: uuid.UUID) -> dict[str, dict[str, Any]]:
+    """The last AI mention rate recorded for each disabled competitor, for the competitor list only.
+
+    New runs do not look for a disabled competitor, so its figures come from the last run that mentioned it
+    and from the run before that one. Reports still leave it out.
+    """
+    names = {c.name for c in disabled_competitors(db, brand_id)}
+    if not names:
+        return {}
+    o, m = AIAnswerObservation, AIAnswerMention
+    valid = (o.brand_id == brand_id, o.error.is_(None))
+    runs = db.execute(select(o.run_id, func.max(o.observed_at).label("observed"), func.count().label("samples"))
+                      .where(*valid).group_by(o.run_id).order_by(desc("observed"))).all()
+    hits = {(run, name): count for run, name, count in db.execute(
+        select(o.run_id, m.entity_name, func.count(func.distinct(o.id))).join(m, m.observation_id == o.id)
+        .where(*valid, m.brand_id == brand_id, m.entity_type == "competitor", m.entity_name.in_(names))
+        .group_by(o.run_id, m.entity_name))}
+    out: dict[str, dict[str, Any]] = {}
+    for i, run in enumerate(runs):
+        older = runs[i + 1] if i + 1 < len(runs) else None
+        for name in names - out.keys():
+            if (run.run_id, name) in hits:
+                out[name] = {"rate": round(hits[run.run_id, name] / run.samples, 3),
+                             "previous": round(hits.get((older.run_id, name), 0) / older.samples, 3) if older else None,
+                             "observed_at": run.observed.isoformat()}
+    return out
+
+
 def disabled_competitor_hosts(db: Session, brand_id: uuid.UUID) -> set[str]:
     """Hosts of disabled competitors, in the form ranked keywords are stored under."""
     return {h.strip().lower().removeprefix("www.") for h in db.scalars(

@@ -25,7 +25,7 @@ import { CsvExportButton, type CsvColumn } from "@/components/ui/csv-export";
 
 interface Change { id: string; competitor: string | null; url: string; status_code: number | null; title: string | null; changed: boolean; change_ratio: number | null; diff_summary: { added?: string[]; removed?: string[]; prices_added?: string[]; prices_removed?: string[]; added_count?: number; removed_count?: number }; observed_at: string }
 interface Watched { url: string; competitor: string | null; last_observed_at: string; status_code: number | null; changed_last_time: boolean; title: string | null }
-interface Visibility { summary: { competitors: Record<string, number>; brand_mention_rate: number | null; samples: number }; previous: { competitors: Record<string, number>; brand_mention_rate: number | null } | null }
+interface Visibility { disabled_competitors?: Record<string, { rate: number; previous: number | null; observed_at: string }>; summary: { competitors: Record<string, number>; brand_mention_rate: number | null; samples: number }; previous: { competitors: Record<string, number>; brand_mention_rate: number | null } | null }
 const COMPETITOR_COLUMNS: CsvColumn<Competitor>[] = [
   { key: "name", label: "Competitor", value: (r) => r.name }, { key: "aliases", label: "Aliases", value: (r) => r.aliases.join(", ") },
   { key: "notes", label: "Description", value: (r) => r.notes }, { key: "source", label: "Found via", value: (r) => r.source },
@@ -103,12 +103,14 @@ function CompetitorTable({ pid, competitors, domains, onEdit }: { pid: string; c
   });
   const competitorsWithMetrics = competitors.map(competitor => {
     const sites = domains.filter(site => site.competitor_id === competitor.id);
-    const rate = vis?.summary.competitors[competitor.name];
-    const before = vis?.previous?.competitors[competitor.name];
+    // A disabled competitor is no longer tracked, so it shows the last figures on record.
+    const last = competitor.is_active ? undefined : vis?.disabled_competitors?.[competitor.name];
+    const rate = last ? last.rate : vis?.summary.competitors[competitor.name];
+    const before = last ? last.previous : vis?.previous?.competitors[competitor.name];
     const change = rate != null && before != null ? rate - before : null;
     const trend = change == null ? "—" : change >= 0.1 ? `gaining +${Math.round(change * 100)} pts`
       : change <= -0.1 ? `losing ${Math.round(change * 100)} pts` : "stable";
-    return { ...competitor, sites, rate, change, trend, watched: sites.reduce((n, site) => n + (site.watch_urls?.length ?? 0), 0) };
+    return { ...competitor, sites, rate, change, trend, lastTracked: last?.observed_at, watched: sites.reduce((n, site) => n + (site.watch_urls?.length ?? 0), 0) };
   });
   const sort = useNumericSort<(typeof competitorsWithMetrics)[number]>({ mentions: r => r.rate, watched: r => r.watched });
   const ordered = sort.apply(filters.apply(competitorsWithMetrics, {
@@ -167,7 +169,7 @@ function CompetitorTable({ pid, competitors, domains, onEdit }: { pid: string; c
                       onClick={() => setActive.mutate({ id: c.id, is_active: !c.is_active })}>{badge}</button>
                   );
                 })()}</TD>
-                <TD className="text-right tabular-nums">{rate != null ? fmtPct(rate, 0) : <span className="text-xs text-muted-foreground">—</span>}</TD>
+                <TD className="text-right tabular-nums">{rate != null ? <span data-tooltip={c.lastTracked ? `Last tracked ${fmtRelative(c.lastTracked)}. Not tracked while disabled.` : undefined}>{fmtPct(rate, 0)}</span> : <span className="text-xs text-muted-foreground">—</span>}</TD>
                 <TD>{change == null ? <span className="text-xs text-muted-foreground">—</span>
                   : change >= 0.1 ? <Badge variant="warning">{trend}</Badge>
                   : change <= -0.1 ? <Badge variant="success">{trend}</Badge>
