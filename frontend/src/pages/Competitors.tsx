@@ -111,11 +111,13 @@ function CompetitorTable({ pid, competitors, domains, onEdit }: { pid: string; c
     return { ...competitor, sites, rate, change, trend, watched: sites.reduce((n, site) => n + (site.watch_urls?.length ?? 0), 0) };
   });
   const sort = useNumericSort<(typeof competitorsWithMetrics)[number]>({ mentions: r => r.rate, watched: r => r.watched });
-  const rows = sort.apply(filters.apply(competitorsWithMetrics, {
+  const ordered = sort.apply(filters.apply(competitorsWithMetrics, {
     competitor: r => [r.name, ...r.aliases, ...r.sites.map(s => s.hostname), r.source], description: r => r.notes,
     mentions: r => fmtPct(r.rate, 0), trend: r => r.trend, watched: r => r.watched,
     status: r => r.is_active ? "enabled" : "disabled",
   }));
+  // Disabled competitors sit below the enabled ones, whatever the column sort.
+  const rows = [...ordered.filter(r => r.is_active), ...ordered.filter(r => !r.is_active)];
   const paged = usePaged(rows);
   if (!competitors.length) return (
     <EmptyState title="No competitors yet">

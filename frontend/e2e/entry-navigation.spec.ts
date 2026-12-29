@@ -3630,12 +3630,14 @@ test("competitor status is a badge that toggles, and the website shows on row ho
   const base = "**/api/brands/mockreal-id";
   await page.route(base + "/domains", route => route.fulfill({ json: [{ id: "site", role: "competitor", competitor_id: "rival", hostname: "rival.example", base_url: "https://rival.example/", watch_urls: [] }] }));
   await page.route(base + "/competitors", route => route.fulfill({ json: [
-    { id: "rival", name: "Rival", aliases: [], notes: null, source: "suggested:ai_citations", is_active: true },
     { id: "old", name: "Old", aliases: [], notes: null, source: "manual", is_active: false },
+    { id: "rival", name: "Rival", aliases: [], notes: null, source: "suggested:ai_citations", is_active: true },
   ] }));
   await page.route(base + "/geo/visibility", route => route.fulfill({ json: { summary: { competitors: {} } } }));
   await page.goto("/brand/mockreal/competitors");
 
+  // Disabled competitors are listed after the enabled ones.
+  await expect(page.locator("tbody tr")).toHaveText([/Rival/, /Old/]);
   const rival = page.getByRole("row", { name: /Rival/ });
   await expect(rival.getByText("auto", { exact: true })).toHaveAttribute("data-tooltip", "Auto-detected: found in AI answer citations");
   await expect(rival.getByRole("link", { name: "Rival" })).not.toHaveAttribute("title");
