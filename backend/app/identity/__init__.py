@@ -1,1 +1,1 @@
-"""Registration, session and account services for SeenMesh deployments."""
+"""Registration, session and account services for Seenmesh deployments."""

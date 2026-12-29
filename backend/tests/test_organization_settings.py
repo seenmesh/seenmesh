@@ -17,7 +17,7 @@ def test_installation_name_uses_system_role_independent_of_selected_account(monk
     app = FastAPI()
     app.include_router(router)
     db = Mock(spec=Session)
-    db.get.return_value = Organization(id=1, name="SeenMesh")
+    db.get.return_value = Organization(id=1, name="Seenmesh")
     user = User(role="member", personal_account_id=INITIAL_ACCOUNT)
     principal = Principal(user=user, account_id=INITIAL_ACCOUNT, account_role="admin")
     app.dependency_overrides[get_principal] = lambda: principal

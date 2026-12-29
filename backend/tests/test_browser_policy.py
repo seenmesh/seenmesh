@@ -31,7 +31,7 @@ def test_bootstrap_uses_fresh_response_nonce(monkeypatch, with_manifest):
 
 def test_swagger_bootstrap_matches_caddy_policy():
     # A FastAPI upgrade can change the generated script even if the URL stays the same.
-    docs = get_swagger_ui_html(openapi_url="/api/openapi.json", title="SeenMesh API - Swagger UI",
+    docs = get_swagger_ui_html(openapi_url="/api/openapi.json", title="Seenmesh API - Swagger UI",
                                oauth2_redirect_url="/docs/oauth2-redirect")
     script = re.search(rb"<script>(.*?)</script>", docs.body, re.S)[1]
     digest = base64.b64encode(hashlib.sha256(script).digest()).decode()

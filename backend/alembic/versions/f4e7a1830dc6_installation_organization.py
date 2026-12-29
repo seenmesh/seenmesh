@@ -17,7 +17,7 @@ def upgrade():
         sa.Column("name", sa.String(200), nullable=False),
         sa.CheckConstraint("id = 1", name="ck_organization_singleton"),
     )
-    op.bulk_insert(organizations, [{"id": 1, "name": os.getenv("ORGANIZATION_NAME") or "SeenMesh"}])
+    op.bulk_insert(organizations, [{"id": 1, "name": os.getenv("ORGANIZATION_NAME") or "Seenmesh"}])
     op.add_column("users", sa.Column("organization_id", sa.Integer, sa.ForeignKey("organizations.id"),
                                      nullable=False, server_default="1"))
 

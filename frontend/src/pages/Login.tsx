@@ -21,7 +21,7 @@ export interface LoginMeta {
 }
 
 const GOOGLE_ERRORS: Record<string, string> = {
-  disabled: "This SeenMesh login has been disabled.",
+  disabled: "This Seenmesh login has been disabled.",
   unverified: "That Google account has no verified email address.",
   link_required: "Sign in with your password and link Google from your profile.",
   mismatch: "That Google account is already linked to a different user.",
@@ -79,7 +79,7 @@ export function Login({ meta, googleError }: { meta: LoginMeta; googleError?: st
   };
 
   if (meta.cloud_login_enabled) return <div className="min-h-screen grid place-items-center">
-    <a className="underline" href={organizationId ? window.location.href : "/api/auth/cloud/login"}>Continue with SeenMesh Cloud</a>
+    <a className="underline" href={organizationId ? window.location.href : "/api/auth/cloud/login"}>Continue with Seenmesh Cloud</a>
   </div>;
 
   return <LoginForm mode={signup ? "signup" : (tokenMode ? "token" : "email")} google={googleEnabled ? {url: "/api/auth/google/login"} : undefined}

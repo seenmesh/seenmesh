@@ -1,7 +1,7 @@
 [project]
 name = "seenmesh-backend"
 version = "0.1.0"
-description = "SeenMesh - AI Customer Acquisition Intelligence Platform (backend API + worker)"
+description = "Seenmesh - AI Customer Acquisition Intelligence Platform (backend API + worker)"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi==0.115.6",

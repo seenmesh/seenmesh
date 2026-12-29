@@ -23,7 +23,7 @@ from app.services.providers import ProviderNotConfigured, build_adapter, is_pref
 
 ANALYST_PROVIDERS = ("openai", "claude", "gemini", "openai_compatible", "openrouter", "ollama")
 
-SYSTEM_PROMPT = """You are the growth analyst inside SeenMesh, a customer-acquisition intelligence platform.
+SYSTEM_PROMPT = """You are the growth analyst inside Seenmesh, a customer-acquisition intelligence platform.
 Your job: find concrete, evidence-backed things the brand "{brand}" ({description}) should do, and add them to the
 user's Growth Plan.
 

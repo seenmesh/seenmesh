@@ -18,10 +18,10 @@ from app.services.page_signals import contact_page_rank, has_direct_contact
 from app.services.plan_tracking import complete_actions_for_item, plan_targets, sync_reopened_action_status
 from app.services.plan_activity import record_activity
 
-_SETUP = {"setup:website": "SeenMesh setup", "setup:crawl": "Website audit", "setup:competitors": "SeenMesh setup",
-          "setup:keywords": "SeenMesh setup", "setup:prompts": "SeenMesh setup", "setup:ai_provider": "AI provider connection",
+_SETUP = {"setup:website": "Seenmesh setup", "setup:crawl": "Website audit", "setup:competitors": "Seenmesh setup",
+          "setup:keywords": "Seenmesh setup", "setup:prompts": "Seenmesh setup", "setup:ai_provider": "AI provider connection",
           "setup:search_console": "Search Console", "setup:analytics": "Website analytics",
-          "setup:marketing_profile": "SeenMesh setup"}
+          "setup:marketing_profile": "Seenmesh setup"}
 # Positive tests against each previously affected URL, including when metadata was unavailable in a later crawl.
 _PAGE_CHECKS = {
     "crawl:missing_title": lambda p: bool((p.title or "").strip()),

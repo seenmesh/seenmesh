@@ -61,7 +61,7 @@ def token_login(body: LoginChallenge, request: Request):
     """Check a browser's installation token without issuing a session."""
     settings = get_settings()
     if settings.cloud_client_id:
-        raise HTTPException(403, "Use SeenMesh Cloud to sign in")
+        raise HTTPException(403, "Use Seenmesh Cloud to sign in")
     _check_login(request, body.turnstile_token)
     supplied = request.headers.get("x-auth-token", "")
     expected = settings.app_auth_token
@@ -73,7 +73,7 @@ def token_login(body: LoginChallenge, request: Request):
 @identity_router.post("/auth/login", response_model=SessionOut)
 def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     if get_settings().cloud_client_id:
-        raise HTTPException(403, "Use SeenMesh Cloud to sign in")
+        raise HTTPException(403, "Use Seenmesh Cloud to sign in")
     _check_login(request, body.turnstile_token)
     user = db.scalar(select(User).where(func.lower(User.email) == body.email.lower()))
     if not verify_login_password(body.password, user.password_hash if user else None) or not user or not user.is_active:
@@ -86,7 +86,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
 @identity_router.post("/auth/signup", response_model=SessionOut, status_code=201)
 def signup(body: SignupIn, request: Request, db: Session = Depends(get_db)):
     if get_settings().cloud_client_id:
-        raise HTTPException(403, "Use SeenMesh Cloud to register")
+        raise HTTPException(403, "Use Seenmesh Cloud to register")
     _check_login(request, body.turnstile_token)
 
     def create_personal_account(name, email, encoded):
@@ -121,7 +121,7 @@ def google_login_post(request: Request, turnstile_token: str = Form("", alias="c
 
 def _start_google_login(db: Session):
     if get_settings().cloud_client_id:
-        raise HTTPException(403, "Use SeenMesh Cloud to sign in")
+        raise HTTPException(403, "Use Seenmesh Cloud to sign in")
     s = get_settings()
     if not s.google_login_enabled:
         raise HTTPException(404, "Google sign-in is not configured")
@@ -188,7 +188,7 @@ def _link_result(status: str) -> RedirectResponse:
 def google_login_callback(request: Request, state: str = Query(...), code: str | None = None,
                           error: str | None = None, db: Session = Depends(get_db)):
     if get_settings().cloud_client_id:
-        raise HTTPException(403, "Use SeenMesh Cloud to sign in")
+        raise HTTPException(403, "Use Seenmesh Cloud to sign in")
     flow = db.execute(delete(GoogleLoginState).where(GoogleLoginState.state == state)
                       .returning(GoogleLoginState.expires_at, GoogleLoginState.link_session_hash)).one_or_none()
     db.commit()
@@ -389,7 +389,7 @@ def invite(body: InvitationIn, db: Session = Depends(get_db), principal: Princip
     """Invite an email whether or not it has a login. The person joins when they accept the link."""
     settings = get_settings()
     if settings.cloud_client_id and not settings.shared_cloud:
-        raise HTTPException(409, "People join this workspace through SeenMesh Cloud")
+        raise HTTPException(409, "People join this workspace through Seenmesh Cloud")
     if body.role not in USER_ROLES:
         raise HTTPException(400, "Invalid workspace role")
     brand_roles: dict[str, str] = {}

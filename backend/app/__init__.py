@@ -1,1 +1,1 @@
-"""SeenMesh backend package."""
+"""Seenmesh backend package."""

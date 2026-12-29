@@ -1,4 +1,4 @@
-"""SeenMesh API."""
+"""Seenmesh API."""
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
@@ -27,7 +27,7 @@ async def lifespan(application: FastAPI):
         from app.core.tenancy import verify_shared_database
         verify_shared_database()
         if not application.state.hosted_identity and (not settings.cloud_client_id or not settings.cloud_client_secret):
-            raise RuntimeError("Shared SeenMesh requires cloud authentication")
+            raise RuntimeError("Shared Seenmesh requires cloud authentication")
     else:
         bootstrap_admin()
     yield
@@ -86,14 +86,14 @@ def meta():
             users_exist = bool(db.scalar(select(func.count()).select_from(User)))
     except Exception:  # noqa: BLE001 — database not ready yet
         users_exist = False
-    return {"name": "SeenMesh", "version": "0.1.0", "auth_required": True,
+    return {"name": "Seenmesh", "version": "0.1.0", "auth_required": True,
             "auth_mode": "users" if users_exist else "token", "users_exist": users_exist,
             "public_signup_enabled": settings.public_signup_enabled, "cloud_login_enabled": settings.identity_mode == "directory" or bool(settings.cloud_client_id),
             "google_login_enabled": settings.google_login_enabled, "turnstile": turnstile.public_config()}
 
 
 def create_app(identity_router: APIRouter = standalone_identity, principal=None) -> FastAPI:
-    app = FastAPI(title="SeenMesh API", version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json",
+    app = FastAPI(title="Seenmesh API", version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json",
                   redoc_url=None, lifespan=lifespan)
     if settings.identity_mode == "directory" and principal is None:
         if not settings.shared_cloud or not settings.cloud_issuer:

@@ -4,7 +4,7 @@ assistant in one go.
 
 Membership is decided by the playbook rule that produced the item (``PlanItem.source``), so it needs no schema
 change and follows the rules as they evolve. Rules that need content writing, analytics configuration, listings,
-or work inside SeenMesh itself are deliberately left out.
+or work inside Seenmesh itself are deliberately left out.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from app.intelligence.plan_catalog import plan_code
 from app.intelligence.playbook import FIX_RULES, SITE_RULES
 from app.models import AuditFinding, PlanItem, Brand
 
-# Everything the crawler flags page by page is a code (or template / server) fix. ``crawl:limit`` is a SeenMesh setting.
+# Everything the crawler flags page by page is a code (or template / server) fix. ``crawl:limit`` is a Seenmesh setting.
 DEVELOPER_SOURCES: frozenset[str] = frozenset(
     {f"crawl:{code}" for code in (*FIX_RULES, *SITE_RULES)}
     | {
@@ -123,7 +123,7 @@ def _pages_table(pages: list[dict[str, Any]], heading: str) -> list[str]:
             cells.append(_esc(", ".join(map(str, v)) if isinstance(v, list) else v))
         lines.append("| " + " | ".join(cells) + " |")
     if len(pages) > len(shown):
-        lines.append(f"| … {len(pages) - len(shown)} more page(s) with the same finding — see the full audit in SeenMesh |" + " |" * (len(head) - 1))
+        lines.append(f"| … {len(pages) - len(shown)} more page(s) with the same finding — see the full audit in Seenmesh |" + " |" * (len(head) - 1))
     return [*lines, ""]
 
 
@@ -149,16 +149,16 @@ def _generic_details(sugg: dict[str, Any]) -> list[str]:
 def _done_when(item: PlanItem) -> str:
     code = _crawl_code(item)
     if code:
-        return f"The next SeenMesh site audit reports no `{code}` findings on these pages."
+        return f"The next Seenmesh site audit reports no `{code}` findings on these pages."
     if item.source.startswith("robots:"):
         return "robots.txt is served as text/plain with HTTP 200 and no longer disallows the crawlers listed above; the next audit confirms it."
     if item.source == "lighthouse":
-        return "Lighthouse performance is 50 or above on every page listed; the next SeenMesh performance run confirms it."
+        return "Lighthouse performance is 50 or above on every page listed; the next Seenmesh performance run confirms it."
     if item.source == "signal:contact":
         return "The next audit finds an email address, phone link or chat link on the homepage or a key page such as Contact."
     if item.source.startswith("signal:") or item.source.startswith("business:"):
         return "The home page HTML returned by the server contains the element described above; the next audit detects it and closes this task automatically."
-    return "Deploy, then re-run the site audit in SeenMesh; the task is verified from the new crawl."
+    return "Deploy, then re-run the site audit in Seenmesh; the task is verified from the new crawl."
 
 
 def render_task(item: PlanItem, n: int, pages: list[dict[str, Any]] | None = None) -> str:
@@ -193,7 +193,7 @@ def render_brief(items: list[PlanItem], *, brand: str, site_url: str | None, pag
     now = (generated_at or datetime.now(UTC)).strftime("%Y-%m-%d")
     pages_by_id = pages_by_id or {}
     L = [f"# Website fixes for {brand} — developer brief", "",
-         f"Site: {site_url or 'see task URLs below'}  ", f"Generated: {now} by SeenMesh  ", f"Open tasks: {len(items)}" + (f" (plus {done_count} already done)" if done_count else ""), "",
+         f"Site: {site_url or 'see task URLs below'}  ", f"Generated: {now} by Seenmesh  ", f"Open tasks: {len(items)}" + (f" (plus {done_count} already done)" if done_count else ""), "",
          "## How to use this file", "",
          "Every task below can be completed by changing the website's source code, templates, HTTP headers or server configuration — "
          "no copywriting, no account setup. Work through them in order (highest impact first). Each task lists the affected URLs, "
@@ -202,7 +202,7 @@ def render_brief(items: list[PlanItem], *, brand: str, site_url: str | None, pag
          "template level where many pages share it, keep existing content and meaning intact, do not remove or rename pages, and "
          "summarise what you changed per task when finished. Ask before any change that alters visible copy beyond titles, "
          "descriptions and headings.", "",
-         "After deploying, re-run the site audit in SeenMesh (SEO Performance → Run crawl & audit); tasks whose findings disappear "
+         "After deploying, re-run the site audit in Seenmesh (SEO Performance → Run crawl & audit); tasks whose findings disappear "
          "are closed automatically.", ""]
     if not items:
         L += ["_Nothing to do: no open developer tasks right now._", ""]

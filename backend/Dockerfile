@@ -1,4 +1,4 @@
-# SeenMesh backend image. One body, two targets:
+# Seenmesh backend image. One body, two targets:
 #
 #   app      — the API, the migrations and the general worker. Plain Debian; no crawler binary.
 #   crawler  — the crawl worker. Adds the SiteOne Crawler binary, which needs glibc >= 2.38, so this target alone

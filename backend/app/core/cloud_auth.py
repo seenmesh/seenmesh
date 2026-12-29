@@ -75,7 +75,7 @@ def call_cloud(url, **kwargs):
     try:
         return httpx.request(timeout=5, url=url, **kwargs)
     except httpx.RequestError:
-        raise HTTPException(503, "SeenMesh Cloud is temporarily unavailable") from None
+        raise HTTPException(503, "Seenmesh Cloud is temporarily unavailable") from None
 
 
 def identity(token, organization=None, *, remember=False):

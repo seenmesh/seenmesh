@@ -17,7 +17,7 @@ const excluded = [
 ].join(",");
 
 function pageAddress(url: URL): string {
-  // Preserve SeenMesh deep links and filters. Sign-in callbacks can carry credentials in the URL.
+  // Preserve Seenmesh deep links and filters. Sign-in callbacks can carry credentials in the URL.
   const search = new URLSearchParams();
   for (const [key, value] of url.searchParams) {
     if (["item", "status", "q"].includes(key)) search.append(key, value);

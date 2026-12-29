@@ -1,4 +1,4 @@
-"""SeenMesh worker: consumes the PostgreSQL task queue and runs recurring schedules (APScheduler)."""
+"""Seenmesh worker: consumes the PostgreSQL task queue and runs recurring schedules (APScheduler)."""
 from __future__ import annotations
 
 import os

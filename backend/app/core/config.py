@@ -47,13 +47,13 @@ class Settings(BaseSettings):
     siteone_bin: str = Field(default="/opt/siteone-crawler/siteone-crawler", alias="SITEONE_BIN")
     crawl_max_urls_default: int = Field(default=500, alias="CRAWL_MAX_URLS_DEFAULT")
     crawl_max_reqs_per_sec: int = Field(default=5, alias="CRAWL_MAX_REQS_PER_SEC")
-    crawl_user_agent: str = Field(default="SeenMesh-Crawler/0.1 (+https://github.com/seenmesh/seenmesh)", alias="CRAWL_USER_AGENT")
+    crawl_user_agent: str = Field(default="Seenmesh-Crawler/0.1 (+https://github.com/seenmesh/seenmesh)", alias="CRAWL_USER_AGENT")
 
     # Outbound HTTP safety
     outbound_timeout_seconds: float = Field(default=20.0, alias="OUTBOUND_TIMEOUT_SECONDS")
     outbound_max_bytes: int = Field(default=5_000_000, alias="OUTBOUND_MAX_BYTES")
     # Hosts the SSRF guard may reach even though they resolve to a private address — for services you run
-    # alongside SeenMesh, e.g. an internal aggregator a custom adapter fetches from. Operator-controlled,
+    # alongside Seenmesh, e.g. an internal aggregator a custom adapter fetches from. Operator-controlled,
     # never settable from the UI.
     outbound_allow_hosts: str = Field(default="", alias="OUTBOUND_ALLOW_HOSTS")
 

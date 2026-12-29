@@ -23,7 +23,7 @@ def test_membership_follows_the_rule_that_produced_the_item():
     assert is_developer_item(item("signal:og"))
     assert is_developer_item(item("robots:ai_crawlers"))
     assert is_developer_item(item("business:favicon", section="business"))
-    # content, analytics configuration and SeenMesh settings are not code changes
+    # content, analytics configuration and Seenmesh settings are not code changes
     assert not is_developer_item(item("gsc:low_ctr"))
     assert not is_developer_item(item("analytics:no_conversion_event"))
     assert not is_developer_item(item("crawl:limit"))

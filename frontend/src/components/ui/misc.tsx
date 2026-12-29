@@ -11,7 +11,7 @@ export function usePageTitle(title: string) {
   useEffect(() => {
     if (!hostedDashboard) return;
     const previous = document.title;
-    document.title = `${title} - SeenMesh`;
+    document.title = `${title} - Seenmesh`;
     return () => { document.title = previous; };
   }, [title]);
 }

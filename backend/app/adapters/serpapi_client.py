@@ -1,6 +1,6 @@
 """Shared SerpApi transport.
 
-One account and one key serve three unrelated jobs in SeenMesh — AI answer surfaces (GEO), live SERP positions and
+One account and one key serve three unrelated jobs in Seenmesh — AI answer surfaces (GEO), live SERP positions and
 keyword discovery (SEO), and JavaScript rendering for page inspection — so the HTTP call, the error mapping and the
 quota report live here and each adapter only decides which `engine` to ask for.
 
