@@ -3624,3 +3624,28 @@ test("prompts show branded and demand, and visibility reports branded and non-br
   await expect(page.getByRole("row", { name: /Is MockReal worth it/ })).toContainText("informational · branded");
   await expect(page.getByRole("row", { name: /Which interview tool is best/ })).not.toContainText("branded");
 });
+
+test("competitor status is a badge that toggles, and the website shows on row hover", async ({ page }) => {
+  const requests = await mockApp(page);
+  const base = "**/api/brands/mockreal-id";
+  await page.route(base + "/domains", route => route.fulfill({ json: [{ id: "site", role: "competitor", competitor_id: "rival", hostname: "rival.example", base_url: "https://rival.example/", watch_urls: [] }] }));
+  await page.route(base + "/competitors", route => route.fulfill({ json: [
+    { id: "rival", name: "Rival", aliases: [], notes: null, source: "suggested:ai_citations", is_active: true },
+    { id: "old", name: "Old", aliases: [], notes: null, source: "manual", is_active: false },
+  ] }));
+  await page.route(base + "/geo/visibility", route => route.fulfill({ json: { summary: { competitors: {} } } }));
+  await page.goto("/brand/mockreal/competitors");
+
+  const rival = page.getByRole("row", { name: /Rival/ });
+  await expect(rival.getByText("auto", { exact: true })).toHaveAttribute("data-tooltip", "Auto-detected: found in AI answer citations");
+  await expect(rival.getByRole("link", { name: "Rival" })).not.toHaveAttribute("title");
+  const website = rival.getByText("rival.example");
+  await expect(website).toHaveCSS("opacity", "0");
+  await rival.hover();
+  await expect(website).toHaveCSS("opacity", "1");
+
+  const old = page.getByRole("row", { name: /Old/ });
+  await expect(old.getByText("disabled", { exact: true })).toHaveCount(1);
+  await rival.getByRole("button", { name: /Rival is enabled/ }).click();
+  await expect.poll(() => requests.find(r => r.method === "PATCH" && r.path.endsWith("/competitors/rival"))?.body).toEqual({ is_active: false });
+});

@@ -86,7 +86,7 @@ function sourceBadge(source: string | undefined) {
   const how = source.startsWith("suggested:ai_citations") ? "found in AI answer citations"
     : source.startsWith("suggested:ai:") ? `suggested by ${source.slice("suggested:ai:".length)} reading your site`
     : source;
-  return <Badge variant="muted" data-tooltip={how}>auto-detected</Badge>;
+  return <Badge variant="muted" data-tooltip={`Auto-detected: ${how}`}>auto</Badge>;
 }
 
 function CompetitorTable({ pid, competitors, domains, onEdit }: { pid: string; competitors: Competitor[]; domains: Domain[]; onEdit: (c: Competitor) => void }) {
@@ -114,6 +114,7 @@ function CompetitorTable({ pid, competitors, domains, onEdit }: { pid: string; c
   const rows = sort.apply(filters.apply(competitorsWithMetrics, {
     competitor: r => [r.name, ...r.aliases, ...r.sites.map(s => s.hostname), r.source], description: r => r.notes,
     mentions: r => fmtPct(r.rate, 0), trend: r => r.trend, watched: r => r.watched,
+    status: r => r.is_active ? "enabled" : "disabled",
   }));
   const paged = usePaged(rows);
   if (!competitors.length) return (
@@ -129,6 +130,7 @@ function CompetitorTable({ pid, competitors, domains, onEdit }: { pid: string; c
           <TH className="w-10"><SelectAllRows /></TH>
           <TH>Competitor{filters.control("competitor", "Competitor")}</TH>
           <TH>Description{filters.control("description", "Description")}</TH>
+          <TH>Status{filters.control("status", "Status")}</TH>
           {sort.header("mentions", "AI mentions", filters.control("mentions", "AI mentions"), "text-right")}
           <TH>Trend{filters.control("trend", "Trend")}</TH>
           {sort.header("watched", "Watched URLs", filters.control("watched", "Watched URLs"), "text-right")}
@@ -137,20 +139,32 @@ function CompetitorTable({ pid, competitors, domains, onEdit }: { pid: string; c
           {paged.items.map((c) => {
             const { sites, rate, change, trend } = c;
             return (
-              <TR key={c.id} className={c.is_active ? undefined : "text-muted-foreground"}><TD><SelectRow row={c} /></TD>
+              <TR key={c.id} className={c.is_active ? "group" : "group text-muted-foreground"}><TD><SelectRow row={c} /></TD>
                 <TD>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span>
                       {sites.length
-                        ? <a className="font-medium text-primary hover:underline" href={sites[0].base_url} target="_blank" rel="noreferrer" title={sites[0].hostname}>{c.name}</a>
+                        ? <a className="font-medium text-primary hover:underline" href={sites[0].base_url} target="_blank" rel="noreferrer">{c.name}</a>
                         : <span className="font-medium">{c.name}</span>}
                       {c.aliases.map(alias => <span key={alias} className="text-muted-foreground"> / {alias}</span>)}
                     </span>
-                    {sourceBadge(c.source)}{!c.is_active && <Badge variant="muted" data-tooltip="Left out of new runs and reports. Its history is kept.">disabled</Badge>}
+                    {sourceBadge(c.source)}
+                    {sites.length > 0 && <span className="text-xs font-extralight text-muted-foreground/80 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">{sites[0].hostname}</span>}
                   </div>
                   {sites.length > 1 && <div className="text-xs">{sites.slice(1).map((s, i) => <span key={s.id}>{i > 0 && ", "}<a className="text-primary hover:underline" href={s.base_url} target="_blank" rel="noreferrer">{s.hostname}</a></span>)}</div>}
                 </TD>
                 <TD className="max-w-md text-xs text-muted-foreground">{c.notes ? <div className="line-clamp-3">{c.notes}</div> : "—"}</TD>
+                <TD>{(() => {
+                  const badge = <Badge variant={c.is_active ? "success" : "muted"}>{c.is_active ? "enabled" : "disabled"}</Badge>;
+                  const meaning = c.is_active ? "Included in new runs and reports." : "Left out of new runs and reports. Its history is kept.";
+                  if (!canEdit) return <span data-tooltip={meaning}>{badge}</span>;
+                  return (
+                    <button type="button" className="rounded-md hover:opacity-80 disabled:opacity-50" disabled={setActive.isPending}
+                      aria-label={`${c.name} is ${c.is_active ? "enabled" : "disabled"}. Click to ${c.is_active ? "disable" : "enable"}.`}
+                      data-tooltip={`${meaning} Click to ${c.is_active ? "disable" : "enable"}.`}
+                      onClick={() => setActive.mutate({ id: c.id, is_active: !c.is_active })}>{badge}</button>
+                  );
+                })()}</TD>
                 <TD className="text-right tabular-nums">{rate != null ? fmtPct(rate, 0) : <span className="text-xs text-muted-foreground">—</span>}</TD>
                 <TD>{change == null ? <span className="text-xs text-muted-foreground">—</span>
                   : change >= 0.1 ? <Badge variant="warning">{trend}</Badge>
@@ -159,7 +173,6 @@ function CompetitorTable({ pid, competitors, domains, onEdit }: { pid: string; c
                 <TD className="text-right tabular-nums text-xs">{c.watched}</TD>
                 <TD className="whitespace-nowrap text-right">{canEdit && <>
                   <Button size="sm" variant="ghost" onClick={() => onEdit(c)}>Edit</Button>
-                  <Button size="sm" variant="ghost" disabled={setActive.isPending} onClick={() => setActive.mutate({ id: c.id, is_active: !c.is_active })}>{c.is_active ? "Disable" : "Enable"}</Button>
                   <Button size="sm" variant="ghost" onClick={() => { if (confirm(`Remove ${c.name}?`)) del.mutate(c.id); }}>Remove</Button>
                 </>}</TD>
               </TR>
