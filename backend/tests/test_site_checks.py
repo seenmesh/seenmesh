@@ -134,3 +134,11 @@ def test_audit_verifies_both_tasks_and_survives_plan_regeneration():
         db.flush()
         playbook.stage_journey_coverage(db, domain, run)
         assert headers.status == "skipped" and discovery.status == "todo"
+
+
+def test_analytics_tag_loaded_by_a_first_party_script_is_recognised():
+    page = "<html><head><script defer src='/static/site-analytics.js' data-stream='G-AB12CD34EF'></script></head><body>{}</body></html>"
+    assert extract_signals(page.format("Hello"), "https://example.com/")["analytics"] == ["google_analytics"]
+    for other in ("<div class='g-recaptcha'></div>", "Order G-AB12CD34EF shipped"):
+        plain = "<html><head></head><body>" + other + "</body></html>"
+        assert extract_signals(plain, "https://example.com/")["analytics"] == []

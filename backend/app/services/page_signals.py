@@ -33,7 +33,9 @@ CHAT_PATTERNS = re.compile(
 
 # Analytics / product-analytics tags we can recognise in page HTML.
 ANALYTICS_PATTERNS = {
-    "google_analytics": r"googletagmanager\.com/gtag/js|gtag\(|google-analytics\.com/analytics\.js|googletagmanager\.com/gtm\.js",
+    # A quoted GA4 measurement ID covers sites that load the tag from their own script file.
+    "google_analytics": r"googletagmanager\.com/gtag/js|gtag\(|google-analytics\.com/analytics\.js|googletagmanager\.com/gtm\.js"
+                        r"""|(?-i:["']G-[A-Z0-9]{6,12}["'])""",
     "plausible": r"plausible\.io/js", "umami": r"umami[^\"']*\.js|data-website-id",
     "posthog": r"posthog\.(com|init)", "matomo": r"matomo\.(js|php)|piwik",
     "fathom": r"usefathom\.com", "clarity": r"clarity\.ms", "hotjar": r"hotjar\.com",
