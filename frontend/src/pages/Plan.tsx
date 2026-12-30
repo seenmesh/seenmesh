@@ -522,7 +522,7 @@ export function PlanItemPage() {
   if (error) return <ErrorBox error={error} />;
   const all = data ? allPlanItems(data) : [];
   const item = all.find(i => i.id === (data?.merged_items?.[itemId ?? ""] ?? itemId));
-  const back = <Link to="/plan" className="mb-4 inline-flex items-center gap-1 text-sm text-primary hover:underline"><ChevronLeft className="h-4 w-4" /> Back to plan</Link>;
+  const back = <Link to="/plan" className="mb-1 inline-flex h-8 items-center gap-1 text-sm text-primary hover:underline"><ChevronLeft className="h-4 w-4" /> Back to plan</Link>;
   if (!item) return <div>{back}<EmptyState title="Task not found">It may have been completed or rebuilt. <Link className="text-primary underline" to="/plan">Open the plan</Link>.</EmptyState></div>;
   return (
     <div>

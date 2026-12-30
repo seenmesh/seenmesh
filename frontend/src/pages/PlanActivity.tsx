@@ -73,7 +73,7 @@ function ActivityTable({ brandId, item }: { brandId: string; item: string | null
   }
 
   return <div>
-    <Link to="/plan" className="mb-4 inline-flex items-center gap-1 text-sm text-primary hover:underline">
+    <Link to="/plan" className="mb-1 inline-flex h-8 items-center gap-1 text-sm text-primary hover:underline">
       <ChevronLeft aria-hidden="true" className="h-4 w-4" /> Back to plan
     </Link>
     <PageHeader title={item ? "Task activity" : "Growth Plan activity"} actions={<>
