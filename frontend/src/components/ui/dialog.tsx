@@ -21,8 +21,9 @@ const DrawerContent = forwardRef<HTMLDivElement, DialogPrimitive.DialogContentPr
   );
 });
 
-export function DialogContent({ className, bodyClassName, inlineDescription = false, drawer = false, headerAction, children, title, description, ...props }: DialogPrimitive.DialogContentProps & { title: string; description?: string; bodyClassName?: string; inlineDescription?: boolean; drawer?: boolean; headerAction?: ReactNode }) {
+export function DialogContent({ className, bodyClassName, inlineDescription = false, drawer = false, headerAction, titlePrefix, children, title, description, ...props }: DialogPrimitive.DialogContentProps & { title: string; description?: string; bodyClassName?: string; inlineDescription?: boolean; drawer?: boolean; headerAction?: ReactNode; titlePrefix?: ReactNode }) {
   const Content = drawer ? DrawerContent : DialogPrimitive.Content;
+  const heading = <DialogPrimitive.Title className="min-w-0 break-words text-lg font-semibold">{title}</DialogPrimitive.Title>;
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
@@ -31,7 +32,9 @@ export function DialogContent({ className, bodyClassName, inlineDescription = fa
         {...props}
       >
         <div className={cn(drawer && "pr-6", headerAction && "flex items-start justify-between gap-3", inlineDescription && "flex flex-wrap items-baseline gap-x-3 gap-y-1 pr-6")}>
-          <DialogPrimitive.Title className="min-w-0 break-words text-lg font-semibold">{title}</DialogPrimitive.Title>
+          {titlePrefix
+            ? <div className="flex min-w-0 items-start gap-2">{titlePrefix}{heading}</div>
+            : heading}
           {headerAction}
           {description ? <DialogPrimitive.Description className={cn("text-sm text-muted-foreground", !inlineDescription && "mt-1")}>{description}</DialogPrimitive.Description> : <DialogPrimitive.Description className="sr-only">{title}</DialogPrimitive.Description>}
         </div>
