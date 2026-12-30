@@ -281,7 +281,7 @@ test("Only mine combines with task filters and individual fixes export as plan t
   await expect(drawer.getByText("Update broken links to point to working pages.")).toBeVisible();
   await expect(drawer.getByText("Long explanation of broken links.")).toBeHidden();
   await expect(drawer.getByText("Replace the broken link.")).toBeHidden();
-  await drawer.getByText("How to do it (1 step)").click();
+  await drawer.getByText("How to do it").click();
   await expect(drawer.getByText("Replace the broken link.")).toBeVisible();
   await expect.poll(() => drawer.evaluate(el => Math.abs(el.getBoundingClientRect().right - window.innerWidth))).toBeLessThan(2);
   await expect(page).toHaveURL(/item=links(?:&|$)/);
@@ -3000,12 +3000,12 @@ test("email signup shows a compact task with optional evidence and a searchable 
   await expect(drawer.getByText(/Next check/)).toBeVisible();
   await expect(drawer.getByRole("button", { name: "Re-check" })).toBeVisible();
   await expect(drawer.getByText(/Before-and-after tracking/)).toHaveCount(0);
-  await expect(drawer.getByRole("heading", { name: "How to do it (2 steps)" })).toBeVisible();
+  await expect(drawer.getByRole("heading", { name: "How to do it" })).toBeVisible();
   await expect(drawer.getByText(task.quick_steps[0])).toBeVisible();
   await expect(drawer.getByText(task.quick_steps[1])).toBeVisible();
   await expect(drawer.getByText(task.why)).toBeHidden();
   await expect(drawer.getByText(task.steps[0])).toBeHidden();
-  const stepsY = (await drawer.getByRole("heading", { name: "How to do it (2 steps)" }).boundingBox())!.y;
+  const stepsY = (await drawer.getByRole("heading", { name: "How to do it" }).boundingBox())!.y;
   expect(stepsY).toBeLessThan((await drawer.getByText(/Next check/).boundingBox())!.y);
   await drawer.getByText("Background and evidence").click();
   await expect(drawer.getByText(task.steps[0])).toBeVisible();
@@ -3033,7 +3033,7 @@ test("Growth Plan renders Markdown without linking URLs or page names inside com
   await page.goto("/brand/mockreal/plan");
   await page.getByRole("button", { name: item.title, exact: true }).click();
   const drawer = page.getByRole("dialog");
-  await expect(drawer.getByRole("heading", { name: "How to do it (1 step)" })).toBeVisible();
+  await expect(drawer.getByRole("heading", { name: "How to do it" })).toBeVisible();
   await expect(drawer.getByRole("link", { name: "SEO Performance" })).toHaveAttribute("href", "/brand/mockreal/seo/audit-and-pages");
   await expect(drawer.locator("code").first()).toHaveText("HSTS");
   await drawer.getByText("Background and evidence").click();

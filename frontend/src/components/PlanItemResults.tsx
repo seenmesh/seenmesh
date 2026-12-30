@@ -220,7 +220,7 @@ export function useTaskRecheck(item: PlanItem, pid: string, canEdit: boolean, on
       {checking ? "Checking…" : "Re-check"}
     </Button>,
     feedback: recheck.error ? <ErrorBox error={recheck.error} /> : message
-      ? <p role="status" className="text-xs text-muted-foreground">{message}</p> : null,
+      ? <p role="status" className="text-sm font-medium">{message}</p> : null,
   };
 }
 

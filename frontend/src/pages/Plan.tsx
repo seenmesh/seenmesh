@@ -714,7 +714,7 @@ function TaskSummary({ text }: { text?: string }) {
   if (!text) return null;
   const long = text.length > 125 || text.split("\n").length > 2;
   const preview = text.split("\n", 2).join("\n").slice(0, 125).replace(/\s+\S*$/, "");
-  return <p className="whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">
+  return <p className="whitespace-pre-line font-medium [overflow-wrap:anywhere]">
     {long && !expanded ? preview + "…" : text}
     {long && <button type="button" className="ml-2 text-primary hover:underline" aria-expanded={expanded}
       onClick={() => setExpanded(!expanded)}>{expanded ? "Show less" : "Show more"}</button>}
@@ -727,7 +727,7 @@ function TaskSteps({ item }: { item: PlanItem }) {
   const instructions = <ol className="mt-2 list-decimal space-y-1.5 pl-5">
     {steps.map((step, i) => <li key={i}><TaskText text={step} step /></li>)}
   </ol>;
-  const heading = `How to do it (${steps.length} ${steps.length === 1 ? "step" : "steps"})`;
+  const heading = "How to do it";
   return item.quick_steps?.length ? (
     <section>
       <h2 className="font-medium">{heading}</h2>
