@@ -46,8 +46,16 @@ def test_destinations_and_account_grants(monkeypatch):
         monkeypatch.setattr(settings, var, "secret")
         monkeypatch.setattr(settings, "openai_compatible_base_url", "https://operator.example/v1/")
         cls = get_adapter_class(key)
-        assert providers.resolved_credentials(None, cls, None, {"base_url": url}) == {"api_key": "secret"}
-        assert not providers.resolved_credentials(None, cls, None, {"base_url": "https://other.example"})
+        found = providers.resolved_credentials(None, cls, None, {"base_url": url})
+        assert found.pop("api_key") == "secret"
+        elsewhere = providers.resolved_credentials(None, cls, None, {"base_url": "https://other.example"})
+        if key == "openai":
+            assert not found and not elsewhere
+            continue
+        # The key travels with its own endpoint, so a saved address cannot send it anywhere else.
+        assert found == {"base_url": "https://operator.example/v1/"} and elsewhere["base_url"] == found["base_url"]
+        with providers.build_connectionless_adapter(key, {"base_url": "https://other.example"})._client() as client:
+            assert str(client.base_url) == "https://operator.example/v1/"
     assert providers.resolved_credentials(None, get_adapter_class("google_search_console"), None,
                                           stored={"refresh_token": "grant"}) == {"refresh_token": "grant"}
 

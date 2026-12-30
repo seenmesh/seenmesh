@@ -49,9 +49,11 @@ Browse the [local API docs](http://localhost:8888/api/docs). For automation, gen
 
 ## Configuration
 
-Add provider keys under **System settings → Data providers**. Select the key beside a provider, enter the value and save. Seenmesh encrypts saved keys with `APP_SECRET_KEY` and never shows them again. The API, workers and crawler start using a change within about ten seconds, without a restart.
+Add provider keys under **System settings → Data providers**. Select the key beside a provider, enter the value and save. You can add several keys for one provider, and remove any of them later. Seenmesh encrypts saved keys with `APP_SECRET_KEY` and never shows them again. The API, workers and crawler start using a change within about ten seconds, without a restart.
 
-You can also set any [provider variable](#environment-variables) in the installation’s private `.env` file. A value set there takes priority, shows as **Environment** and can only be changed there. All accounts on the installation share these keys. For example, `SERPAPI_API_KEY=first,second` rotates keys when adapters are created within each process. Spaces, empty entries and duplicate keys are ignored. Interchangeable API keys retry on HTTP 429. For paired credentials such as DataForSEO login and password, list the matching values in the same order. Incomplete pairs are skipped and requests never retry as a different user. Use one trusted endpoint for `OPENAI_COMPATIBLE_BASE_URL`.
+You can also set any [provider variable](#environment-variables) in the installation’s private `.env` file. Each variable holds one value there. If you list several separated by commas, only the first is used. That key is key 1 in Data providers and can only be changed in the file. Keys added in Data providers follow it as key 2, key 3 and so on.
+
+All accounts on the installation share these keys, and all keys for a provider are used in turn. Interchangeable API keys retry on HTTP 429 with the next key. Paired credentials such as a DataForSEO login and password are entered together as one pair. Incomplete pairs are skipped and requests never retry as a different user. An OpenAI-compatible endpoint is a pair of base URL and API key, and the key is optional. Each key is sent only to the endpoint it was entered with. If you add several pairs, they must serve the same models.
 
 ### Installation settings
 
@@ -59,7 +61,7 @@ Core and Cloud use the same system provider and model catalog tables in their ow
 
 Upgrading leaves old account provider records in place for history. The new tables start empty so a customer’s settings cannot silently become system defaults. For a reviewed single-owner installation, run `python -m app.services.import_system_providers --expected N` in the migration environment after upgrading. Replace `N` with the number of reviewed standard configurations. The import validates a limited set of known adapters and excludes website logins and custom sources. Add `--apply` to import once. Review enabled schedules first because more accounts can now use paid services.
 
-In **Data providers**, key and pair numbers follow the original comma positions, including gaps. Incomplete and duplicate entries are marked. Each manual test checks only the selected credential and may use provider quota or incur charges. The result shows the service, time, duration and troubleshooting hints. Hover over or focus a saved status to review the result without calling the provider again. Results are shared across deployment admins and reset when credentials or endpoints change. Credential values and raw provider responses stay out of the report.
+In **Data providers**, the icon before each variable shows whether it is set. Hover over or focus the icon to see whether the value comes from `.env`, from keys added here, or both. Incomplete and duplicate entries are marked. Each manual test checks only the selected credential and may use provider quota or incur charges. The result shows the service, time, duration and troubleshooting hints. Hover over or focus a saved status to review the result without calling the provider again. Results are shared across deployment admins and reset when credentials or endpoints change. Credential values and raw provider responses stay out of the report.
 
 Before upgrading, set deployment-owned keys for any integrations previously using saved keys. Old key records are ignored and retained for rollback. Keep `APP_SECRET_KEY` unchanged so encrypted account grants remain usable. After changes, run `docker compose up -d` to recreate affected services. Recheck status and run a small job to verify access.
 
@@ -88,8 +90,8 @@ Only `DATABASE_URL` and `APP_SECRET_KEY` are required. [`scripts/init-env.sh`](.
 | `OUTBOUND_ALLOW_HOSTS` | Comma-separated hosts, or `host:port`, that the URL guard may reach even though they resolve to a private address. Leave empty unless a service you run beside Seenmesh needs it. |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | OAuth client for [Search Console, Analytics 4](#google-search-console-and-google-analytics) and Google sign-in |
 | `BING_OAUTH_CLIENT_ID`, `BING_OAUTH_CLIENT_SECRET` | OAuth client for [Bing Webmaster Tools](#bing-webmaster-tools) |
-| `OLLAMA_BASE_URL`, `OPENAI_COMPATIBLE_BASE_URL` | The one trusted endpoint for each of these providers. Endpoint addresses are only read from the environment. |
-| Provider keys | Optional. Usually saved under Data providers instead. `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `PERPLEXITY_API_KEY`, `OPENROUTER_API_KEY`, `OLLAMA_API_KEY`, `OPENAI_COMPATIBLE_API_KEY`, `GOOGLE_API_KEY`, `SERPAPI_API_KEY`, `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD`, `AHREFS_API_TOKEN`, `SEMRUSH_API_KEY`, `APIFY_API_TOKEN`, `BING_API_KEY`, `BLUESKY_HANDLE` and `BLUESKY_APP_PASSWORD`, `INSTAGRAM_USER_ID` and `INSTAGRAM_ACCESS_TOKEN`, `REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET`, `X_BEARER_TOKEN` |
+| `OLLAMA_BASE_URL` | The one trusted Ollama endpoint. This address is only read from the environment. |
+| Provider keys | Optional, one value each. Usually added under Data providers instead. `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `PERPLEXITY_API_KEY`, `OPENROUTER_API_KEY`, `OLLAMA_API_KEY`, `OPENAI_COMPATIBLE_BASE_URL` and `OPENAI_COMPATIBLE_API_KEY`, `GOOGLE_API_KEY`, `SERPAPI_API_KEY`, `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD`, `AHREFS_API_TOKEN`, `SEMRUSH_API_KEY`, `APIFY_API_TOKEN`, `BING_API_KEY`, `BLUESKY_HANDLE` and `BLUESKY_APP_PASSWORD`, `INSTAGRAM_USER_ID` and `INSTAGRAM_ACCESS_TOKEN`, `REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET`, `X_BEARER_TOKEN` |
 
 ## Google Search Console and Google Analytics
 

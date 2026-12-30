@@ -1,7 +1,7 @@
 import { fmtDateTime } from "@/lib/time";
 import { hostedDashboard } from "@/lib/workspace";
 import { ProviderLabel } from "@/components/ProviderLabel";
-import { BugPlay, CircleCheck, CircleMinus, KeyRound, LoaderCircle, Settings } from "lucide-react";
+import { BugPlay, CircleCheck, CircleMinus, KeyRound, LoaderCircle, Plus, Settings, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { llmProviders } from "@/lib/llm-providers";
@@ -29,6 +29,8 @@ interface KeyCheck {
   reason?: keyof typeof failureHints;
   missing?: string[];
   duplicate_of?: number;
+  // Entry 1 comes from the environment when it is set there. Entries saved here follow it.
+  source?: "environment" | "saved";
 }
 
 interface ProviderStatus extends ProviderGroup {
@@ -39,10 +41,13 @@ interface ProviderStatus extends ProviderGroup {
   // Variables that currently have a value, from the environment or saved here.
   environment: string[];
   environment_variables: string[];
-  // Keys that can be saved here, and those whose saved value is in use.
+  // Variables that make up one entry that can be added here.
   editable_variables?: string[];
-  saved?: string[];
+  // Where each variable's values come from.
+  origins?: Record<string, ("environment" | "saved")[]>;
 }
+
+const envFile = hostedDashboard ? "cloud/.env" : "core/.env";
 
 const credentialSections = [
   { title: "LLM", providers: [...llmProviders.values()] },
@@ -148,17 +153,21 @@ function ProviderConfiguration({ group, refresh, close }: { group: ProviderGroup
           setDrafts(previous => ({ ...previous, [key]: Object.fromEntries(Object.entries(next).filter(([field, value]) => initial[field] !== value)) }))} />
       </section>)}
       <ErrorBox error={save.error} />
-      <div className="flex justify-end gap-2 border-t pt-4">
+      <div className="flex justify-end gap-2 pt-4">
         <Button type="button" variant="ghost" onClick={close}>Cancel</Button><Button type="submit">Save</Button>
       </div>
     </fieldset>
   </form>;
 }
 
-function StatusIcon({ ready }: { ready: boolean }) {
+function StatusIcon({ ready, origins = [] }: { ready: boolean; origins?: string[] }) {
   const Icon = ready ? CircleCheck : CircleMinus;
-  return <Icon role="img" aria-label={ready ? "Configured" : "Not configured"}
-    className={`h-5 w-5 ${ready ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}`} />;
+  const from = origins.map(origin => origin === "saved" ? "added here" : `set in ${envFile}`).join(" and ");
+  const label = !ready ? "Not configured" : from ? `Configured · ${from}` : "Configured";
+  return <span tabIndex={0} data-tooltip={label} className="inline-flex shrink-0 rounded-full">
+    <Icon role="img" aria-label={label}
+      className={`h-5 w-5 ${ready ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}`} />
+  </span>;
 }
 
 const failureHints = {
@@ -175,7 +184,7 @@ function checkHint(check: KeyCheck) {
   switch (check.status) {
     case "passed": return "The provider health check succeeded.";
     case "failed": return failureHints[check.reason ?? "failed"];
-    case "incomplete": return `Missing ${check.missing?.join(", ")} at position ${check.position}. Keep the values in both lists aligned.`;
+    case "incomplete": return `Missing ${check.missing?.join(", ")} at position ${check.position}. ${check.source === "saved" ? "Remove this entry and add it again." : `Set the missing value in ${envFile}.`}`;
     case "blocked": return "Check the provider URL in the deployment environment before testing this key.";
     case "duplicate": return `This entry repeats position ${check.duplicate_of}. Test that entry instead.`;
     case "untested": return "This credential hasn’t been tested yet.";
@@ -273,8 +282,8 @@ export function DataProviderStatus() {
   return <div className="max-w-5xl">
     <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="space-y-1 text-sm text-muted-foreground">
-        <p>Select the key beside a provider to save its credentials here. A value set in <code>{hostedDashboard ? "cloud/.env" : "core/.env"}</code> takes priority and can only be changed there. Paired values match by comma position.</p>
-        <p>Hover over a status to review the last result. Select Test to check all available keys and pairs. Checks may use provider quota or incur charges.</p>
+        <p>Select the key beside a provider to add API keys. <code>{envFile}</code> holds one key per provider, listed as key 1. Keys added here follow it, and all of them are used in turn.</p>
+        <p>Hover over an icon to see where a key is set, or over a status to review the last result. Select Test to check all available keys and pairs. Checks may use provider quota or incur charges.</p>
       </div>
       <div className="flex shrink-0 items-center gap-2 self-end sm:self-start">
         <TableRefreshButton refreshing={status.isFetching} disabled={tests.busy} onRefresh={() => { tests.reset(); status.refetch(); }} />
@@ -287,21 +296,19 @@ export function DataProviderStatus() {
       </div>
     </div>
     {status.error ? <ErrorBox error={status.error} /> : !status.data ? <Loading /> : !status.data.length ? <p>No data providers found.</p> :
-    <Table aria-label="Data providers" className="provider-status-table"><THead><TR><TH>Provider</TH><TH>Credentials</TH><TH>Status</TH><TH>Key checks</TH></TR></THead>
+    <Table aria-label="Data providers" className="provider-status-table"><THead><TR><TH>Provider</TH><TH>Environment</TH><TH>Key checks</TH></TR></THead>
       {sections.map(([title, rows]) => <TBody key={title} aria-label={title}>
-        <TR><TH scope="rowgroup" colSpan={4} className="bg-muted text-foreground">{title}</TH></TR>
+        <TR><TH scope="rowgroup" colSpan={3} className="bg-muted text-foreground">{title}</TH></TR>
         {rows.map(group => <TR key={group.id}>
           <TD><div className="flex items-center gap-1">
             <ProviderLabel id={group.id} name={group.name} />
             {group.editable && <ConfigureProvider group={group.editable} />}
             {!!group.editable_variables?.length && <EditCredentials group={group} />}
           </div></TD>
-          <TD>{!group.environment_variables.length && "—"}{group.environment_variables.map(name =>
-            <div key={name} className="flex items-center gap-2 py-0.5"><StatusIcon ready={group.environment.includes(name)} />
-              <code className="break-all text-xs">{name}</code>
-              {group.environment.includes(name) && <span className="whitespace-nowrap text-xs text-muted-foreground">
-                {group.saved?.includes(name) ? "Saved here" : "Environment"}</span>}</div>)}</TD>
-          <TD>{!group.environment_variables.length ? "Built in" : group.configured ? "Configured" : "Not configured"}</TD>
+          <TD>{!group.environment_variables.length && <span className="text-muted-foreground">Built in</span>}
+            {group.environment_variables.map(name => <div key={name} className="flex items-center gap-2 py-0.5">
+              <StatusIcon ready={group.environment.includes(name)} origins={group.origins?.[name]} />
+              <code className="break-all text-xs">{name}</code></div>)}</TD>
           <TD className="min-w-48">{group.checks?.length
             ? group.checks.map(check => <CredentialCheck key={check.position} group={group} check={check} tests={tests} />)
             : <span className="text-muted-foreground">—</span>}</TD>
@@ -329,47 +336,70 @@ export function ConfigureProvider({ group }: { group: ProviderGroup }) {
   </Dialog>;
 }
 
+const secretName = /KEY|TOKEN|PASSWORD|SECRET/;
+
 function CredentialForm({ group, close }: { group: ProviderStatus; close: () => void }) {
   const qc = useQueryClient();
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [removed, setRemoved] = useState<Record<string, boolean>>({});
+  const fields = group.editable_variables ?? [];
+  const noun = group.paired ? "pair" : "key";
+  const [added, setAdded] = useState<Record<string, string>[]>(group.checks.length ? [] : [{}]);
+  const [removed, setRemoved] = useState<number[]>([]);
   const save = useMutation({
-    mutationFn: (changes: Record<string, string>) => api.put("/integrations/credentials", { values: changes }),
+    mutationFn: (change: { add: Record<string, string>[]; remove: number[] }) =>
+      api.put("/integrations/credentials", { provider_key: group.provider_keys[0], ...change }),
     onSuccess: async () => {
       await Promise.all(["provider-status", "system-connections", "llm-settings", "job-catalog", "overview"].map(key =>
         qc.invalidateQueries({ queryKey: [key] })));
       close();
     },
   });
-  const fields = group.editable_variables ?? [];
   return <form onSubmit={event => {
     event.preventDefault();
-    const changes = Object.fromEntries(fields.flatMap(name =>
-      removed[name] ? [[name, ""]] : values[name]?.trim() ? [[name, values[name]]] : []));
-    if (Object.keys(changes).length) save.mutate(changes);
+    const add = added.map(entry => Object.fromEntries(Object.entries(entry).map(([name, value]) => [name, value.trim()])
+      .filter(([, value]) => value))).filter(entry => Object.keys(entry).length);
+    if (add.length || removed.length) save.mutate({ add, remove: removed });
     else close();
   }}>
     <fieldset disabled={save.isPending} className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Values are encrypted and can’t be viewed again. Separate several keys with commas.
-        {group.paired && " Keep paired values in the same order."}
+        All {noun}s listed here are used in turn. Values are encrypted and can’t be viewed again.
       </p>
-      {fields.map(name => {
-        const saved = !!group.saved?.includes(name);
-        const locked = group.environment.includes(name) && !saved;
-        return <div key={name} className="space-y-1.5">
-          <label htmlFor={`credential-${name}`} className="block text-sm font-medium"><code>{name}</code></label>
-          <Input id={`credential-${name}`} type="password" autoComplete="off" spellCheck={false}
-            disabled={locked || !!removed[name]} value={values[name] ?? ""}
-            placeholder={locked ? "Set in the deployment environment" : saved ? "Saved. Enter a new value to replace it." : "Not set"}
-            onChange={event => setValues({ ...values, [name]: event.target.value })} />
-          {locked && <p className="text-xs text-muted-foreground">Change this value in the deployment environment.</p>}
-          {saved && <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={!!removed[name]} onChange={event =>
-              setRemoved({ ...removed, [name]: event.target.checked })} />Remove the saved value
-          </label>}
-        </div>;
-      })}
+      {!!group.checks.length && <ul aria-label={`Current ${noun}s`} className="divide-y rounded-md border text-sm">
+        {group.checks.map(check => {
+          const label = `${group.paired ? "Pair" : "Key"} ${check.position}`;
+          const gone = removed.includes(check.position);
+          return <li key={check.position} className="flex min-h-11 items-center gap-2 px-3 py-1">
+            <span className={`font-medium ${gone ? "line-through" : ""}`}>{label}</span>
+            <span className="mr-auto text-xs text-muted-foreground">
+              {gone ? "Will be removed" : check.source === "saved" ? "Added here" : <>Set in <code>{envFile}</code></>}
+            </span>
+            {check.source === "saved" && <Button type="button" variant="ghost" size="icon" className="h-8 w-8"
+              aria-label={gone ? `Keep ${label}` : `Remove ${label}`} data-tooltip={gone ? "Keep" : "Remove"}
+              onClick={() => setRemoved(gone ? removed.filter(p => p !== check.position) : [...removed, check.position])}>
+              {gone ? <Undo2 className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
+            </Button>}
+          </li>;
+        })}
+      </ul>}
+      {added.map((entry, index) => <section key={index} aria-label={`New ${noun} ${index + 1}`} className="space-y-3 rounded-md border p-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold">New {noun}{added.length > 1 && ` ${index + 1}`}</h3>
+          <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label={`Discard new ${noun} ${index + 1}`}
+            data-tooltip="Discard" onClick={() => setAdded(added.filter((_, i) => i !== index))}>
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </div>
+        {fields.map(name => <div key={name} className="space-y-1.5">
+          <label htmlFor={`credential-${index}-${name}`} className="block text-sm font-medium"><code>{name}</code></label>
+          <Input id={`credential-${index}-${name}`} type={secretName.test(name) ? "password" : "text"} autoComplete="off"
+            spellCheck={false} value={entry[name] ?? ""}
+            placeholder={name.endsWith("_BASE_URL") ? "https://api.example.com/v1" : undefined}
+            onChange={event => setAdded(added.map((row, i) => i === index ? { ...row, [name]: event.target.value } : row))} />
+        </div>)}
+      </section>)}
+      <Button type="button" variant="outline" size="sm" onClick={() => setAdded([...added, {}])}>
+        <Plus className="h-4 w-4" />Add {group.checks.length || added.length ? "another " : "a "}{noun}
+      </Button>
       <ErrorBox error={save.error} />
       <div className="flex justify-end gap-2 border-t pt-4">
         <Button type="button" variant="ghost" onClick={close}>Cancel</Button><Button type="submit">Save</Button>
@@ -382,12 +412,12 @@ function EditCredentials({ group }: { group: ProviderStatus }) {
   const [open, setOpen] = useState(false);
   return <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger asChild>
-      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Edit credentials for ${group.name}`} data-tooltip="Edit credentials">
+      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Edit API keys for ${group.name}`} data-tooltip="Edit API keys">
         <KeyRound className="h-4 w-4" />
       </Button>
     </DialogTrigger>
-    <DialogContent title={`Credentials for ${group.name}`} drawer
-      description="Credentials apply to all workspaces on this installation.">
+    <DialogContent title={`API keys for ${group.name}`} drawer
+      description="API keys apply to all workspaces on this installation.">
       <CredentialForm group={group} close={() => setOpen(false)} />
     </DialogContent>
   </Dialog>;

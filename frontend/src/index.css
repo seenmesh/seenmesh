@@ -119,8 +119,7 @@ html:has(.app-shell) { overflow: clip; overscroll-behavior: none; }
   .provider-status-table tbody tr:has(th) { padding: 0; }
   .provider-status-table tbody th { grid-column: 1 / -1; display: flex; align-items: center; }
   .workspace-table > .provider-status-table > tbody tr + tr > td { border-top: 0; padding-block: 0.25rem; }
-  .provider-status-table td:nth-child(3) { grid-area: 1 / 2; font-size: 0.75rem; }
-  .provider-status-table td:nth-child(even) { grid-column: 1 / -1; min-width: 0; }
+  .provider-status-table td { grid-column: 1 / -1; min-width: 0; }
   .provider-status-table td:last-child:has(> span:only-child) { display: none; }
 }
 

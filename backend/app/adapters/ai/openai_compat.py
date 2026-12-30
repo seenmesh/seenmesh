@@ -34,11 +34,13 @@ class OpenAICompatibleAdapter(ProviderAdapter):
         headers = {}
         if self.credentials.get("api_key"):
             headers["Authorization"] = f"Bearer {self.credentials['api_key']}"
-        base = (self.config.get("base_url") or "").rstrip("/")
+        # A deployment credential names its own endpoint. Its key is never retried against another one.
+        paired = (self.credentials.get("base_url") or "").rstrip("/")
+        base = paired or (self.config.get("base_url") or "").rstrip("/")
         if not base:
             raise ProviderError("base_url is not configured")
-        return httpx.Client(**key_rotation(self.key + "_api_key", self.credentials.get("api_key")),
-                            base_url=base, headers=headers, timeout=180)
+        rotation = {} if paired else key_rotation(self.key + "_api_key", self.credentials.get("api_key"))
+        return httpx.Client(**rotation, base_url=base, headers=headers, timeout=180)
 
     def health_check(self) -> HealthResult:
         try:

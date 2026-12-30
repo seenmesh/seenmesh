@@ -32,7 +32,7 @@ from app.models.account import INITIAL_ACCOUNT
 from app.models import ProviderUsage, CrawlRun, Domain, OAuthState, Brand, ProviderConnection
 from app.schemas.integrations import ConnectionIn, ConnectionOut, ConnectionUpdate
 from app.services.providers import (GOOGLE_PROVIDERS, WEBSITE_PROVIDERS, connection_credentials, build_adapter, build_connectionless_adapter, credential_preview,
-                                     ENV_CREDENTIALS, is_preferred_analyst, env_credential_vars, google_client_credentials,
+                                     ENV_CREDENTIALS, deployment_endpoint, is_preferred_analyst, env_credential_vars, google_client_credentials,
                                      run_health_check, upsert_credentials, resolved_credentials)
 
 router = APIRouter(prefix="/integrations", tags=["integrations"], dependencies=[Depends(require_admin)])
@@ -152,18 +152,17 @@ def _provider_groups():
         present = list(env_credential_vars(key).values())
         config = {}
         if key in {"openai_compatible", "ollama"}:
-            endpoint = getattr(settings, key + "_base_url").strip().rstrip("/")
+            endpoint = deployment_endpoint(key)
             if endpoint:
                 config["base_url"] = endpoint
-            variables.append(key.upper() + "_BASE_URL")
-            if endpoint:
-                present.append(variables[-1])
+            if key == "ollama":
+                # Ollama's address stays in the deployment environment. Only its key can be saved here.
+                variables.append("OLLAMA_BASE_URL")
+                if endpoint:
+                    present.append(variables[-1])
         configured = bool(resolved_credentials(None, cls, None, config, rotate=False))
-        # Keys can be saved here. Endpoint addresses stay in the deployment environment.
-        editable = list(fields.values())
         group = {"id": name, "name": name, "provider_keys": [key], "configured": configured,
-                 "environment_variables": variables, "environment": present, "editable_variables": editable,
-                 "saved": [variable for variable in editable if system_credentials.saved_in_use(variable)]}
+                 "environment_variables": variables, "environment": present, "editable_variables": list(fields.values())}
         groups[name] = (group, config)
     return groups.values()
 
@@ -173,14 +172,18 @@ def provider_status(db: Session = Depends(system_db)):
     report = []
     for group, config in _provider_groups():
         key = group["provider_keys"][0]
+        saved = system_credentials.saved_positions(tuple(group["editable_variables"]))
+        # Entry 1 comes from the environment when it is set there. Entries saved here follow it.
+        checks = [{**check, "source": "saved" if check["position"] in saved else "environment"}
+                  for check in provider_checks.credential_checks(key, config)]
         report.append({**group, "paired": len(ENV_CREDENTIALS[key]) > 1,
-                       "service": get_adapter_class(key).display_name,
-                       "checks": list(provider_checks.credential_checks(key, config))})
+                       "origins": system_credentials.origins(tuple(group["editable_variables"])),
+                       "service": get_adapter_class(key).display_name, "checks": checks})
     by_id = {row["id"]: row for row in report}
     for group in provider_settings(db):
         if group["id"] not in by_id:
             row = {**group, "service": group["name"], "configured": True, "environment_variables": [],
-                   "environment": [], "editable_variables": [], "saved": [], "paired": False, "checks": []}
+                   "environment": [], "editable_variables": [], "paired": False, "checks": []}
             report.append(row)
             by_id[group["id"]] = row
         by_id[group["id"]]["editable"] = group
@@ -188,19 +191,23 @@ def provider_status(db: Session = Depends(system_db)):
 
 
 class CredentialChange(BaseModel):
-    # Environment variable name to its new value. An empty value removes the saved one.
-    values: dict[str, str] = Field(max_length=40)
+    provider_key: str = Field(max_length=80)
+    # New entries, each mapping an environment variable name to its value.
+    add: list[dict[str, str]] = Field(default_factory=list, max_length=20)
+    # Positions of saved entries to remove, as numbered in the provider report.
+    remove: list[int] = Field(default_factory=list, max_length=50)
 
 
 @system_router.put("/credentials", status_code=204)
 def save_credentials(change: CredentialChange, db: Session = Depends(system_db)):
-    """Save deployment credentials. Values are write-only and are never returned."""
-    allowed = {name for group, _ in _provider_groups() for name in group["editable_variables"]}
+    """Add or remove saved deployment credentials. Values are write-only and are never returned."""
+    variables = next((tuple(group["editable_variables"]) for group, _ in _provider_groups()
+                      if change.provider_key in group["provider_keys"]), ())
     try:
-        system_credentials.save(db, change.values, allowed)
+        system_credentials.change(db, variables, change.add, change.remove)
     except system_credentials.Rejected as exc:
         db.rollback()
-        raise HTTPException(409 if isinstance(exc, system_credentials.Locked) else 400, str(exc)) from None
+        raise HTTPException(400, str(exc)) from None
 
 
 @system_router.post("/provider-status/{key}/{position}/test")

@@ -52,7 +52,8 @@ ENV_CREDENTIALS: dict[str, dict[str, str]] = {
     "claude": {"api_key": "ANTHROPIC_API_KEY"},
     "openrouter": {"api_key": "OPENROUTER_API_KEY"},
     "ollama": {"api_key": "OLLAMA_API_KEY"},
-    "openai_compatible": {"api_key": "OPENAI_COMPATIBLE_API_KEY"},
+    # Each key belongs to its own endpoint, so the address is part of the credential.
+    "openai_compatible": {"base_url": "OPENAI_COMPATIBLE_BASE_URL", "api_key": "OPENAI_COMPATIBLE_API_KEY"},
     "bing_webmaster": {"api_key": "BING_API_KEY"},
     "serpapi_serp": {"api_key": "SERPAPI_API_KEY"},
     "serpapi_ai": {"api_key": "SERPAPI_API_KEY"},
@@ -65,17 +66,32 @@ ENV_CREDENTIALS: dict[str, dict[str, str]] = {
 }
 
 
+# A credential is usable without these.
+OPTIONAL_VARIABLES = {"OPENAI_COMPATIBLE_API_KEY"}
+
+
+def deployment_endpoint(provider_key) -> str:
+    """The first configured endpoint. Several OpenAI-compatible endpoints are expected to serve the same models."""
+    value = getattr(get_settings(), provider_key + "_base_url", "") or ""
+    return next((part.strip().rstrip("/") for part in value.split(",") if part.strip()), "")
+
+
+def _complete(fields, row) -> bool:
+    return all(value or fields[field] in OPTIONAL_VARIABLES for field, value in row.items())
+
+
 def env_destination_matches(provider_key, config):
     if provider_key not in {"openai", "openai_compatible", "ollama", "perplexity", "bluesky"}:
         return True
+    if provider_key == "openai_compatible":
+        # Saved settings never choose the destination. Each key is sent only to the endpoint it was entered with.
+        return bool(deployment_endpoint(provider_key))
     cls = get_adapter_class(provider_key)
     expected = {}
-    if provider_key in {"openai_compatible", "ollama"}:
-        endpoint = getattr(get_settings(), provider_key + "_base_url", "").strip()
+    if provider_key == "ollama":
+        endpoint = deployment_endpoint(provider_key)
         if endpoint:
             expected["base_url"] = endpoint
-        elif provider_key == "openai_compatible":
-            return False
     return credential_group(cls, config) == credential_group(cls, expected)
 
 
@@ -106,7 +122,7 @@ def env_credential_slots(provider_key: str):
 def env_credentials(provider_key: str, account_id=None, *, rotate=True) -> dict[str, str]:
     fields = ENV_CREDENTIALS.get(provider_key, {})
     rows = list(dict.fromkeys(tuple(row.values()) for _, row in env_credential_slots(provider_key)
-                              if all(row.values())))
+                              if _complete(fields, row)))
     if not rows:
         return {}
     index = next(_turns[tuple(fields.values())]) % len(rows) if rotate and len(rows) > 1 else 0
@@ -141,7 +157,7 @@ def connection_credentials(conn: Provider) -> dict:
 def deployment_config(key: str, config: dict) -> dict:
     """Endpoint addresses follow the current deployment, never saved input."""
     if key in {"ollama", "openai_compatible"}:
-        endpoint = getattr(get_settings(), key + "_base_url").strip().rstrip("/")
+        endpoint = deployment_endpoint(key)
         if endpoint:
             return {**config, "base_url": endpoint}
     return config

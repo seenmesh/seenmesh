@@ -2066,8 +2066,12 @@ test("Data provider status lets admins test credentials without editing them", a
   const table = page.getByRole("table");
   await expect(table.getByText("OPENAI_API_KEY")).toBeVisible();
   await expect(table.getByText("GOOGLE_API_KEY")).toBeVisible();
-  await expect(table.getByText("Configured", { exact: true })).toBeVisible();
-  await expect(table.getByText("Not configured", { exact: true })).toHaveCount(2);
+  // Status is shown by the icon before each key name, with the wording in its tooltip.
+  await expect(table.getByRole("columnheader")).toHaveText(["Provider", "Environment", "Key checks"]);
+  await expect(table.locator("td").getByText(/Configured|Environment|Saved here/)).toHaveCount(0);
+  await expect(table.getByRole("img", { name: "Configured", exact: true })).toHaveCount(1);
+  await expect(table.getByRole("img", { name: "Not configured" })).toHaveCount(2);
+  await expect(table.locator("[data-tooltip='Not configured']")).toHaveCount(2);
   await expect(table.getByRole("rowgroup", { name: "LLM" }).locator("td:first-child")).toHaveText(["OpenRouter", "OpenAI"]);
   await expect(table.locator("input")).toHaveCount(0);
   await expect(table.getByRole("button")).toHaveCount(1);
@@ -2092,62 +2096,99 @@ test("Data provider status lets admins test credentials without editing them", a
   await expect(page.getByRole("link", { name: "Integrations" })).toHaveAttribute("aria-current", "page");
 });
 
-test("Data providers saves, replaces and removes credentials without showing them", async ({ page }) => {
+test("Data providers adds several API keys after the one from .env and removes only those", async ({ page }) => {
   await mockApp(page);
-  let serpapi: string[] = [];
+  const saved = { serpapi_serp: 0, openai: 0, openai_compatible: 0 };
+  const entries = (environment: number, count: number) => Array.from({ length: environment + count }, (_, index) =>
+    ({ position: index + 1, status: "untested", source: index < environment ? "environment" : "saved" }));
+  const origins = (environment: number, count: number) => [...(environment ? ["environment"] : []), ...(count ? ["saved"] : [])];
   await page.route("**/api/integrations/provider-status", route => route.fulfill({ json: [
-    { id: "SerpApi", name: "SerpApi", provider_keys: ["serpapi_serp"], configured: serpapi.length > 0, paired: false, checks: [],
-      environment: serpapi, saved: serpapi, environment_variables: ["SERPAPI_API_KEY"], editable_variables: ["SERPAPI_API_KEY"] },
-    { id: "OpenAI", name: "OpenAI", provider_keys: ["openai"], configured: true, paired: false, checks: [],
-      environment: ["OPENAI_API_KEY"], saved: [], environment_variables: ["OPENAI_API_KEY"], editable_variables: ["OPENAI_API_KEY"] },
-    { id: "DataForSEO", name: "DataForSEO", provider_keys: ["dataforseo_labs"], configured: false, paired: true, checks: [],
-      environment: [], saved: [], environment_variables: ["DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"],
-      editable_variables: ["DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"] },
+    { id: "SerpApi", name: "SerpApi", provider_keys: ["serpapi_serp"], configured: saved.serpapi_serp > 0, paired: false,
+      checks: entries(0, saved.serpapi_serp), environment: saved.serpapi_serp ? ["SERPAPI_API_KEY"] : [],
+      origins: { SERPAPI_API_KEY: origins(0, saved.serpapi_serp) },
+      environment_variables: ["SERPAPI_API_KEY"], editable_variables: ["SERPAPI_API_KEY"] },
+    { id: "OpenAI", name: "OpenAI", provider_keys: ["openai"], configured: true, paired: false, checks: entries(1, saved.openai),
+      environment: ["OPENAI_API_KEY"], origins: { OPENAI_API_KEY: origins(1, saved.openai) },
+      environment_variables: ["OPENAI_API_KEY"], editable_variables: ["OPENAI_API_KEY"] },
+    { id: "OpenAI-compatible API", name: "OpenAI-compatible API", provider_keys: ["openai_compatible"], paired: true,
+      configured: saved.openai_compatible > 0, checks: entries(0, saved.openai_compatible),
+      environment: saved.openai_compatible ? ["OPENAI_COMPATIBLE_BASE_URL", "OPENAI_COMPATIBLE_API_KEY"] : [],
+      environment_variables: ["OPENAI_COMPATIBLE_BASE_URL", "OPENAI_COMPATIBLE_API_KEY"],
+      editable_variables: ["OPENAI_COMPATIBLE_BASE_URL", "OPENAI_COMPATIBLE_API_KEY"] },
   ] }));
-  const saves: unknown[] = [];
+  const saves: { provider_key: keyof typeof saved; add: unknown[]; remove: number[] }[] = [];
   await page.route("**/api/integrations/credentials", route => {
     const body = route.request().postDataJSON();
     saves.push(body);
-    serpapi = body.values.SERPAPI_API_KEY ? ["SERPAPI_API_KEY"] : [];
+    saved[body.provider_key as keyof typeof saved] += body.add.length - body.remove.length;
     return route.fulfill({ status: 204 });
   });
   await page.goto("/integrations/data-provider-status");
   const table = page.getByRole("table");
   const row = (name: string) => table.getByRole("row").filter({ hasText: name });
-  await expect(row("OPENAI_API_KEY")).toContainText("Environment");
-  await expect(row("SERPAPI_API_KEY")).toContainText("Not configured");
+  const icon = (name: string) => row(name).locator("td").nth(1).getByRole("img");
+  await expect(icon("OPENAI_API_KEY")).toHaveAccessibleName("Configured · set in core/.env");
+  await expect(icon("SERPAPI_API_KEY")).toHaveAccessibleName("Not configured");
+  await expect(row("OPENAI_API_KEY").locator("td").nth(1)).toHaveText("OPENAI_API_KEY");
 
-  await page.getByRole("button", { name: "Edit credentials for SerpApi" }).click();
-  const dialog = page.getByRole("dialog", { name: "Credentials for SerpApi" });
-  const field = dialog.getByLabel("SERPAPI_API_KEY");
-  await expect(field).toHaveAttribute("type", "password");
-  await field.fill("first-key");
+  // Several keys are added in one go. Blank rows are ignored.
+  await page.getByRole("button", { name: "Edit API keys for SerpApi" }).click();
+  const dialog = page.getByRole("dialog", { name: "API keys for SerpApi" });
+  await expect(dialog.getByRole("list")).toHaveCount(0);
+  const first = dialog.getByRole("region", { name: "New key 1" }).getByLabel("SERPAPI_API_KEY");
+  await expect(first).toHaveAttribute("type", "password");
+  await first.fill(" first-key ");
+  await dialog.getByRole("button", { name: "Add another key" }).click();
+  await dialog.getByRole("region", { name: "New key 2" }).getByLabel("SERPAPI_API_KEY").fill("second-key");
+  await dialog.getByRole("button", { name: "Add another key" }).click();
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(row("SERPAPI_API_KEY")).toContainText("Saved here");
-  await expect(row("SERPAPI_API_KEY")).toContainText("Configured");
+  await expect(icon("SERPAPI_API_KEY")).toHaveAccessibleName("Configured · added here");
+  await expect(row("SERPAPI_API_KEY").getByRole("status")).toHaveCount(2);
 
-  // A saved value is never sent back. Saving without a new value changes nothing.
-  await page.getByRole("button", { name: "Edit credentials for SerpApi" }).click();
-  await expect(field).toHaveValue("");
-  await expect(field).toHaveAttribute("placeholder", /Saved/);
+  // Saved keys are listed without their values. Saving with no change sends nothing.
+  await page.getByRole("button", { name: "Edit API keys for SerpApi" }).click();
+  await expect(dialog.getByRole("listitem")).toHaveText(["Key 1Added here", "Key 2Added here"]);
+  await expect(dialog.locator("input")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toHaveCount(0);
-  await page.getByRole("button", { name: "Edit credentials for SerpApi" }).click();
-  await dialog.getByLabel("Remove the saved value").check();
-  await expect(field).toBeDisabled();
+  await page.getByRole("button", { name: "Edit API keys for SerpApi" }).click();
+  await dialog.getByRole("button", { name: "Remove Key 2" }).click();
+  await dialog.getByRole("button", { name: "Remove Key 1" }).click();
+  await expect(dialog.getByRole("listitem")).toHaveText(["Key 1Will be removed", "Key 2Will be removed"]);
+  await dialog.getByRole("button", { name: "Keep Key 1" }).click();
   await dialog.getByRole("button", { name: "Save" }).click();
-  await expect(row("SERPAPI_API_KEY")).toContainText("Not configured");
-  expect(saves).toEqual([{ values: { SERPAPI_API_KEY: "first-key" } }, { values: { SERPAPI_API_KEY: "" } }]);
+  await expect(row("SERPAPI_API_KEY").getByRole("status")).toHaveCount(1);
 
-  await page.getByRole("button", { name: "Edit credentials for OpenAI" }).click();
-  const locked = page.getByRole("dialog", { name: "Credentials for OpenAI" });
-  await expect(locked.getByLabel("OPENAI_API_KEY")).toBeDisabled();
-  await expect(locked).toContainText("Change this value in the deployment environment.");
-  await locked.getByRole("button", { name: "Cancel" }).click();
-  await page.getByRole("button", { name: "Edit credentials for DataForSEO" }).click();
-  await expect(page.getByRole("dialog", { name: "Credentials for DataForSEO" })).toContainText("Keep paired values in the same order.");
-  expect(saves).toHaveLength(2);
+  // The key from .env is key 1 and can't be removed here. More keys follow it.
+  await page.getByRole("button", { name: "Edit API keys for OpenAI", exact: true }).click();
+  const openai = page.getByRole("dialog", { name: "API keys for OpenAI", exact: true });
+  await expect(openai.getByRole("listitem")).toHaveText(["Key 1Set in core/.env"]);
+  await expect(openai.getByRole("listitem").getByRole("button")).toHaveCount(0);
+  await openai.getByRole("button", { name: "Add another key" }).click();
+  await openai.getByLabel("OPENAI_API_KEY").fill("extra-key");
+  await openai.getByRole("button", { name: "Save" }).click();
+  await expect(openai).toHaveCount(0);
+  await expect(icon("OPENAI_API_KEY")).toHaveAccessibleName("Configured · set in core/.env and added here");
+  await expect(row("OPENAI_API_KEY").getByRole("status")).toHaveCount(2);
+
+  // An OpenAI-compatible key is entered together with its endpoint.
+  await page.getByRole("button", { name: "Edit API keys for OpenAI-compatible API" }).click();
+  const pair = page.getByRole("dialog", { name: "API keys for OpenAI-compatible API" });
+  await expect(pair.getByLabel("OPENAI_COMPATIBLE_BASE_URL")).toHaveAttribute("type", "text");
+  await pair.getByLabel("OPENAI_COMPATIBLE_BASE_URL").fill("https://llm.example/v1");
+  await pair.getByLabel("OPENAI_COMPATIBLE_API_KEY").fill("pair-key");
+  await pair.getByRole("button", { name: "Add another pair" }).click();
+  await pair.getByRole("button", { name: "Discard new pair 2" }).click();
+  await pair.getByRole("button", { name: "Save" }).click();
+  await expect(row("OPENAI_COMPATIBLE_API_KEY").getByRole("status")).toHaveCount(1);
+  expect(saves).toEqual([
+    { provider_key: "serpapi_serp", add: [{ SERPAPI_API_KEY: "first-key" }, { SERPAPI_API_KEY: "second-key" }], remove: [] },
+    { provider_key: "serpapi_serp", add: [], remove: [2] },
+    { provider_key: "openai", add: [{ OPENAI_API_KEY: "extra-key" }], remove: [] },
+    { provider_key: "openai_compatible", remove: [],
+      add: [{ OPENAI_COMPATIBLE_BASE_URL: "https://llm.example/v1", OPENAI_COMPATIBLE_API_KEY: "pair-key" }] },
+  ]);
 });
 
 test("Data providers Test checks eligible keys and pairs once and continues after errors", async ({ page }) => {

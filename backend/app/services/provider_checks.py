@@ -15,7 +15,7 @@ from threading import Lock
 from app.adapters.key_rotation import single_key_check
 from app.adapters.registry import get_adapter_class
 from app.core.config import get_settings
-from app.services.providers import ENV_CREDENTIALS, env_credential_slots, env_destination_matches
+from app.services.providers import ENV_CREDENTIALS, OPTIONAL_VARIABLES, env_credential_slots, env_destination_matches
 
 _locks = defaultdict(Lock)
 
@@ -26,7 +26,7 @@ def _slots(key, config):
     allowed = env_destination_matches(key, config)
     for position, credentials in env_credential_slots(key):
         public = {"position": position, "status": "untested"}
-        missing = [name for field, name in fields.items() if not credentials[field]]
+        missing = [name for field, name in fields.items() if not credentials[field] and name not in OPTIONAL_VARIABLES]
         values = tuple(credentials.values())
         if missing:
             public.update(status="incomplete", missing=missing)

@@ -22,7 +22,7 @@ from app.api.system_db import system_db
 from app.intelligence.analyst import ANALYST_PROVIDERS
 from app.models.provider import SystemProvider, SystemModelCatalog
 from app.services.credential_lists import credential_group
-from app.services.providers import deployment_config, is_preferred_analyst, resolved_credentials
+from app.services.providers import deployment_config, deployment_endpoint, is_preferred_analyst, resolved_credentials
 from app.services.model_catalog import list_models
 from app.tasks.geo import prefer_surfaces
 
@@ -87,7 +87,7 @@ def _sources(db, connections):
 
         candidates = [{}]
         if key in {"openai_compatible", "ollama"}:
-            endpoint = getattr(get_settings(), key + "_base_url").strip().rstrip("/")
+            endpoint = deployment_endpoint(key)
             candidates = [{"base_url": endpoint}] if endpoint else []
         existing_groups = {credential_group(cls, deployment_config(key, c.config)) for c in saved}
         for config in candidates:

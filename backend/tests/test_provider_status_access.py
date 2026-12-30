@@ -71,7 +71,9 @@ def test_pair_status_uses_original_positions_and_invalidates_changed_credentials
         def checks():
             report = client.get(path)
             assert "passC" not in report.text and "userC" not in report.text
-            return next(row["checks"] for row in report.json() if row["id"] == "DataForSEO")
+            rows = next(row["checks"] for row in report.json() if row["id"] == "DataForSEO")
+            assert {row.pop("source") for row in rows} == {"environment"}
+            return rows
 
         def run(position):
             return client.post(f"{path}/dataforseo_labs/{position}/test")
