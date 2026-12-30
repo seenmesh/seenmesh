@@ -2800,6 +2800,26 @@ test("new prompts start at one sample and visibility separates rolling rates fro
   await expect(page.getByText("By prompt and provider · latest run")).toBeVisible();
 });
 
+test("the mention rate chart opens on the top five competitors and expands on request", async ({ page }) => {
+  await mockApp(page);
+  const competitors = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`Rival ${i + 1}`, (i + 1) / 10]));
+  const current = { date: "2026-01-02", runs: 2, days: 2, samples: 4, brand_mention_rate: .5, own_domain_cited_rate: .25, competitors };
+  await page.route("**/api/brands/mockreal-id/geo/visibility", route => route.fulfill({ json: {
+    summary: { run_id: "latest", samples: 1, prompts: 1, providers: ["openai"], observed_at: admin.created_at, brand_mention_rate: 0, competitors: {} },
+    trend: { current, previous: null, history: [{ ...current, date: "2026-01-01" }, current] },
+    previous: null, by_prompt: [], methodology: {},
+  } }));
+  await page.goto("/brand/mockreal/geo/visibility");
+  const legend = page.getByRole("group", { name: "Chart series" });
+  await expect(legend.getByRole("button", { pressed: true })).toHaveCount(6);
+  await expect(legend.getByRole("button", { name: "Rival 8" })).toBeVisible();
+  await expect(legend.getByRole("button", { name: "Rival 3" })).toHaveCount(0);
+  await legend.getByRole("button", { name: "+3 more" }).click();
+  await expect(legend.getByRole("button", { pressed: true })).toHaveCount(9);
+  await legend.getByRole("button", { name: "Show less" }).click();
+  await expect(legend.getByRole("button", { pressed: true })).toHaveCount(6);
+});
+
 test("editors see frequencies without requesting owner schedule details", async ({ page }) => {
   const requests = await mockApp(page, { role: "editor" });
   await page.route("**/jobs/catalog", route => route.fulfill({ json: [

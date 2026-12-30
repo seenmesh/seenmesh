@@ -29,12 +29,20 @@ export function VisibilityRates({ trend }: { trend?: VisibilityTrend }) {
   </>;
 }
 
+/** Competitor lines shown before the reader expands the chart; the brand's own line is always shown. */
+const TOP_COMPETITORS = 5;
+
 export function VisibilityTrendChart({ trend, brand, compare = false }: {
   trend?: VisibilityTrend; brand?: string; compare?: boolean;
 }) {
   const history = trend?.history ?? [];
   if (history.length < 2) return null;
-  const names = compare ? Array.from(new Set([...history].reverse().flatMap(point => Object.keys(point.competitors)))) : [];
+  // Competitors ranked by their latest mention rate, so the chart can open on the leaders only.
+  const latest = history[history.length - 1].competitors;
+  const names = compare
+    ? Array.from(new Set([...history].reverse().flatMap(point => Object.keys(point.competitors))))
+      .sort((a, b) => (latest[b] ?? 0) - (latest[a] ?? 0))
+    : [];
   const series = [
     { key: "brand", label: brand ?? "Your brand", color: "#7c3aed", width: 3 },
     ...names.map((label, i) => ({ key: `competitor_${i}`, label,
@@ -49,9 +57,9 @@ export function VisibilityTrendChart({ trend, brand, compare = false }: {
       Mention rate · 4-week moving average
     </CardTitle></CardHeader>
     <CardContent>
-      <TimeSeriesChart data={points} xKey="date" height={180} leftMaxCap={100}
+      <TimeSeriesChart data={points} xKey="date" height={180} leftMaxCap={100} collapsedCount={TOP_COMPETITORS + 1}
         xTickFormatter={value => String(value).slice(5)} leftTickFormatter={value => `${value}%`}
-        tooltipFormatter={value => [`${value}%`, undefined]} series={series} />
+        tooltipFormatter={(value, name) => [`${value}%`, compare ? name : undefined]} series={series} />
     </CardContent>
   </Card>;
 }
