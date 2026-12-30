@@ -4,7 +4,8 @@ import { Braces } from "lucide-react";
 const dashboardIcons: Record<string, string> = {
   bing_webmaster: "microsoft-bing", bluesky: "bluesky", claude: "claude-ai", crux: "google-chrome",
   gemini: "google-gemini", google: "google", google_analytics_4: "google-analytics",
-  google_search_console: "google-search-console", "hacker news": "hacker-news", instagram: "instagram-icon",
+  google_search_console: "google-search-console", "hacker news": "hacker-news", hackernews: "hacker-news",
+  instagram: "instagram-icon",
   mastodon: "mastodon", ollama: "ollama", openai: "openai", openrouter: "open-router",
   perplexity: "perplexity", reddit: "reddit", "x / twitter": "x", youtube_data: "youtube",
 };
