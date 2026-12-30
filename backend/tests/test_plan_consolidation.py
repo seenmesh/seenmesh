@@ -126,3 +126,20 @@ def test_new_plans_and_fresh_audit_use_the_same_evidence(site):
     assert contact.status == "done"
     db.rollback()
     assert contact.status == "todo"
+
+
+def test_a_finished_audit_closes_the_tasks_it_confirms(site):
+    db, brand, domain, run = site
+    home = db.scalar(select(PageSnapshot).where(PageSnapshot.crawl_run_id == run.id, PageSnapshot.path == "/"))
+    tracking = task(brand, f"fix:{domain.id}:tracking", "signal:analytics", origin="rule", cadence="once",
+                    suggestions={"page": home.url}, last_seen_at=run.finished_at - timedelta(days=1))
+    db.add(tracking)
+    db.commit()
+    # The audit still finds no tag, so the task stays open.
+    playbook.stage_journey_coverage(db, domain, run)
+    assert tracking.status == "todo"
+    home.signals = {**home.signals, "analytics": ["google_analytics"]}
+    db.flush()
+    playbook.stage_journey_coverage(db, domain, run)
+    assert tracking.status == "done" and tracking.resolved_at
+    db.rollback()

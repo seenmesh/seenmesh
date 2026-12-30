@@ -171,8 +171,8 @@ def _contact_observation(db: Session, domain: Domain, run):
 
 
 class _Evidence:
-    def __init__(self, db: Session, brand_id: UUID, now: datetime):
-        self.db, self.brand_id, self.now = db, brand_id, now
+    def __init__(self, db: Session, brand_id: UUID, now: datetime, run=None):
+        self.db, self.brand_id, self.now, self.run = db, brand_id, now, run
 
     @cached_property
     def domain(self) -> Domain | None:
@@ -180,6 +180,9 @@ class _Evidence:
 
     @cached_property
     def crawl(self):
+        if self.run:
+            # An audit that is finishing now. Its job is not marked successful until this transaction commits.
+            return self.run
         run = D.latest_crawl_run(self.db, self.domain.id) if self.domain else None
         return run if usable_audit(self.db, run) else None
 
@@ -345,10 +348,10 @@ def apply_site_check(db: Session, item: PlanItem, run, now: datetime) -> bool:
     return True
 
 
-def verify_plan_completions(db: Session, brand_id: UUID, items, now: datetime | None = None) -> int:
+def verify_plan_completions(db: Session, brand_id: UUID, items, now: datetime | None = None, run=None) -> int:
     """Call with the candidate plan rows locked. Only positive observations can resolve work."""
     now = now or datetime.now(UTC)
-    evidence = _Evidence(db, brand_id, now)
+    evidence = _Evidence(db, brand_id, now, run)
     resolved = 0
     for item in items:
         if item.status not in ("todo", "in_progress", "done"):

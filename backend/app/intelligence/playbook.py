@@ -9,13 +9,14 @@ Every item explains why it matters and what to do. Items are upserted by key so 
 """
 from __future__ import annotations
 
+import logging
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import desc, func, select
+from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.intelligence import data as D
@@ -27,9 +28,11 @@ from app.services.manual_tasks import lock_plan_writes, next_plan_seq
 from app.services.plan_tracking import linked_actions_for_item, sync_reopened_action_status
 from app.services.plan_activity import record_activity
 from app.services.plan_verification import (apply_site_check, direct_contact_page, duplicate_pages, keep_verification_urls,
-                                            resolve_contact, site_check, usable_audit, verify_plan_completions)
+                                            resolve_contact, site_check, usable_audit, verification_source,
+                                            verify_plan_completions)
 from app.services.providers import list_connections_for
 
+log = logging.getLogger(__name__)
 CADENCE_DAYS = {"daily": 1, "weekly": 7, "monthly": 30}
 
 
@@ -833,7 +836,9 @@ def stage_journey_coverage(db: Session, domain, run) -> None:
     if domains[0].id == domain.id:
         keys.extend([JOURNEY_KEY, "strategy:discovery"])
     items = {i.key: i for i in db.scalars(select(PlanItem).where(
-        PlanItem.brand_id == domain.brand_id, PlanItem.origin == "rule", PlanItem.key.in_(keys),
+        PlanItem.brand_id == domain.brand_id, PlanItem.origin == "rule",
+        or_(PlanItem.key.in_(keys), and_(PlanItem.cadence == "once", PlanItem.status.in_(("todo", "in_progress")),
+                                         PlanItem.section.in_(("fix", "business")))),
     ).order_by(PlanItem.id).with_for_update().execution_options(populate_existing=True))}
     if not items or D.latest_crawl_run(db, domain.id) != run:
         return
@@ -845,6 +850,22 @@ def stage_journey_coverage(db: Session, domain, run) -> None:
     for item in items.values():
         if site_check(item):
             apply_site_check(db, item, run, now)
+    # A finished audit closes the open tasks it confirms, so nobody has to re-check each one afterwards.
+    primary = domains[0].id == domain.id
+    waiting = [i for key, i in items.items() if key not in keys and not site_check(i) and (primary or i.section == "fix")
+               and verification_source(i) == "Website audit"]
+    if not waiting:
+        return
+    try:
+        with db.begin_nested():
+            brand = db.get(Brand, domain.brand_id)
+            found = {d.key for d in fix_items(db, brand)}
+            if primary:
+                found |= {d.key for d in _business_findings(db, brand, domain, run)}
+            verify_plan_completions(db, domain.brand_id, [i for i in waiting if i.key not in found], now, run=run)
+    except Exception:
+        # The audit itself succeeded. Re-check and the next plan rebuild still verify these tasks.
+        log.exception("Could not verify plan tasks after the website audit")
 
 
 def _refresh_coverage(db: Session, item: PlanItem, run) -> None:
