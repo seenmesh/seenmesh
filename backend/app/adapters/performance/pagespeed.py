@@ -9,10 +9,11 @@ import httpx
 from app.adapters.key_rotation import key_rotation
 
 from app.adapters.google_auth import google_api_error
-from app.adapters.base import Capabilities, CollectResult, ConfigField, CredentialField, HealthResult, ProviderAdapter, ProviderError, UsageEstimate
+from app.adapters.base import chosen, Capabilities, CollectResult, ConfigField, CredentialField, HealthResult, ProviderAdapter, ProviderError, UsageEstimate
 from app.core.safe_http import validate_url
 
 PSI_ENDPOINT = "https://www.googleapis.com/pagespeedonline/v5/runPagespeed"
+STRATEGIES = ["mobile", "desktop"]
 
 
 class PageSpeedInsightsAdapter(ProviderAdapter):
@@ -28,7 +29,8 @@ class PageSpeedInsightsAdapter(ProviderAdapter):
         CredentialField("api_key", "Google API key", required=False, help="Optional; raises the request quota."),
     ]
     config_fields: ClassVar[list[ConfigField]] = [
-        ConfigField("strategy", "Strategy", "select", "mobile", ["mobile", "desktop"]),
+        ConfigField("strategy", "Strategy", "multiselect", STRATEGIES, STRATEGIES,
+                    help="Each page is tested once per strategy, and each test is one request."),
         ConfigField("categories", "Categories", "string", "performance,seo,accessibility,best-practices"),
     ]
 
@@ -50,7 +52,7 @@ class PageSpeedInsightsAdapter(ProviderAdapter):
 
     def collect(self, request: dict[str, Any]) -> CollectResult:
         url = validate_url(request["url"])
-        strategy = request.get("strategy") or self.config["strategy"]
+        strategy = request.get("strategy") or self.strategies()[0]
         cats = [c.strip() for c in str(request.get("categories") or self.config["categories"]).split(",") if c.strip()]
         params: list[tuple[str, str]] = [("url", url), ("strategy", strategy)] + [("category", c) for c in cats]
         if self.credentials.get("api_key"):
@@ -67,6 +69,10 @@ class PageSpeedInsightsAdapter(ProviderAdapter):
         if resp.status_code != 200:
             raise google_api_error(resp, "PageSpeed API")
         return CollectResult(raw=resp.json(), meta={"url": url, "strategy": strategy})
+
+    def strategies(self) -> list[str]:
+        """The strategies to test. A setting saved before both could be chosen is a single value."""
+        return chosen(self.config["strategy"], STRATEGIES) or ["mobile"]
 
     def normalize(self, result: CollectResult) -> list[dict[str, Any]]:
         """Returns up to two observations: lab (Lighthouse) and field (CrUX) if present."""

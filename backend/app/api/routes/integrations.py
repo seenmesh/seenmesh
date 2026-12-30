@@ -321,6 +321,9 @@ def validate_fields(cls, config):
             valid = type(value) in (int, float) and -1e12 < value < 1e12 and math.isfinite(value)
         elif field.type == "select":
             valid = value in field.options
+        elif field.type == "multiselect":
+            valid = (isinstance(value, list) and value and len(set(value)) == len(value)
+                     and all(isinstance(v, str) and v in field.options for v in value))
         else:
             valid = isinstance(value, str) and len(value) <= 4096
         if not valid:

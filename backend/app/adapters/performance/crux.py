@@ -8,10 +8,11 @@ import httpx
 from app.adapters.key_rotation import key_rotation
 
 from app.adapters.google_auth import google_api_error
-from app.adapters.base import Capabilities, CollectResult, ConfigField, CredentialField, HealthResult, ProviderAdapter, ProviderError
+from app.adapters.base import chosen, Capabilities, CollectResult, ConfigField, CredentialField, HealthResult, ProviderAdapter, ProviderError
 from app.core.safe_http import validate_url
 
 CRUX_ENDPOINT = "https://chromeuxreport.googleapis.com/v1/records:queryRecord"
+FORM_FACTORS = ["PHONE", "DESKTOP", "TABLET"]
 
 
 class CruxAdapter(ProviderAdapter):
@@ -24,7 +25,7 @@ class CruxAdapter(ProviderAdapter):
     docs_url: ClassVar[str] = "https://developer.chrome.com/docs/crux/api"
     requires_connection: ClassVar[bool] = False
     credential_fields: ClassVar[list[CredentialField]] = [CredentialField("api_key", "Google API key", required=False, help="Optional when GOOGLE_API_KEY is set in .env.")]
-    config_fields: ClassVar[list[ConfigField]] = [ConfigField("form_factor", "Form factor", "select", "PHONE", ["PHONE", "DESKTOP", "TABLET"])]
+    config_fields: ClassVar[list[ConfigField]] = [ConfigField("form_factor", "Form factor", "multiselect", ["PHONE", "DESKTOP"], FORM_FACTORS)]
 
     def get_capabilities(self) -> Capabilities:
         return Capabilities(category="performance", measurement_type="field", features=["core_web_vitals_field"])
@@ -39,7 +40,7 @@ class CruxAdapter(ProviderAdapter):
     def collect(self, request: dict[str, Any]) -> CollectResult:
         if not self.credentials.get("api_key"):
             raise ProviderError("CrUX needs a Google API key: set GOOGLE_API_KEY in .env or add it on this provider.")
-        body: dict[str, Any] = {"formFactor": request.get("form_factor") or self.config["form_factor"]}
+        body: dict[str, Any] = {"formFactor": request.get("form_factor") or self.form_factors()[0]}
         if request.get("url"):
             body["url"] = validate_url(request["url"])
         else:
@@ -50,6 +51,10 @@ class CruxAdapter(ProviderAdapter):
         if resp.status_code != 200:
             raise google_api_error(resp, "CrUX API")
         return CollectResult(raw=resp.json(), meta=body)
+
+    def form_factors(self) -> list[str]:
+        """The form factors to report. A setting saved before several could be chosen is a single value."""
+        return chosen(self.config["form_factor"], FORM_FACTORS) or ["PHONE"]
 
     def normalize(self, result: CollectResult) -> dict[str, Any]:
         rec = result.raw.get("record", {})

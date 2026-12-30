@@ -18,11 +18,17 @@ class CredentialField:
     help: str = ""
 
 
+def chosen(value: Any, options: list[str]) -> list[str]:
+    """A multiselect setting as a list in option order. Accepts the single value these settings stored before."""
+    values = [value] if isinstance(value, str) else list(value or [])
+    return [option for option in options if option in values]
+
+
 @dataclass
 class ConfigField:
     key: str
     label: str
-    type: str = "string"  # string|number|boolean|select|textarea
+    type: str = "string"  # string|number|boolean|select|multiselect|textarea
     default: Any = None
     options: list[str] = field(default_factory=list)
     help: str = ""
