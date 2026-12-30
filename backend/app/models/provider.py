@@ -85,6 +85,14 @@ class ProviderUsage(UUIDPrimaryKeyMixin, Base):
     tokens_out: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
+class SystemCredential(Base):
+    """A deployment credential saved from System settings, used while its environment variable is empty."""
+    __tablename__ = "system_credentials"
+    variable: Mapped[str] = mapped_column(String(60), primary_key=True)  # e.g. SERPAPI_API_KEY
+    encrypted: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class VendorCredentials(Base):
     __tablename__ = "vendor_credentials"
     account_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)

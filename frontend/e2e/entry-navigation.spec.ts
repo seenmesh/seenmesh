@@ -2092,6 +2092,64 @@ test("Data provider status lets admins test credentials without editing them", a
   await expect(page.getByRole("link", { name: "Integrations" })).toHaveAttribute("aria-current", "page");
 });
 
+test("Data providers saves, replaces and removes credentials without showing them", async ({ page }) => {
+  await mockApp(page);
+  let serpapi: string[] = [];
+  await page.route("**/api/integrations/provider-status", route => route.fulfill({ json: [
+    { id: "SerpApi", name: "SerpApi", provider_keys: ["serpapi_serp"], configured: serpapi.length > 0, paired: false, checks: [],
+      environment: serpapi, saved: serpapi, environment_variables: ["SERPAPI_API_KEY"], editable_variables: ["SERPAPI_API_KEY"] },
+    { id: "OpenAI", name: "OpenAI", provider_keys: ["openai"], configured: true, paired: false, checks: [],
+      environment: ["OPENAI_API_KEY"], saved: [], environment_variables: ["OPENAI_API_KEY"], editable_variables: ["OPENAI_API_KEY"] },
+    { id: "DataForSEO", name: "DataForSEO", provider_keys: ["dataforseo_labs"], configured: false, paired: true, checks: [],
+      environment: [], saved: [], environment_variables: ["DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"],
+      editable_variables: ["DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"] },
+  ] }));
+  const saves: unknown[] = [];
+  await page.route("**/api/integrations/credentials", route => {
+    const body = route.request().postDataJSON();
+    saves.push(body);
+    serpapi = body.values.SERPAPI_API_KEY ? ["SERPAPI_API_KEY"] : [];
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto("/integrations/data-provider-status");
+  const table = page.getByRole("table");
+  const row = (name: string) => table.getByRole("row").filter({ hasText: name });
+  await expect(row("OPENAI_API_KEY")).toContainText("Environment");
+  await expect(row("SERPAPI_API_KEY")).toContainText("Not configured");
+
+  await page.getByRole("button", { name: "Edit credentials for SerpApi" }).click();
+  const dialog = page.getByRole("dialog", { name: "Credentials for SerpApi" });
+  const field = dialog.getByLabel("SERPAPI_API_KEY");
+  await expect(field).toHaveAttribute("type", "password");
+  await field.fill("first-key");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row("SERPAPI_API_KEY")).toContainText("Saved here");
+  await expect(row("SERPAPI_API_KEY")).toContainText("Configured");
+
+  // A saved value is never sent back. Saving without a new value changes nothing.
+  await page.getByRole("button", { name: "Edit credentials for SerpApi" }).click();
+  await expect(field).toHaveValue("");
+  await expect(field).toHaveAttribute("placeholder", /Saved/);
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit credentials for SerpApi" }).click();
+  await dialog.getByLabel("Remove the saved value").check();
+  await expect(field).toBeDisabled();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(row("SERPAPI_API_KEY")).toContainText("Not configured");
+  expect(saves).toEqual([{ values: { SERPAPI_API_KEY: "first-key" } }, { values: { SERPAPI_API_KEY: "" } }]);
+
+  await page.getByRole("button", { name: "Edit credentials for OpenAI" }).click();
+  const locked = page.getByRole("dialog", { name: "Credentials for OpenAI" });
+  await expect(locked.getByLabel("OPENAI_API_KEY")).toBeDisabled();
+  await expect(locked).toContainText("Change this value in the deployment environment.");
+  await locked.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Edit credentials for DataForSEO" }).click();
+  await expect(page.getByRole("dialog", { name: "Credentials for DataForSEO" })).toContainText("Keep paired values in the same order.");
+  expect(saves).toHaveLength(2);
+});
+
 test("Data providers Test checks eligible keys and pairs once and continues after errors", async ({ page }) => {
   await mockApp(page);
   const rows = [

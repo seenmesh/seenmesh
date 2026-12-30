@@ -21,7 +21,7 @@ For a fresh installation, use a Git-based **Docker Compose** application. Coolif
    | `BOOTSTRAP_ADMIN_PASSWORD` | A unique password for that administrator |
 
 5. Select **Deploy**. In the logs, confirm that `migrate` exits with code 0 and the other five services become healthy. Open `/api/health` on your public hostname and check for `{"status":"ok"}`. Sign in, remove both bootstrap variables in Coolify, and redeploy the same resource. Your administrator account persists.
-6. To configure integrations, add the relevant keys from the [configuration template](../.env.example) to the resource’s environment and redeploy. Before upgrading, [back up the database and artifacts](BACKUP_RESTORE.md) and save your runtime secrets. Keep the same Coolify resource and its `pgdata` and `artifacts` volumes across deployments.
+6. To configure integrations, sign in and add keys under **System settings → Data providers**. Other optional settings are [environment variables](#environment-variables) on the resource. Before upgrading, [back up the database and artifacts](BACKUP_RESTORE.md) and save your runtime secrets. Keep the same Coolify resource and its `pgdata` and `artifacts` volumes across deployments.
 
 If the database or web service reports a file mount error, check the repository preservation setting. If the services are healthy but the hostname is unavailable, check DNS and the domain’s target service and port. [Coolify’s Docker Compose guide](https://coolify.io/docs/applications/builds/docker-compose)
 
@@ -49,11 +49,13 @@ Browse the [local API docs](http://localhost:8888/api/docs). For automation, gen
 
 ## Configuration
 
-Set API keys in the installation’s private `.env` file. See the [configuration template](../.env.example) for the variable names. All accounts on the installation share these keys. For example, `SERPAPI_API_KEY=first,second` rotates keys when adapters are created within each process. Spaces, empty entries and duplicate keys are ignored. Interchangeable API keys retry on HTTP 429. For paired credentials such as DataForSEO login and password, list the matching values in the same order. Incomplete pairs are skipped and requests never retry as a different user. Use one trusted endpoint for `OPENAI_COMPATIBLE_BASE_URL`.
+Add provider keys under **System settings → Data providers**. Select the key beside a provider, enter the value and save. Seenmesh encrypts saved keys with `APP_SECRET_KEY` and never shows them again. The API, workers and crawler start using a change within about ten seconds, without a restart.
+
+You can also set any [provider variable](#environment-variables) in the installation’s private `.env` file. A value set there takes priority, shows as **Environment** and can only be changed there. All accounts on the installation share these keys. For example, `SERPAPI_API_KEY=first,second` rotates keys when adapters are created within each process. Spaces, empty entries and duplicate keys are ignored. Interchangeable API keys retry on HTTP 429. For paired credentials such as DataForSEO login and password, list the matching values in the same order. Incomplete pairs are skipped and requests never retry as a different user. Use one trusted endpoint for `OPENAI_COMPATIBLE_BASE_URL`.
 
 ### Installation settings
 
-Core and Cloud use the same system provider and model catalog tables in their own databases. An installation administrator can change the settings for all accounts. Saved choices apply to subsequent work. Website logins, brand feeds, schedules, job history and usage stay with their original accounts. Credentials and endpoint addresses come from the deployment environment.
+Core and Cloud use the same system provider and model catalog tables in their own databases. An installation administrator can change the settings for all accounts. Saved choices apply to subsequent work. Website logins, brand feeds, schedules, job history and usage stay with their original accounts. Credentials come from the deployment environment or from keys saved under Data providers. Endpoint addresses come from the deployment environment.
 
 Upgrading leaves old account provider records in place for history. The new tables start empty so a customer’s settings cannot silently become system defaults. For a reviewed single-owner installation, run `python -m app.services.import_system_providers --expected N` in the migration environment after upgrading. Replace `N` with the number of reviewed standard configurations. The import validates a limited set of known adapters and excludes website logins and custom sources. Add `--apply` to import once. Review enabled schedules first because more accounts can now use paid services.
 
@@ -61,15 +63,33 @@ In **Data providers**, key and pair numbers follow the original comma positions,
 
 Before upgrading, set deployment-owned keys for any integrations previously using saved keys. Old key records are ignored and retained for rollback. Keep `APP_SECRET_KEY` unchanged so encrypted account grants remain usable. After changes, run `docker compose up -d` to recreate affected services. Recheck status and run a small job to verify access.
 
+### Environment variables
+
+Only `DATABASE_URL` and `APP_SECRET_KEY` are required. [`scripts/init-env.sh`](../scripts/init-env.sh) generates both. Set the others in `.env` when you need them, then run `docker compose up -d`.
+
 | Variable | Purpose |
 |---|---|
+| `DATABASE_URL` | PostgreSQL URL shared by the API, workers, migrations and the bundled database |
 | `APP_SECRET_KEY` | Master key for credential encryption (at least 32 random characters) |
+| `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` | First administrator. Only used while the initial account has no owner. Remove after the first sign-in. |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Optional Cloudflare Turnstile keys for browser sign-in and registration. Configure both keys for the hostname in `PUBLIC_BASE_URL` or leave both blank. API clients can continue to use their access tokens directly. |
 | `APP_AUTH_TOKEN` | Optional system access token for automation. Leave blank to disable token access. |
 | `PUBLIC_BASE_URL` | Public URL, used for the Google OAuth redirect URI `…/api/integrations/google/oauth/callback` (register it on the OAuth client) |
 | `WEB_PORT` | Host port for the UI (default 8888) |
 | `WORKER_CONCURRENCY` | Parallel jobs per worker container |
-| `CRAWL_MAX_URLS_DEFAULT`, `CRAWL_USER_AGENT` | Crawler defaults |
+| `CRAWL_MAX_URLS_DEFAULT`, `CRAWL_USER_AGENT` | Crawler defaults (500 URLs, `Seenmesh-Crawler/0.1`) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_STARTTLS` | Optional email delivery for weekly digests and alerts. In-app notifications work without it. The port defaults to 587 with STARTTLS. |
+| `PUBLIC_SIGNUP_ENABLED` | Set to `true` to let visitors register. Off by default. |
+| `SESSION_DAYS` | Days a sign-in lasts (default 30) |
+| `ORGANIZATION_NAME` | Organization name applied on the first organization migration (default Seenmesh) |
+| `DEFAULT_MONTHLY_TOKEN_BUDGET` | Monthly AI token budget per brand. Zero, the default, means unlimited. |
+| `CLOUD_CONSOLE_URL` | Optional link on the Account page for managed deployments |
+| `APP_ENV`, `LOG_LEVEL` | Runtime mode and log level (default `production` and `INFO`) |
+| `OUTBOUND_ALLOW_HOSTS` | Comma-separated hosts, or `host:port`, that the URL guard may reach even though they resolve to a private address. Leave empty unless a service you run beside Seenmesh needs it. |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | OAuth client for [Search Console, Analytics 4](#google-search-console-and-google-analytics) and Google sign-in |
+| `BING_OAUTH_CLIENT_ID`, `BING_OAUTH_CLIENT_SECRET` | OAuth client for [Bing Webmaster Tools](#bing-webmaster-tools) |
+| `OLLAMA_BASE_URL`, `OPENAI_COMPATIBLE_BASE_URL` | The one trusted endpoint for each of these providers. Endpoint addresses are only read from the environment. |
+| Provider keys | Optional. Usually saved under Data providers instead. `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `PERPLEXITY_API_KEY`, `OPENROUTER_API_KEY`, `OLLAMA_API_KEY`, `OPENAI_COMPATIBLE_API_KEY`, `GOOGLE_API_KEY`, `SERPAPI_API_KEY`, `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD`, `AHREFS_API_TOKEN`, `SEMRUSH_API_KEY`, `APIFY_API_TOKEN`, `BING_API_KEY`, `BLUESKY_HANDLE` and `BLUESKY_APP_PASSWORD`, `INSTAGRAM_USER_ID` and `INSTAGRAM_ACCESS_TOKEN`, `REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET`, `X_BEARER_TOKEN` |
 
 ## Google Search Console and Google Analytics
 

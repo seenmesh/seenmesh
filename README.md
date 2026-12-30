@@ -21,20 +21,12 @@ You’ll need Git, OpenSSL and Docker with Compose v2. For a fresh installation 
 
 ```bash
 git clone https://github.com/seenmesh/seenmesh.git &&
-cd seenmesh && (
-  set -C  # Keep any existing .env intact
-  umask 077
-  sed -e "s/replace-with-a-random-password/$(openssl rand -hex 32)/" \
-      -e "s/^APP_SECRET_KEY=.*/APP_SECRET_KEY=$(openssl rand -hex 32)/" \
-      .env.example > .env
-)
-```
-
-Set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` in `.env` for your first administrator. For local-only access, also set `WEB_PORT=127.0.0.1:8888`. Then start Seenmesh.
-
-```bash
+cd seenmesh &&
+./scripts/init-env.sh you@example.com &&
 docker compose up -d --build
 ```
+
+Replace `you@example.com` with your email address. The script creates a private `.env` with a random database password and `APP_SECRET_KEY`, and prints a generated password for your first administrator. It never overwrites an existing `.env`. For local-only access, set `WEB_PORT=127.0.0.1:8888` in `.env` before starting.
 
 Open **[localhost:8888](http://localhost:8888)** and sign in. After your first successful sign-in, remove the two `BOOTSTRAP_ADMIN_*` entries from `.env` and run `docker compose up -d` again. Keep the database password and `APP_SECRET_KEY` safe for upgrades and restores.
 
@@ -42,7 +34,7 @@ For public access, use a dedicated HTTPS hostname behind a TLS reverse proxy. Ca
 
 ## Run your first visibility check
 
-1. Add a provider key such as `OPENAI_API_KEY`, `GEMINI_API_KEY` or `PERPLEXITY_API_KEY` to `.env` and run `docker compose up -d`. Provider requests may incur charges.
+1. Open **System settings → Data providers**. Select the key beside a provider such as OpenAI, Gemini or Perplexity, enter your API key and save. Provider requests may incur charges.
 2. Open **System settings → AI models**. Under **AI visibility sources**, select **Add source**, choose a model and save.
 3. In **Brands**, select **Add** and enter your brand and website. Open **GEO AI Visibility → Prompts** and add a question a customer might ask, such as “Which project management tools work well for a small design studio?”
 4. Open **Run jobs** and run **AI visibility sampling**. In **GEO AI Visibility → Answers**, compare which brands appeared and which pages the answers cited.

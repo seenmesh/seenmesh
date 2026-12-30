@@ -105,7 +105,7 @@ def install(conn):
     run("SELECT pg_advisory_xact_lock(714216300)")
     migrate_legacy_names(conn)
     metadata = inspect(conn)
-    system_tables = ("system_providers", "system_model_catalogs")
+    system_tables = ("system_providers", "system_model_catalogs", "system_credentials")
     tables = sorted(set(Base.metadata.tables) - {"organizations", "account_policies", *system_tables})
     # New roles are non-owner logins. Runtime has no grants on the private Cloud tables.
     for role, password in roles.items():
@@ -148,9 +148,11 @@ def install(conn):
         run(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO seenmesh_directory")
         run(f"DROP POLICY IF EXISTS manage ON {table}")
         run(f"CREATE POLICY manage ON {table} TO seenmesh_directory USING(true) WITH CHECK(true)")
-    run("GRANT SELECT ON system_providers TO seenmesh_runtime")
-    run("DROP POLICY IF EXISTS resolve ON system_providers")
-    run("CREATE POLICY resolve ON system_providers FOR SELECT TO seenmesh_runtime USING(true)")
+    # Saved credentials are encrypted with APP_SECRET_KEY, which the same processes already hold.
+    for table in ("system_providers", "system_credentials"):
+        run(f"GRANT SELECT ON {table} TO seenmesh_runtime")
+        run(f"DROP POLICY IF EXISTS resolve ON {table}")
+        run(f"CREATE POLICY resolve ON {table} FOR SELECT TO seenmesh_runtime USING(true)")
     for table in tables:
         columns = {c["name"] for c in metadata.get_columns(table)}
         if "tenant_id" not in columns:

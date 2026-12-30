@@ -1,7 +1,7 @@
 import { fmtDateTime } from "@/lib/time";
 import { hostedDashboard } from "@/lib/workspace";
 import { ProviderLabel } from "@/components/ProviderLabel";
-import { BugPlay, CircleCheck, CircleMinus, LoaderCircle, Settings } from "lucide-react";
+import { BugPlay, CircleCheck, CircleMinus, KeyRound, LoaderCircle, Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { llmProviders } from "@/lib/llm-providers";
@@ -10,6 +10,7 @@ import { shortName } from "@/lib/provider-names";
 import { api, type ProviderMeta, type Connection } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { ErrorBox, Loading } from "@/components/ui/misc";
 import { Table, TableRefreshButton, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 
@@ -35,8 +36,12 @@ interface ProviderStatus extends ProviderGroup {
   checks: KeyCheck[];
   paired: boolean;
   configured: boolean;
+  // Variables that currently have a value, from the environment or saved here.
   environment: string[];
   environment_variables: string[];
+  // Keys that can be saved here, and those whose saved value is in use.
+  editable_variables?: string[];
+  saved?: string[];
 }
 
 const credentialSections = [
@@ -268,7 +273,7 @@ export function DataProviderStatus() {
   return <div className="max-w-5xl">
     <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="space-y-1 text-sm text-muted-foreground">
-        <p>Set credentials in <code>{hostedDashboard ? "cloud/.env" : "core/.env"}</code> and recreate the services to apply changes. Paired values match by comma position.</p>
+        <p>Select the key beside a provider to save its credentials here. A value set in <code>{hostedDashboard ? "cloud/.env" : "core/.env"}</code> takes priority and can only be changed there. Paired values match by comma position.</p>
         <p>Hover over a status to review the last result. Select Test to check all available keys and pairs. Checks may use provider quota or incur charges.</p>
       </div>
       <div className="flex shrink-0 items-center gap-2 self-end sm:self-start">
@@ -282,17 +287,20 @@ export function DataProviderStatus() {
       </div>
     </div>
     {status.error ? <ErrorBox error={status.error} /> : !status.data ? <Loading /> : !status.data.length ? <p>No data providers found.</p> :
-    <Table aria-label="Data providers" className="provider-status-table"><THead><TR><TH>Provider</TH><TH>Environment variables</TH><TH>Status</TH><TH>Key checks</TH></TR></THead>
+    <Table aria-label="Data providers" className="provider-status-table"><THead><TR><TH>Provider</TH><TH>Credentials</TH><TH>Status</TH><TH>Key checks</TH></TR></THead>
       {sections.map(([title, rows]) => <TBody key={title} aria-label={title}>
         <TR><TH scope="rowgroup" colSpan={4} className="bg-muted text-foreground">{title}</TH></TR>
         {rows.map(group => <TR key={group.id}>
           <TD><div className="flex items-center gap-1">
             <ProviderLabel id={group.id} name={group.name} />
             {group.editable && <ConfigureProvider group={group.editable} />}
+            {!!group.editable_variables?.length && <EditCredentials group={group} />}
           </div></TD>
           <TD>{!group.environment_variables.length && "—"}{group.environment_variables.map(name =>
             <div key={name} className="flex items-center gap-2 py-0.5"><StatusIcon ready={group.environment.includes(name)} />
-              <code className="break-all text-xs">{name}</code></div>)}</TD>
+              <code className="break-all text-xs">{name}</code>
+              {group.environment.includes(name) && <span className="whitespace-nowrap text-xs text-muted-foreground">
+                {group.saved?.includes(name) ? "Saved here" : "Environment"}</span>}</div>)}</TD>
           <TD>{!group.environment_variables.length ? "Built in" : group.configured ? "Configured" : "Not configured"}</TD>
           <TD className="min-w-48">{group.checks?.length
             ? group.checks.map(check => <CredentialCheck key={check.position} group={group} check={check} tests={tests} />)
@@ -317,6 +325,70 @@ export function ConfigureProvider({ group }: { group: ProviderGroup }) {
     <DialogContent title={`Configure ${group.name}`} drawer
       description="Changes apply to all workspaces on this installation.">
       <ProviderConfiguration group={group} refresh={refresh} close={() => setOpen(false)} />
+    </DialogContent>
+  </Dialog>;
+}
+
+function CredentialForm({ group, close }: { group: ProviderStatus; close: () => void }) {
+  const qc = useQueryClient();
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [removed, setRemoved] = useState<Record<string, boolean>>({});
+  const save = useMutation({
+    mutationFn: (changes: Record<string, string>) => api.put("/integrations/credentials", { values: changes }),
+    onSuccess: async () => {
+      await Promise.all(["provider-status", "system-connections", "llm-settings", "job-catalog", "overview"].map(key =>
+        qc.invalidateQueries({ queryKey: [key] })));
+      close();
+    },
+  });
+  const fields = group.editable_variables ?? [];
+  return <form onSubmit={event => {
+    event.preventDefault();
+    const changes = Object.fromEntries(fields.flatMap(name =>
+      removed[name] ? [[name, ""]] : values[name]?.trim() ? [[name, values[name]]] : []));
+    if (Object.keys(changes).length) save.mutate(changes);
+    else close();
+  }}>
+    <fieldset disabled={save.isPending} className="space-y-4">
+      <p className="text-sm text-muted-foreground">
+        Values are encrypted and can’t be viewed again. Separate several keys with commas.
+        {group.paired && " Keep paired values in the same order."}
+      </p>
+      {fields.map(name => {
+        const saved = !!group.saved?.includes(name);
+        const locked = group.environment.includes(name) && !saved;
+        return <div key={name} className="space-y-1.5">
+          <label htmlFor={`credential-${name}`} className="block text-sm font-medium"><code>{name}</code></label>
+          <Input id={`credential-${name}`} type="password" autoComplete="off" spellCheck={false}
+            disabled={locked || !!removed[name]} value={values[name] ?? ""}
+            placeholder={locked ? "Set in the deployment environment" : saved ? "Saved. Enter a new value to replace it." : "Not set"}
+            onChange={event => setValues({ ...values, [name]: event.target.value })} />
+          {locked && <p className="text-xs text-muted-foreground">Change this value in the deployment environment.</p>}
+          {saved && <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={!!removed[name]} onChange={event =>
+              setRemoved({ ...removed, [name]: event.target.checked })} />Remove the saved value
+          </label>}
+        </div>;
+      })}
+      <ErrorBox error={save.error} />
+      <div className="flex justify-end gap-2 border-t pt-4">
+        <Button type="button" variant="ghost" onClick={close}>Cancel</Button><Button type="submit">Save</Button>
+      </div>
+    </fieldset>
+  </form>;
+}
+
+function EditCredentials({ group }: { group: ProviderStatus }) {
+  const [open, setOpen] = useState(false);
+  return <Dialog open={open} onOpenChange={setOpen}>
+    <DialogTrigger asChild>
+      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Edit credentials for ${group.name}`} data-tooltip="Edit credentials">
+        <KeyRound className="h-4 w-4" />
+      </Button>
+    </DialogTrigger>
+    <DialogContent title={`Credentials for ${group.name}`} drawer
+      description="Credentials apply to all workspaces on this installation.">
+      <CredentialForm group={group} close={() => setOpen(false)} />
     </DialogContent>
   </Dialog>;
 }

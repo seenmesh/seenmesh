@@ -23,6 +23,7 @@ from app.models import Schedule
 from app.queue import get_queue
 from app.services.artifact_retention import run_retention
 from app.services.brand_deletion import purge_deleted_brands
+from app.services import system_credentials
 from app.services.providers import ProviderNotConfigured
 from app.services.policy import get_policy, monitored_brand_ids, require_active
 from app.services.recurrence import next_run
@@ -271,6 +272,7 @@ def maintain_shared_scheduler():
 
 def main() -> None:
     verify_shared_database()
+    system_credentials.start(STOP)
     log.info("worker.start", worker_id=WORKER_ID, concurrency=settings.worker_concurrency,
              queue=settings.worker_queue or "(all)", task_types=CLAIM_TYPES or "(all)")
     scheduler = None

@@ -27,7 +27,7 @@ from app.api.system_db import system_db
 from app.models.provider import SystemProvider
 from app.services.policy import reserve
 from app.core.secrets import decrypt_credentials, encrypt_credentials
-from app.services import bing_oauth, provider_checks
+from app.services import bing_oauth, provider_checks, system_credentials
 from app.models.account import INITIAL_ACCOUNT
 from app.models import ProviderUsage, CrawlRun, Domain, OAuthState, Brand, ProviderConnection
 from app.schemas.integrations import ConnectionIn, ConnectionOut, ConnectionUpdate
@@ -159,8 +159,11 @@ def _provider_groups():
             if endpoint:
                 present.append(variables[-1])
         configured = bool(resolved_credentials(None, cls, None, config, rotate=False))
+        # Keys can be saved here. Endpoint addresses stay in the deployment environment.
+        editable = list(fields.values())
         group = {"id": name, "name": name, "provider_keys": [key], "configured": configured,
-                 "environment_variables": variables, "environment": present}
+                 "environment_variables": variables, "environment": present, "editable_variables": editable,
+                 "saved": [variable for variable in editable if system_credentials.saved_in_use(variable)]}
         groups[name] = (group, config)
     return groups.values()
 
@@ -177,11 +180,27 @@ def provider_status(db: Session = Depends(system_db)):
     for group in provider_settings(db):
         if group["id"] not in by_id:
             row = {**group, "service": group["name"], "configured": True, "environment_variables": [],
-                   "environment": [], "paired": False, "checks": []}
+                   "environment": [], "editable_variables": [], "saved": [], "paired": False, "checks": []}
             report.append(row)
             by_id[group["id"]] = row
         by_id[group["id"]]["editable"] = group
     return report
+
+
+class CredentialChange(BaseModel):
+    # Environment variable name to its new value. An empty value removes the saved one.
+    values: dict[str, str] = Field(max_length=40)
+
+
+@system_router.put("/credentials", status_code=204)
+def save_credentials(change: CredentialChange, db: Session = Depends(system_db)):
+    """Save deployment credentials. Values are write-only and are never returned."""
+    allowed = {name for group, _ in _provider_groups() for name in group["editable_variables"]}
+    try:
+        system_credentials.save(db, change.values, allowed)
+    except system_credentials.Rejected as exc:
+        db.rollback()
+        raise HTTPException(409 if isinstance(exc, system_credentials.Locked) else 400, str(exc)) from None
 
 
 @system_router.post("/provider-status/{key}/{position}/test")

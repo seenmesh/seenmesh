@@ -30,6 +30,8 @@ async def lifespan(application: FastAPI):
             raise RuntimeError("Shared Seenmesh requires cloud authentication")
     else:
         bootstrap_admin()
+    from app.services import system_credentials
+    system_credentials.start()
     yield
 
 
