@@ -3626,12 +3626,19 @@ test("prompts show branded and demand, and visibility reports branded and non-br
 });
 
 test("competitor status is a badge that toggles, and the website shows on row hover", async ({ page }) => {
-  const requests = await mockApp(page);
+  await mockApp(page);
   const base = "**/api/brands/mockreal-id";
+  let rivalActive = true;
+  let patched: unknown;
+  await page.route(base + "/competitors/rival", route => {
+    patched = route.request().postDataJSON();
+    rivalActive = false;
+    return route.fulfill({ json: {} });
+  });
   await page.route(base + "/domains", route => route.fulfill({ json: [{ id: "site", role: "competitor", competitor_id: "rival", hostname: "rival.example", base_url: "https://rival.example/", watch_urls: [] }] }));
   await page.route(base + "/competitors", route => route.fulfill({ json: [
     { id: "old", name: "Old", aliases: [], notes: null, source: "manual", is_active: false },
-    { id: "rival", name: "Rival", aliases: [], notes: null, source: "suggested:ai_citations", is_active: true },
+    { id: "rival", name: "Rival", aliases: [], notes: null, source: "suggested:ai_citations", is_active: rivalActive },
   ] }));
   await page.route(base + "/geo/visibility", route => route.fulfill({ json: {
     summary: { competitors: { Rival: 0.5 } }, previous: null,
@@ -3655,5 +3662,10 @@ test("competitor status is a badge that toggles, and the website shows on row ho
   const old = page.getByRole("row", { name: /Old/ });
   await expect(old.getByText("disabled", { exact: true })).toHaveCount(1);
   await rival.getByRole("button", { name: /Rival is enabled/ }).click();
-  await expect.poll(() => requests.find(r => r.method === "PATCH" && r.path.endsWith("/competitors/rival"))?.body).toEqual({ is_active: false });
+  await expect.poll(() => patched).toEqual({ is_active: false });
+  // The row stays where it is until the page is loaded again.
+  await expect(rival.getByRole("button", { name: /Rival is disabled/ })).toBeVisible();
+  await expect(page.locator("tbody tr")).toHaveText([/Rival/, /Old/]);
+  await page.reload();
+  await expect(page.locator("tbody tr")).toHaveText([/Old/, /Rival/]);
 });

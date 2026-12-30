@@ -118,8 +118,10 @@ function CompetitorTable({ pid, competitors, domains, onEdit }: { pid: string; c
     mentions: r => fmtPct(r.rate, 0), trend: r => r.trend, watched: r => r.watched,
     status: r => r.is_active ? "enabled" : "disabled",
   }));
-  // Disabled competitors sit below the enabled ones, whatever the column sort.
-  const rows = [...ordered.filter(r => r.is_active), ...ordered.filter(r => !r.is_active)];
+  // Competitors that were disabled when the page loaded sit below the rest, whatever the column sort.
+  // The order is not updated as a status changes, so a row does not jump away when its badge is clicked.
+  const [sunk] = useState(() => new Set(competitors.filter(c => !c.is_active).map(c => c.id)));
+  const rows = [...ordered.filter(r => !sunk.has(r.id)), ...ordered.filter(r => sunk.has(r.id))];
   const paged = usePaged(rows);
   if (!competitors.length) return (
     <EmptyState title="No competitors yet">
