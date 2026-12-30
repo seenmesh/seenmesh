@@ -301,6 +301,19 @@ class SiteOneCrawlerAdapter(ProviderAdapter):
                                                   details={k: v for k, v in r.items()}))
         for item in raw.get("summary", {}).get("items", []):
             if item.get("status") in ("CRITICAL", "WARNING"):
+                if item.get("aplCode") == "skipped" and "skipped" in tables:
+                    # SiteOne counts every link it did not follow, and nearly all of them are links to other
+                    # hosts, which a site crawl is meant to leave alone. Only pages of this site are a finding.
+                    missed = [r for r in rows("skipped") if r.get("reason") != "Not allowed host"]
+                    if missed:
+                        reasons = ", ".join(sorted({str(r.get("reason") or "unknown") for r in missed}))
+                        findings.append(NormalizedFinding(
+                            "site_skipped", "technical", "warning",
+                            f"{len(missed)} URL(s) on this site were not crawled ({reasons}).",
+                            details={"apl_code": "skipped", "urls": [
+                                {"url": r.get("url"), "reason": r.get("reason"), "found_at": r.get("sourceUqId")}
+                                for r in missed[:100]]}))
+                    continue
                 findings.append(NormalizedFinding(f"site_{_slug(item.get('aplCode') or 'finding')}", "technical",
                                                   "critical" if item["status"] == "CRITICAL" else "warning",
                                                   item.get("text") or "", details={"apl_code": item.get("aplCode")}))

@@ -214,3 +214,26 @@ def test_twitter_health_without_token():
     from app.adapters.brand.twitter import TwitterAdapter
     r = TwitterAdapter().health_check()
     assert not r.ok and "paid" in r.message.lower()
+
+
+def test_links_to_other_hosts_are_not_a_skipped_finding():
+    def skipped(rows):
+        raw = {"summary": {"items": [{"aplCode": "skipped", "status": "CRITICAL", "text": "Skipped URLs - 3 skipped URLs found"},
+                                     {"aplCode": "brotli-support", "status": "WARNING", "text": "No Brotli"}]},
+               "tables": {"skipped": {"rows": rows}}}
+        found = SiteOneCrawlerAdapter().normalize(CollectResult(raw=raw, meta={})).findings
+        assert [f.code for f in found if f.code != "site_skipped"] == ["site_brotli_support"]
+        return [f for f in found if f.code == "site_skipped"]
+
+    external = [{"reason": "Not allowed host", "url": "https://github.com/example", "sourceUqId": "/"},
+                {"reason": "Not allowed host", "url": "https://app.example.com/signup", "sourceUqId": "/pricing"}]
+    assert skipped(external) == []
+    [finding] = skipped([*external, {"reason": "Robots.txt", "url": "/private", "sourceUqId": "/"}])
+    assert finding.severity == "warning" and finding.message == "1 URL(s) on this site were not crawled (Robots.txt)."
+    assert finding.details["urls"] == [{"url": "/private", "reason": "Robots.txt", "found_at": "/"}]
+
+
+def test_skipped_finding_is_kept_when_the_report_has_no_table():
+    raw = {"summary": {"items": [{"aplCode": "skipped", "status": "CRITICAL", "text": "Skipped URLs - 3 skipped URLs found"}]}}
+    [finding] = SiteOneCrawlerAdapter().normalize(CollectResult(raw=raw, meta={})).findings
+    assert (finding.code, finding.severity) == ("site_skipped", "critical")

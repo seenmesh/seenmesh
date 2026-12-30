@@ -109,6 +109,10 @@ def crawl_domain(ctx: TaskContext) -> dict[str, Any]:
     ctx.progress(88, "Checking key pages for contact, schema and social signals")
     links: dict[str, set[str]] = {}
     signal_pages = _collect_signals(ctx, domain, run.id, links)
+    for severity in drop_disproved_findings(ctx.db, run.id):
+        counts[severity] -= 1
+    run.findings_count = dict(+counts)
+    ctx.db.commit()
 
     ctx.progress(95, "Checking which AI crawlers robots.txt allows")
     ai_crawlers = _check_ai_crawlers(ctx, domain, run.id)
@@ -134,6 +138,26 @@ def crawl_domain(ctx: TaskContext) -> dict[str, Any]:
 
 
 SIGNAL_PAGE_LIMIT = 8
+# SiteOne does not ask for Brotli, WebP or AVIF, so it reports them missing on sites that serve them. Each finding
+# here is dropped when the home page check named beside it confirmed support.
+DISPROVED_BY = {"site_brotli_support": "serves_brotli", "site_webp_support": "serves_webp",
+                "site_avif_support": "serves_avif"}
+
+
+def drop_disproved_findings(db, run_id: uuid.UUID) -> list[str]:
+    """Delete the crawler findings our own home page check contradicts. Returns the severity of each one removed."""
+    home = db.scalar(select(PageSnapshot).where(PageSnapshot.crawl_run_id == run_id, PageSnapshot.path == "/"))
+    signals = (home.signals or {}) if home else {}
+    codes = [code for code, signal in DISPROVED_BY.items() if signals.get(signal) is True]
+    if not codes:
+        return []
+    removed = []
+    for finding in db.scalars(select(AuditFinding).where(AuditFinding.crawl_run_id == run_id,
+                                                         AuditFinding.code.in_(codes))).all():
+        removed.append(finding.severity)
+        db.delete(finding)
+    db.flush()
+    return removed
 
 
 def _collect_signals(ctx: TaskContext, domain: Domain, run_id: uuid.UUID, links: dict[str, set[str]]) -> int:
