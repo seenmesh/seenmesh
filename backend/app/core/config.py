@@ -98,8 +98,6 @@ class Settings(BaseSettings):
     serpapi_api_key: str = Field(default="", alias="SERPAPI_API_KEY")
     # Optional deployment-wide token for Apify-backed integrations.
     apify_api_token: str = Field(default="", alias="APIFY_API_TOKEN")
-    # Bing Webmaster Tools API key. Account-wide, so one key covers every verified site. Core only.
-    bing_api_key: str = Field(default="", alias="BING_API_KEY")
 
     # Only used to create the initial account owner on startup.
     admin_email: str = Field(default="", alias="BOOTSTRAP_ADMIN_EMAIL")

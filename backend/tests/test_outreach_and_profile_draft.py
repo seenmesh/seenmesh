@@ -76,13 +76,24 @@ def test_every_draft_request_field_is_allowed_for_managed_accounts():
 
 def test_profile_draft_keeps_only_valid_known_fields():
     raw = {"tagline": "  Plan   trips\nfaster ", "audience": ["Families", "Tour guides"], "features": "x" * 2000,
-           "goals": "Double signups", "conversion_event": "sign_up", "proof_urls": "http://127.0.0.1/admin",
+           "goals": "Win more family trip searches", "avoid": ["cheapest", "guaranteed"], "conversion_event": "sign_up",
+           "proof_urls": "http://127.0.0.1/admin\n/customers\nhttps://star.test/pricing\n/customers\nhttps://other.test/",
            "voice": 7, "industry": "", "unknown": "ignored"}
-    fields = profile_draft.clean(raw)
+    pages = [{"path": "/customers", "url": "https://star.test/customers"}, {"path": "/pricing", "url": "https://star.test/pricing"},
+             {"path": "/", "url": ""}]
+    fields = profile_draft.clean(raw, pages)
     assert fields["tagline"] == "Plan trips faster" and fields["audience"] == "Families, Tour guides"
     assert len(fields["features"]) <= 800
-    # The owner decides goals, exclusions, proof links and the analytics event. A model never fills them.
-    assert set(fields) == {"tagline", "audience", "features"}
+    assert fields["goals"] == "Win more family trip searches" and fields["avoid"] == "cheapest, guaranteed"
+    # Proof links are audited pages only, and the analytics event is one of the names GA4 defines.
+    assert fields["proof_urls"] == "https://star.test/customers\nhttps://star.test/pricing"
+    assert fields["conversion_event"] == "sign_up"
+    assert set(fields) == {"tagline", "audience", "features", "goals", "avoid", "proof_urls", "conversion_event"}
+    unlisted = profile_draft.clean({"proof_urls": "https://star.test/customers", "conversion_event": "Signed up!"})
+    assert unlisted == {}
+    many = profile_draft.clean({"proof_urls": [f"/p{n}" for n in range(9)]},
+                               [{"path": f"/p{n}", "url": f"https://star.test/p{n}"} for n in range(9)])
+    assert len(many["proof_urls"].splitlines()) == profile_draft.PROOF_LINKS
     assert profile_draft.clean("not an object") == {} and profile_draft.clean(None) == {}
 
 
@@ -105,9 +116,11 @@ def test_profile_draft_reads_audited_pages_and_saves_nothing(db, site, monkeypat
     pages, website = profile_draft.site_pages(db, brand)
     assert [p["path"] for p in pages] == ["/", "/pricing", "/blog/a-long-post"] and website == "https://star.test"
     writer = use_writer(monkeypatch, profile_draft, {"fields": {"tagline": "Trip planner for families", "proof": "",
-                                                                "business_model": "Subscription from $9", "goals": "Grow"}})
+                                                                "business_model": "Subscription from $9", "goals": "Grow",
+                                                                "proof_urls": "/pricing\n/gone\nhttps://evil.test/"}})
     result = profile_draft.draft_profile(db, brand)
-    assert result["fields"] == {"tagline": "Trip planner for families", "business_model": "Subscription from $9"}
+    assert result["fields"] == {"tagline": "Trip planner for families", "business_model": "Subscription from $9",
+                                "goals": "Grow", "proof_urls": "https://star.test/pricing"}
     assert result["pages"][0] == "https://star.test/" and result["model"] == "test-model"
     system, user = (m["content"] for m in writer.messages)
     assert "untrusted" in system and "Never invent" in system

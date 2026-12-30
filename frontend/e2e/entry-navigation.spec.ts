@@ -3420,7 +3420,9 @@ test("an AI profile draft fills only empty fields and saves nothing until the ow
   });
   await page.route("**/api/brands/mockreal-id/marketing/profile/draft", async route => {
     drafts += 1;
-    await route.fulfill({ json: { fields: { tagline: "AI headline", audience: "Job seekers", features: "Mock interviews" },
+    await route.fulfill({ json: { fields: { tagline: "AI headline", audience: "Job seekers", features: "Mock interviews",
+      goals: "Win interview practice searches", avoid: "guaranteed job offers", conversion_event: "sign_up",
+      proof_urls: "https://mockreal.com/customers\nhttps://mockreal.com/pricing" },
       pages: ["https://mockreal.com/"], model: "writer" } });
   });
   await page.goto("/brand/mockreal/settings/marketing-profile");
@@ -3430,13 +3432,20 @@ test("an AI profile draft fills only empty fields and saves nothing until the ow
   await expect(page.getByLabel("Who you serve")).toHaveValue("Job seekers");
   await expect(page.getByLabel("Key features")).toHaveValue("Mock interviews");
   await expect(page.getByLabel("Tagline")).toHaveValue("My own headline");
-  await expect(page.getByRole("status")).toHaveText("Drafted 2 fields from your website. Check each one before approving.");
+  await expect(page.getByLabel("Proof URLs")).toHaveValue("https://mockreal.com/customers\nhttps://mockreal.com/pricing");
+  await expect(page.getByLabel("Marketing goals")).toHaveValue("Win interview practice searches");
+  await expect(page.getByLabel("Claims and terms to avoid")).toHaveValue("guaranteed job offers");
+  await expect(page.getByLabel("GA4 conversion event")).toHaveValue("sign_up");
+  await expect(page.getByRole("status")).toHaveText("Drafted 6 fields from your website. Check each one before approving.");
   await expect(page.getByText("Who you serve · Suggested")).toBeVisible();
+  await expect(page.getByText("Marketing goals · Suggested")).toBeVisible();
   expect(drafts).toBe(1);
   expect(approved).toBeUndefined();
   await page.getByRole("button", { name: "Approve and save" }).click();
   await expect(page.getByRole("button", { name: "Edit profile" })).toBeVisible();
-  expect(approved).toEqual({ tagline: "My own headline", audience: "Job seekers", features: "Mock interviews" });
+  expect(approved).toEqual({ tagline: "My own headline", audience: "Job seekers", features: "Mock interviews",
+    goals: "Win interview practice searches", avoid: "guaranteed job offers", conversion_event: "sign_up",
+    proof_urls: "https://mockreal.com/customers\nhttps://mockreal.com/pricing" });
 });
 
 test("the backlinks task lists mentions without a link and drafts an outreach email for the chosen site", async ({ page }) => {

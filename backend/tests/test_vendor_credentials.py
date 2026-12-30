@@ -39,8 +39,7 @@ def test_deployment_keys_rotate_across_accounts_and_ignore_database(monkeypatch,
 def test_destinations_and_account_grants(monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "shared_cloud", True)
-    monkeypatch.setattr(settings, "bing_api_key", "private")
-    assert not providers.env_credentials("bing_webmaster")
+    assert "bing_webmaster" not in providers.ENV_CREDENTIALS and not providers.env_credentials("bing_webmaster")
     for key, var, url in [("openai", "openai_api_key", "https://api.openai.com/v1"),
                           ("openai_compatible", "openai_compatible_api_key", "https://operator.example/v1")]:
         monkeypatch.setattr(settings, var, "secret")

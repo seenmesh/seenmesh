@@ -91,7 +91,7 @@ Only `DATABASE_URL` and `APP_SECRET_KEY` are required. [`scripts/init-env.sh`](.
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | OAuth client for [Search Console, Analytics 4](#google-search-console-and-google-analytics) and Google sign-in |
 | `BING_OAUTH_CLIENT_ID`, `BING_OAUTH_CLIENT_SECRET` | OAuth client for [Bing Webmaster Tools](#bing-webmaster-tools) |
 | `OLLAMA_BASE_URL` | The one trusted Ollama endpoint. This address is only read from the environment. |
-| Provider keys | Optional, one value each. Usually added under Data providers instead. `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `PERPLEXITY_API_KEY`, `OPENROUTER_API_KEY`, `OLLAMA_API_KEY`, `OPENAI_COMPATIBLE_BASE_URL` and `OPENAI_COMPATIBLE_API_KEY`, `GOOGLE_API_KEY`, `SERPAPI_API_KEY`, `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD`, `AHREFS_API_TOKEN`, `SEMRUSH_API_KEY`, `APIFY_API_TOKEN`, `BING_API_KEY`, `BLUESKY_HANDLE` and `BLUESKY_APP_PASSWORD`, `INSTAGRAM_USER_ID` and `INSTAGRAM_ACCESS_TOKEN`, `REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET`, `X_BEARER_TOKEN` |
+| Provider keys | Optional, one value each. Usually added under Data providers instead. `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `PERPLEXITY_API_KEY`, `OPENROUTER_API_KEY`, `OLLAMA_API_KEY`, `OPENAI_COMPATIBLE_BASE_URL` and `OPENAI_COMPATIBLE_API_KEY`, `GOOGLE_API_KEY`, `SERPAPI_API_KEY`, `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD`, `AHREFS_API_TOKEN`, `SEMRUSH_API_KEY`, `APIFY_API_TOKEN`, `BLUESKY_HANDLE` and `BLUESKY_APP_PASSWORD`, `INSTAGRAM_USER_ID` and `INSTAGRAM_ACCESS_TOKEN`, `REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET`, `X_BEARER_TOKEN` |
 
 ## Google Search Console and Google Analytics
 

@@ -141,10 +141,8 @@ def _provider_groups():
     settings = get_settings()
     groups = {}
     for key, fields in ENV_CREDENTIALS.items():
-        if key == "bing_webmaster" and settings.shared_cloud:
-            continue
         cls = get_adapter_class(key)
-        name = {"gemini": "Gemini", "bing_webmaster": "Bing Webmaster Tools"}.get(key, cls.vendor)
+        name = {"gemini": "Gemini"}.get(key, cls.vendor)
         if name in groups:
             groups[name][0]["provider_keys"].append(key)
             continue
@@ -259,8 +257,6 @@ def _validate_input(key, credentials, config):
                      "refresh_token", "bearer_token", "apify_token", "app_password", "service_account_json"}
     if credentials or secret_fields.intersection(config or {}):
         raise HTTPException(400, "Provider credentials are managed by the deployment.")
-    if key == "bing_webmaster" and get_settings().shared_cloud and (config or {}).get("auth_mode") != "oauth":
-        raise HTTPException(400, "Connect Bing Webmaster Tools using OAuth.")
 
 
 @router.get("/connections", response_model=list[ConnectionOut])
@@ -283,19 +279,7 @@ def create_connection(body: ConnectionIn, db: Session = Depends(get_db)):
 def _create_connection(body: ConnectionIn, db: Session):
     _check_scope(body.brand_id)
     _validate_input(body.provider_key, body.credentials, body.config)
-    if body.provider_key != "bing_webmaster" or body.config:
-        raise HTTPException(400, "Connect this account using OAuth.")
-    cls = get_adapter_class(body.provider_key)
-    existing = next((c for c in db.scalars(select(ProviderConnection).where(
-        ProviderConnection.provider_key == cls.key)).all() if (c.config or {}).get("auth_mode") != "oauth"), None)
-    if existing is not None:
-        return existing
-    if not resolved_credentials(db, cls, db.info.get("account_id"), {}, rotate=False):
-        raise HTTPException(400, "Bing credentials are unavailable.")
-    conn = ProviderConnection(provider_key=cls.key, category=cls.category,
-                              display_name=body.display_name or cls.display_name, config={})
-    db.add(conn)
-    return conn
+    raise HTTPException(400, "Connect this account using OAuth.")
 
 
 @router.patch("/connections/{connection_id}", response_model=ConnectionOut)

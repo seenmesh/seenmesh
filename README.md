@@ -4,7 +4,7 @@
 
 <h1 align="center">Seenmesh</h1>
 
-<p align="center">Open-source, self-hostable platform for SEO, GEO and AEO, from visibility tracking to a measured growth plan.</p>
+<p align="center">Open-source, self-hostable platform for GEO, AEO and SEO, from visibility tracking to a measured growth plan.</p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/License-Apache_2.0-16836b"></a>

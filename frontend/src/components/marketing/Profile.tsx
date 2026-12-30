@@ -96,7 +96,7 @@ export function MarketingProfileCard({ pid }: { pid: string }) {
           <Button type="button" size="sm" variant="ghost" disabled={!Object.keys(data?.suggestions ?? {}).some(k => !form[k]?.trim())}
             onClick={suggest}>Suggest from website</Button>
         </div>
-        <p className="text-xs text-muted-foreground">Draft with AI reads your audited pages and fills the empty fields. It uses one AI call and saves nothing until you approve.</p>
+        <p className="text-xs text-muted-foreground">Draft with AI reads your audited pages and fills the empty fields. Goals, terms to avoid and the GA4 event are suggestions to edit. It uses one AI call and saves nothing until you approve.</p>
         {drafted != null && <p role="status" className="text-xs">{drafted ? `Drafted ${drafted} ${drafted === 1 ? "field" : "fields"} from your website. Check each one before approving.` : "No empty fields to fill. Clear a field to draft it again."}</p>}
         {!!suggested.length && drafted == null && <p className="text-xs text-muted-foreground">Review the suggested fields before approving. They come from your market and latest homepage audit.</p>}
         <ErrorBox error={draft.error} />

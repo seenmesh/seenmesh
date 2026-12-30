@@ -178,8 +178,11 @@ def test_route_is_write_only_and_limited_to_the_deployment_admin(db, monkeypatch
         assert not serpapi["configured"] and serpapi["environment"] == serpapi["checks"] == []
 
 
-def test_cloud_hides_the_operator_bing_key(db, monkeypatch):
-    monkeypatch.setattr(get_settings(), "shared_cloud", True)
-    with pytest.raises(integrations.HTTPException) as error:
-        integrations.save_credentials(integrations.CredentialChange(provider_key="bing_webmaster", add=[{"BING_API_KEY": "k"}]), db)
-    assert error.value.status_code == 400 and get_settings().bing_api_key == ""
+def test_bing_has_no_installation_key_in_any_edition(db, monkeypatch):
+    for cloud in (False, True):
+        monkeypatch.setattr(get_settings(), "shared_cloud", cloud)
+        assert "BING_API_KEY" not in system_credentials.variables()
+        assert not any("bing_webmaster" in group["provider_keys"] for group, _ in integrations._provider_groups())
+        with pytest.raises(integrations.HTTPException) as error:
+            integrations.save_credentials(integrations.CredentialChange(provider_key="bing_webmaster", add=[{"BING_API_KEY": "k"}]), db)
+        assert error.value.status_code == 400

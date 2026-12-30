@@ -54,7 +54,6 @@ ENV_CREDENTIALS: dict[str, dict[str, str]] = {
     "ollama": {"api_key": "OLLAMA_API_KEY"},
     # Each key belongs to its own endpoint, so the address is part of the credential.
     "openai_compatible": {"base_url": "OPENAI_COMPATIBLE_BASE_URL", "api_key": "OPENAI_COMPATIBLE_API_KEY"},
-    "bing_webmaster": {"api_key": "BING_API_KEY"},
     "serpapi_serp": {"api_key": "SERPAPI_API_KEY"},
     "serpapi_ai": {"api_key": "SERPAPI_API_KEY"},
     "serpapi_extract": {"api_key": "SERPAPI_API_KEY"},
@@ -100,9 +99,6 @@ _turns = defaultdict(count)
 
 def env_credential_vars(provider_key: str, account_id=None) -> dict[str, str]:
     settings = get_settings()
-    # A Webmaster key grants access to the operator's verified sites. Cloud uses tenant OAuth.
-    if provider_key == "bing_webmaster" and getattr(settings, "shared_cloud", False):
-        return {}
     return {field: var for field, var in ENV_CREDENTIALS.get(provider_key, {}).items()
             if any(v.strip() for v in getattr(settings, var.lower(), "").split(","))}
 
@@ -111,8 +107,6 @@ def env_credential_slots(provider_key: str):
     """Number the original comma positions, including gaps and unmatched values."""
     fields = ENV_CREDENTIALS.get(provider_key, {})
     settings = get_settings()
-    if provider_key == "bing_webmaster" and settings.shared_cloud:
-        return
     columns = [[v.strip() for v in getattr(settings, var.lower(), "").split(",")] for var in fields.values()]
     for position, row in enumerate(zip_longest(*columns, fillvalue=""), start=1):
         if any(row):
@@ -187,7 +181,8 @@ def build_adapter(conn: Provider) -> ProviderAdapter:
 def resolved_credentials(db, cls, account_id, config=None, stored=None, *, rotate=True):
     if cls.key in GOOGLE_PROVIDERS:
         return stored or {}
-    if cls.key == "bing_webmaster" and (config or {}).get("auth_mode") == "oauth":
+    if cls.key == "bing_webmaster":
+        # A Webmaster key opens every site in its owner's account, so Bing is only connected with OAuth.
         return {}
     if not env_destination_matches(cls.key, config):
         return {}
