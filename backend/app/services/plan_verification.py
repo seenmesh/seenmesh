@@ -392,6 +392,13 @@ def resolve_contact(db: Session, domain: Domain, run, item: PlanItem, *, backfil
         _record_completion(db, item, "Website audit", observation, datetime.now(UTC))
 
 
+def confirm_conversion_event(db: Session, item: PlanItem, event: str, key_events: float, now: datetime) -> None:
+    """Caller locks the row. A key event counted in GA4's last half hour shows that conversions are recorded."""
+    count = int(key_events)
+    summary = f"GA4 counted {count} key {'event' if count == 1 else 'events'} named {event} in the last 30 minutes."
+    _record_completion(db, item, "Google Analytics", (summary, now, None), now)
+
+
 def _record_completion(db: Session, item: PlanItem, source: str, observation, now: datetime) -> None:
     summary, observed_at, record_id = observation
     previous_status = item.status

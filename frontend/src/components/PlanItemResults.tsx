@@ -162,12 +162,16 @@ interface RecheckResult {
   reopened: boolean;
   measurement_checked: boolean;
   metrics: number;
+  conversion_event?: { event: string; events: number | null; key_events: number | null } | null;
 }
 
 function checkMessage(item: PlanItem, result: RecheckResult) {
   if (item.status === "skipped") return "Checked the latest data. This task remains skipped.";
   if (result.reopened) return "The issue appeared again. This task has reopened.";
   if (result.verified) return "Completion verified using the latest data.";
+  if (result.conversion_event) return result.conversion_event.events
+    ? `GA4 received ${result.conversion_event.event} in the last 30 minutes but did not count it as a key event. Mark it as a key event in GA4.`
+    : `GA4 has not reported ${result.conversion_event.event} in the last 30 minutes. A new event can take a minute to appear.`;
   if (result.measurement_checked) return result.metrics
     ? "Results checked against the latest available measurements."
     : "No comparable measurements are available yet.";

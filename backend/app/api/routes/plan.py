@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+
+import httpx
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -30,7 +32,11 @@ from app.services.archived_outcomes import archive_plan_outcomes
 from app.services.plan_activity import record_activity, record_status_change
 from app.services.plan_tracking import (auto_measurable, complete_actions_for_item, implementation_date, linked_actions_for_item, plan_targets,
                                         refresh_action_targets, sync_reopened_action_status)
-from app.services.plan_verification import verification_source
+from app.services.plan_verification import confirm_conversion_event, verification_source
+from app.adapters.base import ProviderError
+from app.services.policy import require_active
+from app.services.providers import ProviderNotConfigured, record_usage, website_adapter
+from app.services.usage import BudgetExceeded
 
 router = APIRouter(prefix="/brands/{brand_id}/plan", tags=["plan"])
 
@@ -304,6 +310,25 @@ def set_journey_check(item_id: uuid.UUID, check_id: str, body: ChecklistIn, bran
     return Response(status_code=204)
 
 
+def _check_conversion_event(db: Session, brand: Brand, item: PlanItem) -> dict | None:
+    """Read GA4's last half hour for the brand's conversion event. A counted key event completes the task."""
+    domain = next(iter(D.primary_domains(db, brand.id)), None)
+    event = (brand.marketing_profile or {}).get("fields", {}).get("conversion_event")
+    if not domain or not domain.ga4_property or not event or item.key != f"fix:{domain.id}:no_conversion_event":
+        return None
+    try:
+        require_active(db, brand.id)
+        adapter, conn = website_adapter(db, "google_analytics_4", domain.ga4_connection_id)
+        report = adapter.realtime_event(domain.ga4_property, event)
+    except (BudgetExceeded, ProviderError, ProviderNotConfigured, ValueError, httpx.HTTPError, LookupError):
+        return None
+    record_usage(db, brand_id=brand.id, provider_key="google_analytics_4", operation="runRealtimeReport",
+                 connection_id=conn.id if conn else None)
+    if report["key_events"]:
+        confirm_conversion_event(db, item, event, report["key_events"], datetime.now(UTC))
+    return {"event": event, "events": report["events"], "key_events": report["key_events"]}
+
+
 @router.post("/items/{item_id}/recheck")
 def recheck(item_id: uuid.UUID, brand: Brand = Depends(get_editable_brand), db: Session = Depends(get_db),
             principal: Principal = Depends(get_principal)):
@@ -323,6 +348,10 @@ def recheck(item_id: uuid.UUID, brand: Brand = Depends(get_editable_brand), db: 
         db.commit()
         return JSONResponse({"audit_job_id": str(job.id)}, status_code=202)
     result = recheck_item(db, brand, item)
+    if item.source == "analytics:no_conversion_event" and item.status in ("todo", "in_progress"):
+        # Imported daily reports lag by days. The realtime report confirms a test conversion within a minute.
+        result["conversion_event"] = _check_conversion_event(db, brand, item)
+        result["verified"] = item.status == "done"
     db.flush()  # Verification may have enrolled a new action.
     actions = linked_actions_for_item(db, item)
     if not actions and item.status == "done" and auto_measurable(item) and implementation_date(item):

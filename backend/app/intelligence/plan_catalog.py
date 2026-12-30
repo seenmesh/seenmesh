@@ -243,7 +243,7 @@ TASKS = {
         ("Install analytics on each page template.", "Confirm a test visit appears in your reports.")),
     "fix:no_conversion_event": TaskTemplate(803, "Track a conversion event",
         "Measure a meaningful action such as a purchase or signup.",
-        ("Mark the action as a conversion in your analytics tool.", "Complete a test conversion and check the report.")),
+        ("Mark the action as a conversion in your analytics tool.", "Complete a test conversion, wait a minute and press Re-check.")),
     "fix:low_conversion": TaskTemplate(804, "Improve low-converting pages",
         "Make the next step clear on pages that get visits but few conversions.",
         ("Check that the offer matches what visitors expect.", "Test the main button and the steps that follow.")),

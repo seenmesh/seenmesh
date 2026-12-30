@@ -33,6 +33,8 @@ from app.services.plan_verification import (apply_site_check, direct_contact_pag
 from app.services.providers import list_connections_for
 
 log = logging.getLogger(__name__)
+# Days a conversion confirmed in realtime may take to appear in the imported daily reports.
+CONVERSION_IMPORT_DAYS = 7
 CADENCE_DAYS = {"daily": 1, "weekly": 7, "monthly": 30}
 
 
@@ -724,7 +726,11 @@ def _opportunity_rules(db: Session, brand: Brand, domain) -> list[Draft]:
     rows28 = D.analytics_landing_pages(db, domain.id, 28)
     sessions28 = sum(r["sessions"] for r in rows28)
     conv28 = sum(r["conversions"] for r in rows28)
-    if sessions28 >= 50 and conv28 == 0:
+    # A test conversion confirmed in GA4's realtime report reaches the imported daily reports days later.
+    confirmed = db.scalar(select(PlanItem.resolved_at).where(
+        PlanItem.brand_id == brand.id, PlanItem.key == f"fix:{domain.id}:no_conversion_event"))
+    if sessions28 >= 50 and conv28 == 0 and not (
+            confirmed and confirmed > datetime.now(UTC) - timedelta(days=CONVERSION_IMPORT_DAYS)):
         out.append(Draft(f"fix:{domain.id}:no_conversion_event", "fix", "conversion",
                          "Define a conversion event so results can be measured in money",
                          "Your analytics reported visits but no conversions. Check whether a key event is configured "
@@ -733,7 +739,7 @@ def _opportunity_rules(db: Session, brand: Brand, domain) -> list[Draft]:
                           "Mark it as a conversion in your analytics: GA4 -> mark a key event; Umami/Plausible/Matomo -> "
                           "define a goal or custom event; or fire a server-side event on success",
                           "Connect that analytics source under Integrations → Website data sources so Seenmesh can read conversions",
-                          "Re-check after a few days of data"],
+                          "Complete a test conversion, wait a minute and press Re-check"],
                          impact=85, effort=2, confidence=0.8,
                          suggestions={"sessions_28d": sessions28, "conversions_28d": conv28},
                          evidence=[{"table": "analytics_events", "record_ids": [],

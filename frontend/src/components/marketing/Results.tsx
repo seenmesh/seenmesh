@@ -57,6 +57,7 @@ function ConversionCheck({ pid, summary }: { pid: string; summary: Summary }) {
         </ol>
       </details>
       {canEdit && <Button size="sm" variant="outline" disabled={check.isPending} onClick={() => check.mutate()}>{check.isPending ? "Reading GA4…" : "Check GA4 event"}</Button>}
+      <p className="text-xs text-muted-foreground">GA4 can take a minute to show a new event. Check again if the first result is empty.</p>
       <ErrorBox error={check.error} />
       {result && <div className="text-xs space-y-1" role="status">
         <p className="font-medium">{result.event} · {result.events == null ? "No matching row reported" :

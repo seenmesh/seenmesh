@@ -143,3 +143,28 @@ def test_a_finished_audit_closes_the_tasks_it_confirms(site):
     playbook.stage_journey_coverage(db, domain, run)
     assert tracking.status == "done" and tracking.resolved_at
     db.rollback()
+
+
+def test_a_conversion_confirmed_in_realtime_stays_closed_until_daily_reports_arrive(site):
+    from datetime import date
+
+    from app.models import AnalyticsEvent
+    from app.services.plan_verification import confirm_conversion_event
+
+    db, brand, domain, run = site
+    db.add(AnalyticsEvent(brand_id=brand.id, domain_id=domain.id, provider_key="google_analytics_4",
+                          date=date.today() - timedelta(days=2), landing_page="https://site.test/", sessions=60))
+    db.flush()
+    key = f"fix:{domain.id}:no_conversion_event"
+    draft = next(d for d in playbook.fix_items(db, brand) if d.key == key)
+    item = task(brand, key, draft.source, origin="rule", cadence="once")
+    db.add(item)
+    db.flush()
+    confirm_conversion_event(db, item, "sign_up", 1.0, datetime.now(UTC))
+    db.flush()
+    assert item.status == "done" and "1 key event named sign_up" in item.history[-1]["evidence"]
+    assert key not in {d.key for d in playbook.fix_items(db, brand)}
+    item.resolved_at = datetime.now(UTC) - timedelta(days=playbook.CONVERSION_IMPORT_DAYS + 1)
+    db.flush()
+    assert key in {d.key for d in playbook.fix_items(db, brand)}
+    db.rollback()
