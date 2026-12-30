@@ -44,6 +44,18 @@ function ConversionCheck({ pid, summary }: { pid: string; summary: Summary }) {
         <li>Look for <code>{summary.event}</code> in GA4 DebugView. Check its parameters and confirm one event fired.</li>
         <li>Check whether GA4 has received this event across the property.</li>
       </ol>
+      <details className="text-xs">
+        <summary className="cursor-pointer font-medium">Count <code>{summary.event}</code> as a key event in GA4</summary>
+        <ol className="mt-2 list-decimal ml-5 space-y-1">
+          <li>In GA4, open Admin → Data display → Events and choose Create event.</li>
+          <li>Event name: enter <code>{summary.event}</code> exactly as your site sends it.</li>
+          <li>Turn on Mark as key event.</li>
+          <li>Default key event value: keep “Don’t set a default key event value” unless every conversion is worth the same known amount.</li>
+          <li>Counting method: keep Once per event.</li>
+          <li>Choose Create with code when your site already sends the event. GA4 shows a snippet that you don’t need to add again. Use Create without code only to count visits to a confirmation page.</li>
+          <li>Save. GA4 counts key events from then on, so earlier events stay uncounted.</li>
+        </ol>
+      </details>
       {canEdit && <Button size="sm" variant="outline" disabled={check.isPending} onClick={() => check.mutate()}>{check.isPending ? "Reading GA4…" : "Check GA4 event"}</Button>}
       <ErrorBox error={check.error} />
       {result && <div className="text-xs space-y-1" role="status">
