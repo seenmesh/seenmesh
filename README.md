@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/seenmesh-mark.png" width="88" height="88" alt="Seenmesh logo">
+  <img src="docs/seenmesh-mark.svg" width="88" height="88" alt="Seenmesh logo">
 </p>
 
 <h1 align="center">Seenmesh</h1>
